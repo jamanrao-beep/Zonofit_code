@@ -41,7 +41,7 @@ function transactionsMatch(current: Transaction[], incoming: Transaction[]) {
   for (let i = 0; i < current.length; i += 1) {
     const left = current[i];
     const right = incoming[i];
-    if (left.id !== right.id || left.amount !== right.amount || left.type !== right.type || left.description !== right.description) {
+    if (left.id !== right.id || left.amount !== right.amount || left.type !== right.type || left.description !== right.description || left.invoiceId !== right.invoiceId) {
       return false;
     }
   }
@@ -55,6 +55,7 @@ export interface Transaction {
   currency: "credits" | "cash";
   description: string;
   date: string;
+  invoiceId?: string;
 }
 
 export interface INRWalletInfo {
@@ -268,12 +269,14 @@ export const useCreditsStore = create<CreditsState>()(
           if (match) amount = parseFloat(match[1]);
         }
 
+        const invoiceTypes = ["PURCHASE", "CONVERSION", "RECONVERSION", "MEMBERSHIP_GRANT", "MARKETPLACE_SPEND"];
         return {
           id: t.id,
           type,
           amount,
           currency,
           description: t.description,
+          invoiceId: invoiceTypes.includes(t.type) ? t.id : undefined,
           dateRaw: new Date(t.createdAt),
           date: new Date(t.createdAt).toLocaleDateString("en-IN", {
             day: "2-digit",

@@ -9,6 +9,7 @@ import { useUserStore } from "@/store/useUserStore";
 import { apiFetch } from "@/lib/api";
 import { ackReplace } from "@/lib/tapAck";
 import { usePatientHint } from "@/lib/usePatientHint";
+import InvoiceActions from "@/components/InvoiceActions";
 
 export default function PaymentResultScreen() {
   const router = useRouter();
@@ -86,6 +87,11 @@ export default function PaymentResultScreen() {
             <Text style={styles.subtitle}>
               Your transaction has been processed. Your credits and access are updated.
             </Text>
+            {orderId ? (
+              <View style={{ width: "100%", marginBottom: 14 }}>
+                <InvoiceActions kind="payment" id={orderId} />
+              </View>
+            ) : null}
             <Pressable
               style={[styles.button, styles.successBtn]}
               onPress={() => ackReplace(router, "/(tabs)/credits", "Opening…")}

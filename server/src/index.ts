@@ -32,6 +32,7 @@ import couponsRouter from "./routes/coupons";
 import contentRouter from "./routes/content";
 import googleOAuthReturnRoutes from "./routes/googleOAuthReturn";
 import pluralPaymentsRouter from "./routes/pluralPayments";
+import invoiceRoutes from "./routes/invoices";
 
 import prisma from "./lib/prisma";
 
@@ -191,6 +192,7 @@ app.use("/api/launch-offer", launchOfferRoutes);
 app.use("/api/launch-game", launchGameRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/payments/plural", pluralPaymentsRouter);
+app.use("/api/invoices", invoiceRoutes);
 
 // ─── 404 & Error Handling ──────────────────────────────────────────────────────
 app.use(notFoundHandler);

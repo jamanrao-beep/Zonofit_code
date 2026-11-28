@@ -33,6 +33,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
 import { useBookingStore } from "@/store/useBookingStore";
 import { SwipeableTabScreen } from "@/components/SwipeableTabScreen";
+import InvoiceActions from "@/components/InvoiceActions";
 import { CREDIT_FITNESS_VALUE } from "@/constants/credits";
 
 const MIN_CREDITS = 10;
@@ -899,13 +900,14 @@ function ActivityRow({ item, bordered }: { item: Transaction; bordered: boolean 
     : `${positive ? "+" : ""}${formatINR(item.amount)} CR`;
 
   return (
-    <View style={[styles.activityRow, bordered && styles.activityBorder]}>
+    <View style={[styles.activityRow, bordered && styles.activityBorder, item.invoiceId ? { alignItems: "flex-start" } : null]}>
       <View style={[styles.activityIcon, !positive && styles.activityIconMuted]}>
         <Ionicons name={positive ? "arrow-down" : "arrow-up"} size={18} color={positive ? GREEN_MID : "#5A667B"} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.activityName} numberOfLines={2}>{item.description}</Text>
         <Text style={styles.activityDate}>{item.date}</Text>
+        {item.invoiceId ? <InvoiceActions kind="wallet" id={item.invoiceId} compact /> : null}
       </View>
       <Text style={[styles.activityAmount, !positive && styles.activityAmountDark]}>{amount}</Text>
     </View>

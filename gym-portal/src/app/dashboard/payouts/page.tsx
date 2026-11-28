@@ -2,7 +2,8 @@
 
 import GymGuard from "@/components/GymGuard";
 import { useEffect, useState } from "react";
-import { Download, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
+import InvoiceActions from "@/components/InvoiceActions";
 
 export default function PayoutsPage() {
   const [data, setData] = useState<any>(null);
@@ -135,9 +136,7 @@ export default function PayoutsPage() {
                         </td>
                         <td className="py-4 px-6 text-sm text-gray-600">{payout.date}</td>
                         <td className="py-4 px-6 text-right">
-                          <button className="text-gray-400 hover:text-black transition-colors p-2">
-                            <Download size={18} />
-                          </button>
+                          <InvoiceActions kind="payout" id={payout.id} />
                         </td>
                       </tr>
                     ))}

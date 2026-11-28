@@ -23,6 +23,7 @@ import { useAddressStore } from "@/store/useAddressStore";
 import { useCartStore } from "@/store/useCartStore";
 import { promptGuestAccount } from "@/lib/guestAccount";
 import { ShopBackButton } from "@/components/shop/Chrome";
+import InvoiceActions from "@/components/InvoiceActions";
 import { shop, shopStyles } from "@/components/shop/theme";
 
 interface OrderItem {
@@ -208,6 +209,7 @@ export default function OrdersScreen() {
                   <Text style={styles.moneyNote}>{inr(total)}</Text>
                   <Text style={styles.moneyTotal}>{inr(total)}</Text>
                 </View>
+                <InvoiceActions kind="shop" id={group.id} />
                 <Pressable onPress={() => setOpenId(open ? null : group.id)}>
                   <Text style={styles.link}>{open ? "Hide details" : "View details"}</Text>
                 </Pressable>

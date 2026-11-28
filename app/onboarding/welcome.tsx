@@ -8,6 +8,7 @@ import { useGuestStore } from "@/store/useGuestStore";
 import { useCreditsStore } from "@/store/useCreditsStore";
 import { useUserStore } from "@/store/useUserStore";
 import { ackRoute } from "@/lib/tapAck";
+import InvoiceActions from "@/components/InvoiceActions";
 
 export default function WelcomeScreen() {
   const router = useRouter();
@@ -16,6 +17,7 @@ export default function WelcomeScreen() {
     gymName?: string;
     visits?: string;
     price?: string;
+    orderId?: string;
   }>();
   const { selectedGymName } = useGuestStore();
   const { credits } = useCreditsStore();
@@ -97,6 +99,11 @@ export default function WelcomeScreen() {
               </View>
             </View>
           </View>
+          {params.orderId ? (
+            <View style={{ width: "100%", marginTop: 18 }}>
+              <InvoiceActions kind="payment" id={params.orderId} />
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.buttonContainer}>

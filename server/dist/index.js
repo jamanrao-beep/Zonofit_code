@@ -34,6 +34,7 @@ const coupons_1 = __importDefault(require("./routes/coupons"));
 const content_1 = __importDefault(require("./routes/content"));
 const googleOAuthReturn_1 = __importDefault(require("./routes/googleOAuthReturn"));
 const pluralPayments_1 = __importDefault(require("./routes/pluralPayments"));
+const invoices_1 = __importDefault(require("./routes/invoices"));
 const prisma_1 = __importDefault(require("./lib/prisma"));
 // Process level safety guards
 process.on("unhandledRejection", (reason) => {
@@ -171,6 +172,7 @@ app.use("/api/launch-offer", launchOffer_1.default);
 app.use("/api/launch-game", launchGame_1.default);
 app.use("/api/admin", admin_1.default);
 app.use("/api/payments/plural", pluralPayments_1.default);
+app.use("/api/invoices", invoices_1.default);
 // ─── 404 & Error Handling ──────────────────────────────────────────────────────
 app.use(errorHandler_1.notFoundHandler);
 app.use(errorHandler_1.errorHandler);

@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useCreditsStore, Transaction } from "@/store/useCreditsStore";
+import InvoiceActions from "@/components/InvoiceActions";
 import { useAuthStore } from "@/store/useAuthStore";
 
 export default function TransactionsScreen() {
@@ -68,14 +69,17 @@ export default function TransactionsScreen() {
           <Text className="font-bold text-sm text-[#1F2520]">{item.description}</Text>
           <Text className="text-xs text-[#6B756E] mt-0.5">{item.date}</Text>
         </View>
-        <Text 
-          className={`text-sm font-extrabold ${
-            isCredit ? "text-emerald-600" : "text-[#1F2520]"
-          }`}
-        >
-          {isCredit ? "+" : "-"}
-          {isCash ? `₹${item.amount}` : `${item.amount} Credits`}
-        </Text>
+        <View className="items-end">
+          <Text 
+            className={`text-sm font-extrabold ${
+              isCredit ? "text-emerald-600" : "text-[#1F2520]"
+            }`}
+          >
+            {isCredit ? "+" : "-"}
+            {isCash ? `₹${item.amount}` : `${item.amount} Credits`}
+          </Text>
+          {item.invoiceId ? <InvoiceActions kind="wallet" id={item.invoiceId} compact /> : null}
+        </View>
       </View>
     );
   };

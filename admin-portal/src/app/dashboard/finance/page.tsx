@@ -17,6 +17,7 @@ import {
   Calendar,
   AlertCircle
 } from "lucide-react";
+import InvoiceActions from "@/components/InvoiceActions";
 
 export default function AdminFinancePage() {
   const [data, setData] = useState<any>(null);
@@ -426,31 +427,34 @@ export default function AdminFinancePage() {
                         </div>
                       )}
                     </td>
-                    <td className="py-4 text-right">
-                      {isPending ? (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedPayout(payout);
-                            setReferenceNote(payout.referenceNote || "");
-                          }}
-                          disabled={isItemProcessing || processing}
-                          className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <QrCode size={13} /> View & Pay
-                        </button>
-                      ) : (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedPayout(payout);
-                            setReferenceNote(payout.referenceNote || "");
-                          }}
-                          className="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1"
-                        >
-                          View Details
-                        </button>
-                      )}
+                    <td className="py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-col items-end gap-2">
+                        {isPending ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedPayout(payout);
+                              setReferenceNote(payout.referenceNote || "");
+                            }}
+                            disabled={isItemProcessing || processing}
+                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <QrCode size={13} /> View & Pay
+                          </button>
+                        ) : (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedPayout(payout);
+                              setReferenceNote(payout.referenceNote || "");
+                            }}
+                            className="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1"
+                          >
+                            View Details
+                          </button>
+                        )}
+                        <InvoiceActions kind="payout" id={payout.id} />
+                      </div>
                     </td>
                   </tr>
                 );
