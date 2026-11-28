@@ -141,6 +141,7 @@ async function activatePaidMembership(tx, userId, input) {
             amount: remainingCreditsToAdd,
             balanceAfter: updatedWallet.balance,
             description: `Membership ${nextCycleNumber} of 12 activated — ${initialVisits} visits at ${gym.name}, ${remainingCreditsToAdd} credits added.`,
+            ...(input.paymentReferenceId ? { referenceId: input.paymentReferenceId } : {}),
         },
     });
     // Upfront 10-visit lump sum payment for the partner gym (due within 48-72 hours)

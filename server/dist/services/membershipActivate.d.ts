@@ -5,6 +5,7 @@ export interface MembershipActivationInput {
     gymPlanId?: string | null;
     primaryGymId: string;
     gymName?: string | null;
+    paymentReferenceId?: string | null;
 }
 /**
  * Grants a paid membership cycle. Caller must already have confirmed payment.

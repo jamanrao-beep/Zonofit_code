@@ -86,6 +86,10 @@ test("admin roles can only open their own areas", () => {
   assert.equal(roleCanAccess("OPS_MANAGER", "/api/admin/gyms/abc", "DELETE"), true);
   assert.equal(roleCanAccess("FOUNDER", "/api/admin/settings", "PUT"), true);
   assert.equal(roleCanAccess("MARKETING_MANAGER", "/api/admin/settings", "PUT"), false);
+  assert.equal(roleCanAccess("MARKETING_MANAGER", "/api/admin/creators", "GET"), true);
+  assert.equal(roleCanAccess("FINANCE_ADMIN", "/api/admin/creators/abc", "PATCH"), true);
+  assert.equal(roleCanAccess("SUPPORT_AGENT", "/api/admin/creators", "GET"), false);
+  assert.equal(adminArea("/api/admin/creators", "POST"), "creators");
   assert.equal(adminArea("/api/admin/gyms/abc/plans", "POST"), "gyms");
   assert.equal(adminArea("/api/admin/plans", "GET"), "plans");
 });

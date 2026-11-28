@@ -57,8 +57,9 @@ interface AuthState {
       city?: string;
       state?: string;
       pincode?: string;
+      creatorCode?: string;
     }
-  ) => Promise<void>;
+  ) => Promise<{ orderId?: string }>;
   googleSignIn: (idToken: string, referralCode?: string) => Promise<{ success: boolean; isOnboarded: boolean }>;
   signInWithEmail: (input: {
     email: string;
@@ -436,6 +437,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           ...(options?.city ? { city: options.city } : {}),
           ...(options?.state ? { state: options.state } : {}),
           ...(options?.pincode ? { pincode: options.pincode } : {}),
+          ...(options?.creatorCode ? { creatorCode: options.creatorCode } : {}),
         }),
       });
 
@@ -500,6 +502,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       useCreditsStore.getState().fetchWallet(token).catch(() => {});
 
       await useGuestStore.getState().convertGuest();
+      return {
+        orderId: order?.directAccepted ? undefined : order?.orderId || order?.razorpayOrderId || undefined,
+      };
     } catch (err: any) {
       const message = err?.description || err?.message || "Membership payment was not completed.";
       set({ loading: false, error: message });

@@ -8,7 +8,8 @@ import {
   StatusBar, 
   Alert, 
   Image,
-  ActivityIndicator 
+  ActivityIndicator,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams } from "expo-router";
@@ -21,9 +22,34 @@ import { useUserStore } from "@/store/useUserStore";
 import DeliveryAddressModal from "@/components/DeliveryAddressModal";
 import { FALLBACK_NETWORK_GYMS } from "@/constants/fallbackGyms";
 import { calculateMembershipBreakdown } from "@/constants/credits";
+import { apiFetch } from "@/lib/api";
 import { ackBack } from "@/lib/tapAck";
 import { afterPaint } from "@/lib/afterPaint";
 import { usePatientHint } from "@/lib/usePatientHint";
+
+type AppliedCreatorCode = {
+  code: string;
+  creatorName: string;
+  billPaise: number;
+  discountPaise: number;
+  waiverPaise: number;
+  chargePaise: number;
+  discountPercent: number;
+};
+
+function rupeesFromPaise(paise: number): string {
+  const whole = paise % 100 === 0;
+  return (paise / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === "object" && "message" in err && typeof err.message === "string") return err.message;
+  return fallback;
+}
 
 export default function OrderSummaryScreen() {
   const router = useRouter();
@@ -52,6 +78,10 @@ export default function OrderSummaryScreen() {
 
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [codeDraft, setCodeDraft] = useState("");
+  const [appliedCode, setAppliedCode] = useState<AppliedCreatorCode | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [applyingCode, setApplyingCode] = useState(false);
   const patient = usePatientHint(isProcessing);
 
   useEffect(() => {
@@ -90,10 +120,57 @@ export default function OrderSummaryScreen() {
   const walletCreditsValue = Math.max(0, membershipTotal - mandatoryVisitsCost);
   const walletCreditsCount = Math.round(walletCreditsValue / 10);
 
-  const finalPayableAmount = membershipTotal;
+  const finalPayableAmount = appliedCode ? appliedCode.chargePaise / 100 : membershipTotal;
+
+  const applyCreatorCode = () => {
+    const typed = codeDraft.trim();
+    if (!typed || applyingCode) return;
+    if (!token || token.startsWith("mock_")) {
+      setCodeError("Sign in with your phone number before using a creator code.");
+      return;
+    }
+    const gymId = params.gymId || currentGymId;
+    if (!gymId) {
+      setCodeError("Choose a gym before using a creator code.");
+      return;
+    }
+    setApplyingCode(true);
+    setCodeError(null);
+    void (async () => {
+      try {
+        const quote = await apiFetch("/api/membership/creator-code", {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            primaryGymId: gymId,
+            gymName: displayGymName,
+            creatorCode: typed,
+          }),
+        });
+        setAppliedCode({
+          code: String(quote?.code || typed),
+          creatorName: String(quote?.creatorName || "Creator"),
+          billPaise: Number(quote?.billPaise || 0),
+          discountPaise: Number(quote?.discountPaise || 0),
+          waiverPaise: Number(quote?.waiverPaise || 0),
+          chargePaise: Number(quote?.chargePaise || 0),
+          discountPercent: Number(quote?.discountPercent || 10),
+        });
+      } catch (err: unknown) {
+        setAppliedCode(null);
+        setCodeError(errorMessage(err, "Could not apply that creator code."));
+      } finally {
+        setApplyingCode(false);
+      }
+    })();
+  };
 
   const handleProceed = () => {
-    if (isProcessing) return;
+    if (isProcessing || applyingCode) return;
+    if (codeDraft.trim() && !appliedCode) {
+      Alert.alert("Creator code", "Apply the creator code, or clear it, before you pay.");
+      return;
+    }
     if (!selectedAddress) {
       Alert.alert(
         "Delivery Address Required",
@@ -113,7 +190,7 @@ export default function OrderSummaryScreen() {
           const city = selectedAddress?.city || params.city || matchedGym?.city || "Udaipur";
           const targetGymId = params.gymId || currentGymId || "gym-being-fit";
 
-          await completeOnboarding(city, targetGymId, "Monthly", {
+          const paid = await completeOnboarding(city, targetGymId, "Monthly", {
             price: membershipTotal,
             visits: mandatoryVisitsCount,
             credits: walletCreditsCount,
@@ -123,6 +200,7 @@ export default function OrderSummaryScreen() {
             city: selectedAddress?.city || city,
             state: selectedAddress?.state,
             pincode: selectedAddress?.pincode,
+            ...(appliedCode ? { creatorCode: appliedCode.code } : {}),
           });
           if (token) {
             await fetchWallet(token, { force: true });
@@ -134,7 +212,8 @@ export default function OrderSummaryScreen() {
               credits: String(walletCreditsCount),
               gymName: displayGymName,
               visits: String(mandatoryVisitsCount),
-              price: String(membershipTotal),
+              price: String(finalPayableAmount),
+              orderId: paid?.orderId || "",
             },
           } as any);
         } catch (e: any) {
@@ -287,19 +366,82 @@ export default function OrderSummaryScreen() {
           </View>
         </View>
 
+        <View style={styles.creatorCard}>
+          <Text style={styles.sectionTitle}>Creator code</Text>
+          <Text style={styles.creatorHint}>Use a code from a ZonoFit creator for 10% off this membership.</Text>
+          <View style={styles.creatorRow}>
+            <TextInput
+              value={codeDraft}
+              onChangeText={(value) => {
+                setCodeDraft(value.toUpperCase());
+                setAppliedCode(null);
+                setCodeError(null);
+              }}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              placeholder="AMAN10%"
+              placeholderTextColor="#9CA3AF"
+              style={{
+                flex: 1,
+                height: 48,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: "#E5E7EB",
+                backgroundColor: "#F9FAFB",
+                paddingHorizontal: 14,
+                fontSize: 15,
+                fontWeight: "700",
+                color: "#111827",
+                letterSpacing: 0.4,
+              }}
+            />
+            <Pressable
+              onPress={applyCreatorCode}
+              disabled={applyingCode || !codeDraft.trim()}
+              style={[styles.applyButton, (applyingCode || !codeDraft.trim()) && styles.applyButtonDisabled]}
+            >
+              {applyingCode ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.applyButtonText}>Apply</Text>
+              )}
+            </Pressable>
+          </View>
+          {appliedCode ? (
+            <Text style={styles.creatorApplied}>
+              {appliedCode.creatorName} · {appliedCode.code} · {appliedCode.discountPercent}% off
+            </Text>
+          ) : null}
+          {codeError ? <Text style={styles.creatorError}>{codeError}</Text> : null}
+        </View>
+
         {/* Pricing Summary Calculation */}
         <View style={styles.pricingSummaryCard}>
           <View style={styles.priceRow}>
             <Text style={styles.priceRowLabel}>Membership Total</Text>
-            <Text style={styles.priceRowValue}>₹{membershipTotal.toLocaleString("en-IN")}</Text>
+            <Text style={styles.priceRowValue}>
+              ₹{appliedCode ? rupeesFromPaise(appliedCode.billPaise) : membershipTotal.toLocaleString("en-IN")}
+            </Text>
           </View>
+          {appliedCode && appliedCode.discountPaise > 0 ? (
+            <View style={styles.priceRow}>
+              <Text style={styles.creditDeductionLabel}>Creator discount</Text>
+              <Text style={styles.creditDeductionValue}>-₹{rupeesFromPaise(appliedCode.discountPaise)}</Text>
+            </View>
+          ) : null}
+          {appliedCode && appliedCode.waiverPaise > 0 ? (
+            <View style={styles.priceRow}>
+              <Text style={styles.creditDeductionLabel}>Referral month</Text>
+              <Text style={styles.creditDeductionValue}>-₹{rupeesFromPaise(appliedCode.waiverPaise)}</Text>
+            </View>
+          ) : null}
 
           <View style={styles.divider} />
 
           <View style={styles.payNowRow}>
             <Text style={styles.payNowLabel}>You Pay Now</Text>
             <Text style={styles.payNowAmount}>
-              ₹{finalPayableAmount.toLocaleString("en-IN")}
+              ₹{appliedCode ? rupeesFromPaise(appliedCode.chargePaise) : finalPayableAmount.toLocaleString("en-IN")}
             </Text>
           </View>
         </View>
@@ -708,6 +850,54 @@ const styles = StyleSheet.create({
     height: 36,
     backgroundColor: "#E5E7EB",
     marginHorizontal: 10,
+  },
+  creatorCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+  },
+  creatorHint: {
+    fontSize: 12.5,
+    color: "#6B7280",
+    fontWeight: "500",
+    marginTop: -4,
+    marginBottom: 12,
+  },
+  creatorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  applyButton: {
+    marginLeft: 10,
+    height: 48,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: "#166534",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  applyButtonDisabled: {
+    opacity: 0.45,
+  },
+  applyButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  creatorApplied: {
+    marginTop: 10,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#166534",
+  },
+  creatorError: {
+    marginTop: 10,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#B91C1C",
   },
   pricingSummaryCard: {
     backgroundColor: "#FFFFFF",

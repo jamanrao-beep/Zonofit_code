@@ -1,0 +1,105 @@
+import prisma from "./prisma";
+export type CreatorSnapshot = {
+    codeId: string;
+    code: string;
+    creatorName: string;
+    discountPercent: number;
+    commissionPercent: number;
+    billPaise: number;
+    discountPaise: number;
+    payablePaise: number;
+    commissionPaise: number;
+};
+/** Whole numbers from MySQL integers, bigints, and decimal strings. Anything else is NaN. */
+export declare function asCount(value: unknown): number;
+/** AMAN10 and AMAN10% are the same code. */
+export declare function normalizeCreatorCode(raw: string): string;
+export declare function creatorCodeAliases(raw: string): string[];
+export declare function defaultCreatorCode(name: string): string;
+export declare function percentOfPaise(paise: number, percent: number): number;
+/**
+ * Commission is recorded only when the stored percents match the stored paise
+ * and the member actually paid something at or under the discounted bill.
+ */
+export declare function creatorLedgerAmounts(input: {
+    billPaise: unknown;
+    discountPaise: unknown;
+    commissionPaise: unknown;
+    discountPercent: unknown;
+    commissionPercent: unknown;
+    chargedPaise: unknown;
+}): {
+    billPaise: number;
+    discountPaise: number;
+    commissionPaise: number;
+    chargedPaise: number;
+} | null;
+/** Quotes a membership bill with an optional creator code, then applies any free month. */
+export declare function priceMembershipWithCreator(input: {
+    userId: string;
+    billPaise: number;
+    creatorCode?: string | null;
+}): Promise<{
+    creator: CreatorSnapshot | null;
+    payablePaise: number;
+    waiverPaise: number;
+    chargePaise: number;
+    freeMonthId: string | null;
+}>;
+type SqlClient = {
+    $executeRaw: typeof prisma.$executeRaw;
+};
+/** One earned row per Pine Labs order. A repeat fulfillment does not add a second commission. */
+export declare function recordCreatorEarning(db: SqlClient, input: {
+    codeId: string;
+    userId: string;
+    gatewayOrderId: string;
+    billPaise: number;
+    discountPaise: number;
+    chargedPaise: number;
+    commissionPaise: number;
+}): Promise<void>;
+export declare function createCreatorCode(input: {
+    name: string;
+    code?: string | null;
+    city?: string | null;
+}): Promise<{
+    id: `${string}-${string}-${string}-${string}-${string}`;
+    code: string;
+    creatorName: string;
+    city: string;
+    discountPercent: number;
+    commissionPercent: number;
+    isActive: boolean;
+}>;
+export declare function setCreatorActive(id: string, isActive: boolean): Promise<void>;
+/** Admin ledger. Older marketing-coupon counters are listed beside a creator and are not added into commission. */
+export declare function listCreatorsForAdmin(): Promise<{
+    id: string;
+    code: string;
+    creatorName: string;
+    city: string;
+    discountPercent: number;
+    commissionPercent: number;
+    isActive: boolean;
+    paidUses: number;
+    billPaise: number;
+    discountPaise: number;
+    chargedPaise: number;
+    commissionPaise: number;
+    legacyUses: number;
+    legacyNote: string | null;
+    uses: {
+        id: string;
+        memberName: string;
+        memberPhone: string;
+        createdAt: string;
+        billPaise: number;
+        discountPaise: number;
+        chargedPaise: number;
+        commissionPaise: number;
+        status: string;
+    }[];
+}[]>;
+export {};
+//# sourceMappingURL=creatorCodes.d.ts.map

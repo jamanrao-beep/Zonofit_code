@@ -1,5 +1,6 @@
 import prisma from "../lib/prisma";
 import { createError } from "../middleware/errorHandler";
+import { creatorLedgerAmounts, recordCreatorEarning } from "../lib/creatorCodes";
 import { redeemFreeMonth } from "../lib/referralRewards";
 import { activatePaidMembership } from "./membershipActivate";
 import { sendPushNotification } from "./notifications";
@@ -11,6 +12,14 @@ export interface PaymentMeta {
   gymName?: string | null;
   freeMonthId?: string | null;
   waiverPaise?: number;
+  creatorCodeId?: string;
+  creatorCode?: string;
+  creatorName?: string;
+  billPaise?: number;
+  discountPaise?: number;
+  discountPercent?: number;
+  commissionPaise?: number;
+  commissionPercent?: number;
 }
 
 async function grantPurchase(
@@ -92,6 +101,7 @@ export async function fulfillPaymentOrder(input: {
         gymPlanId: meta.gymPlanId,
         primaryGymId: meta.primaryGymId,
         gymName: meta.gymName,
+        paymentReferenceId: order.gatewayOrderId,
       });
       if (meta.freeMonthId && (meta.waiverPaise ?? 0) > 0) {
         try {
@@ -101,13 +111,35 @@ export async function fulfillPaymentOrder(input: {
           console.warn("[referral] free month was not redeemed");
         }
       }
+      if (meta.creatorCodeId) {
+        const ledger = creatorLedgerAmounts({
+          billPaise: meta.billPaise,
+          discountPaise: meta.discountPaise,
+          commissionPaise: meta.commissionPaise,
+          discountPercent: meta.discountPercent,
+          commissionPercent: meta.commissionPercent,
+          chargedPaise: order.amountPaise,
+        });
+        if (!ledger) {
+          throw createError("Creator code on this payment does not match the bill.", 400, "CreatorCodeMismatch");
+        }
+        await recordCreatorEarning(tx, {
+          codeId: meta.creatorCodeId,
+          userId: order.userId,
+          gatewayOrderId: order.gatewayOrderId,
+          billPaise: ledger.billPaise,
+          discountPaise: ledger.discountPaise,
+          chargedPaise: ledger.chargedPaise,
+          commissionPaise: ledger.commissionPaise,
+        });
+      }
       await sendPushNotification(
         order.userId,
         "Membership activated",
         `Your membership at ${meta.gymName || "your primary gym"} is now active! 10 primary visits and credits are ready in your wallet.`
       ).catch(() => {});
     } else {
-      await grantPurchase(tx, order, input.referenceId);
+      await grantPurchase(tx, order, order.gatewayOrderId);
     }
 
     return (tx as any).paymentOrder.update({

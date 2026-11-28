@@ -3,7 +3,8 @@ import { body, validationResult } from "express-validator";
 import prisma from "../lib/prisma";
 import { requireAuth } from "../middleware/auth";
 import { membershipTaxBranches } from "../lib/taxDocuments";
-import { quotedFreeMonth, redeemFreeMonth } from "../lib/referralRewards";
+import { priceMembershipWithCreator } from "../lib/creatorCodes";
+import { redeemFreeMonth } from "../lib/referralRewards";
 import { activatePaidMembership, quotePaidMembership, type MembershipActivationInput } from "../services/membershipActivate";
 import { fulfillPaymentOrder } from "../services/payments";
 import { confirmPluralPayment, createPluralOrder, isPluralConfigured } from "../services/plural";
@@ -129,6 +130,61 @@ router.get(
   }
 );
 
+// ─── POST /api/membership/creator-code ───────────────────────────────────────
+/** Previews a creator discount. The charge is quoted again when the order is created. */
+router.post(
+  "/creator-code",
+  requireAuth,
+  [
+    body("primaryGymId").isString().notEmpty().withMessage("A gym is required."),
+    body("gymName").optional().isString(),
+    body("planId").optional().isString(),
+    body("gymPlanId").optional().isString(),
+    body("creatorCode").isString().isLength({ min: 1, max: 32 }).withMessage("Enter a creator code."),
+  ],
+  async (req: Request, res: Response): Promise<void> => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      res.status(400).json({ error: "ValidationError", details: errors.array() });
+      return;
+    }
+    const { primaryGymId, gymName, planId, gymPlanId, creatorCode } = req.body as {
+      primaryGymId: string;
+      gymName?: string;
+      planId?: string;
+      gymPlanId?: string;
+      creatorCode: string;
+    };
+    try {
+      const quote = await quotePaidMembership(req.dbUserId!, { primaryGymId, gymName, planId, gymPlanId });
+      const priced = await priceMembershipWithCreator({
+        userId: req.dbUserId!,
+        billPaise: quote.pricePaise,
+        creatorCode,
+      });
+      if (!priced.creator) {
+        res.status(400).json({ error: "CreatorCodeInvalid", message: "Check the creator code and try again." });
+        return;
+      }
+      res.status(200).json({
+        creatorName: priced.creator.creatorName,
+        code: priced.creator.code,
+        billPaise: priced.creator.billPaise,
+        discountPaise: priced.creator.discountPaise,
+        discountPercent: priced.creator.discountPercent,
+        waiverPaise: priced.waiverPaise,
+        chargePaise: priced.chargePaise,
+      });
+    } catch (err: any) {
+      const status = err.statusCode || err.status || 500;
+      res.status(status).json({
+        error: err.code || "CreatorCodeFailed",
+        message: err.message || "Could not apply that creator code.",
+      });
+    }
+  }
+);
+
 // ─── POST /api/membership/create-order ───────────────────────────────────────
 /**
  * Starts a membership payment. The price comes from the database plan.
@@ -146,6 +202,7 @@ router.post(
     body("city").optional().isString(),
     body("state").optional().isString(),
     body("pincode").optional().isString(),
+    body("creatorCode").optional({ values: "falsy" }).isString().isLength({ max: 32 }),
   ],
   async (req: Request, res: Response): Promise<void> => {
     const errors = validationResult(req);
@@ -154,7 +211,7 @@ router.post(
       return;
     }
 
-    const { primaryGymId, gymName, planId, gymPlanId, address, city, state, pincode } = req.body as {
+    const { primaryGymId, gymName, planId, gymPlanId, address, city, state, pincode, creatorCode } = req.body as {
       primaryGymId: string;
       gymName?: string;
       planId?: string;
@@ -163,6 +220,7 @@ router.post(
       city?: string;
       state?: string;
       pincode?: string;
+      creatorCode?: string;
     };
 
     try {
@@ -172,8 +230,30 @@ router.post(
         planId,
         gymPlanId,
       });
-      const offer = await quotedFreeMonth(req.dbUserId!, quote.pricePaise);
+      const priced = await priceMembershipWithCreator({
+        userId: req.dbUserId!,
+        billPaise: quote.pricePaise,
+        creatorCode,
+      });
+      const offer = {
+        chargePaise: priced.chargePaise,
+        waiverPaise: priced.waiverPaise,
+        freeMonthId: priced.freeMonthId,
+      };
       const chargePaise = offer.chargePaise;
+      const creatorMeta =
+        priced.creator && chargePaise > 0
+          ? {
+              creatorCodeId: priced.creator.codeId,
+              creatorCode: priced.creator.code,
+              creatorName: priced.creator.creatorName,
+              billPaise: priced.creator.billPaise,
+              discountPaise: priced.creator.discountPaise,
+              discountPercent: priced.creator.discountPercent,
+              commissionPaise: priced.creator.commissionPaise,
+              commissionPercent: priced.creator.commissionPercent,
+            }
+          : null;
       const tax = membershipTaxBranches({
         grossPaise: chargePaise,
         gymGstRegistered: quote.gym.isGstRegistered === true,
@@ -288,6 +368,7 @@ router.post(
             ...(offer.freeMonthId && offer.waiverPaise > 0
               ? { freeMonthId: offer.freeMonthId, waiverPaise: offer.waiverPaise }
               : {}),
+            ...(creatorMeta ?? {}),
           }),
           status: "CREATED",
         },
@@ -300,6 +381,10 @@ router.post(
         redirectUrl: pluralOrder.redirectUrl,
         amount: chargePaise,
         waiverPaise: offer.waiverPaise,
+        billPaise: quote.pricePaise,
+        discountPaise: priced.creator?.discountPaise ?? 0,
+        creatorName: priced.creator?.creatorName ?? null,
+        creatorCode: priced.creator?.code ?? null,
         currency: "INR",
         gymId: quote.gym.id,
         gymName: quote.gym.name,

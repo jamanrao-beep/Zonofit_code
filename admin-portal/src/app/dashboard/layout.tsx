@@ -24,6 +24,7 @@ import {
   MapPin,
   CheckSquare,
   Sparkles,
+  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -54,6 +55,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { label: "Marketplace", path: "/dashboard/marketplace", icon: Store },
       { label: "Marketing & Offers", path: "/dashboard/marketing", icon: Tag },
+      { label: "Creators", path: "/dashboard/creators", icon: Megaphone },
     ],
   },
   {

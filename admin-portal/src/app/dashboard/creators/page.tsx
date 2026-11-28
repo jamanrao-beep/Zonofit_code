@@ -1,0 +1,321 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { Megaphone, Plus, Power } from "lucide-react";
+
+type CreatorUse = {
+  id: string;
+  memberName: string;
+  memberPhone: string;
+  createdAt: string;
+  billPaise: number;
+  discountPaise: number;
+  chargedPaise: number;
+  commissionPaise: number;
+  status: string;
+};
+
+type CreatorRow = {
+  id: string;
+  code: string;
+  creatorName: string;
+  city: string;
+  discountPercent: number;
+  commissionPercent: number;
+  isActive: boolean;
+  paidUses: number;
+  billPaise: number;
+  discountPaise: number;
+  chargedPaise: number;
+  commissionPaise: number;
+  legacyUses: number;
+  legacyNote: string | null;
+  uses: CreatorUse[];
+};
+
+function rupees(paise: number): string {
+  const whole = paise % 100 === 0;
+  return `₹${(paise / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function when(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+}
+
+export default function AdminCreatorsPage() {
+  const [creators, setCreators] = useState<CreatorRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ name: "", code: "", city: "Udaipur" });
+
+  const load = async () => {
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch("/api/admin/creators", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Could not load creator codes.");
+      setLoadError(null);
+      setCreators(data.creators || []);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load creator codes.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = localStorage.getItem("zonofit_portal_token");
+        const res = await fetch("/api/admin/creators", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (cancelled) return;
+        if (!res.ok) throw new Error(data?.message || "Could not load creator codes.");
+        setLoadError(null);
+        setCreators(data.creators || []);
+      } catch (err) {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : "Could not load creator codes.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const createCode = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch("/api/admin/creators", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: form.name,
+          code: form.code,
+          city: form.city || "Udaipur",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Could not create that creator code.");
+      setForm({ name: "", code: "", city: "Udaipur" });
+      setShowForm(false);
+      await load();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not create that creator code.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggle = async (creator: CreatorRow) => {
+    if (!confirm(`${creator.isActive ? "Pause" : "Turn on"} ${creator.code} for ${creator.creatorName}?`)) return;
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch(`/api/admin/creators/${creator.id}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ isActive: !creator.isActive }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Could not update that code.");
+      await load();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not update that code.");
+    }
+  };
+
+  const copy = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      alert(code);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-8 p-8">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="mb-2 text-3xl font-bold text-black">Creators</h1>
+          <p className="max-w-2xl text-gray-600">
+            Personal codes for people marketing ZonoFit. A member gets 10% off the membership bill. That creator earns 5% of the same bill after the payment is confirmed.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowForm((open) => !open)}
+          className="flex items-center gap-2 rounded-xl bg-black px-5 py-2.5 font-bold text-white shadow-md transition-colors hover:bg-gray-800"
+        >
+          <Plus size={18} /> New creator
+        </button>
+      </div>
+
+      {showForm && (
+        <form onSubmit={createCode} className="rounded-3xl border border-gray-200 bg-white p-6 shadow-lg">
+          <h2 className="mb-4 text-lg font-bold text-black">Send a code to a creator</h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <label className="block text-sm font-bold text-gray-700">
+              Creator name
+              <input
+                required
+                value={form.name}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+                placeholder="Saransh"
+                className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+              />
+            </label>
+            <label className="block text-sm font-bold text-gray-700">
+              Code
+              <input
+                value={form.code}
+                onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })}
+                placeholder="Blank uses SARANSH10%"
+                className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-black"
+              />
+            </label>
+            <label className="block text-sm font-bold text-gray-700">
+              City
+              <input
+                value={form.city}
+                onChange={(event) => setForm({ ...form, city: event.target.value })}
+                className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+              />
+            </label>
+          </div>
+          <p className="mt-3 text-sm text-gray-500">Discount stays 10%. Commission stays 5% of the membership bill.</p>
+          <button
+            type="submit"
+            disabled={saving}
+            className="mt-4 rounded-xl bg-black px-5 py-2.5 font-bold text-white disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Create code"}
+          </button>
+        </form>
+      )}
+
+      {loadError ? <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">{loadError}</p> : null}
+
+      {loading ? (
+        <p className="text-gray-500">Loading creator bills…</p>
+      ) : loadError ? null : creators.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-gray-300 bg-white p-8 text-gray-600">
+          No creator codes yet. Aman’s AMAN10% is added the next time the API starts.
+        </div>
+      ) : (
+        creators.map((creator) => (
+          <section key={creator.id} className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Megaphone size={18} />
+                  <h2 className="text-xl font-bold text-black">{creator.creatorName}</h2>
+                  <button
+                    type="button"
+                    onClick={() => void copy(creator.code)}
+                    className="rounded-full bg-gray-100 px-3 py-1 text-sm font-bold tracking-wide text-black"
+                  >
+                    {creator.code}
+                  </button>
+                  <span className="text-sm text-gray-500">{creator.city}</span>
+                  <span className={`text-sm font-bold ${creator.isActive ? "text-green-700" : "text-gray-400"}`}>
+                    {creator.isActive ? "Active" : "Paused"}
+                  </span>
+                </div>
+                <p className="mt-2 text-sm text-gray-600">
+                  Members get {creator.discountPercent}% off. {creator.creatorName} earns {creator.commissionPercent}% after payment.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void toggle(creator)}
+                className="flex items-center gap-2 self-start rounded-xl border border-gray-200 px-4 py-2 text-sm font-bold"
+              >
+                <Power size={16} /> {creator.isActive ? "Pause" : "Turn on"}
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
+              <Stat label="Paid uses" value={String(creator.paidUses)} />
+              <Stat label="Bills" value={rupees(creator.billPaise)} />
+              <Stat label="Discounts" value={rupees(creator.discountPaise)} />
+              <Stat label="Collected" value={rupees(creator.chargedPaise)} />
+              <Stat label="Commission owed" value={rupees(creator.commissionPaise)} />
+            </div>
+
+            {creator.legacyNote ? (
+              <p className="mt-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{creator.legacyNote}</p>
+            ) : null}
+
+            <div className="mt-5 overflow-x-auto">
+              <table className="min-w-[760px] w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-gray-100 text-xs uppercase tracking-wide text-gray-500">
+                    <th className="py-2 pr-3 font-semibold">Member</th>
+                    <th className="py-2 pr-3 font-semibold">Phone</th>
+                    <th className="py-2 pr-3 font-semibold">When</th>
+                    <th className="py-2 pr-3 font-semibold">Bill</th>
+                    <th className="py-2 pr-3 font-semibold">Discount</th>
+                    <th className="py-2 pr-3 font-semibold">Paid</th>
+                    <th className="py-2 pr-3 font-semibold">Commission</th>
+                    <th className="py-2 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {creator.uses.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-4 text-gray-500">
+                        No confirmed membership payments with this code yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    creator.uses.map((use) => (
+                      <tr key={use.id} className="border-b border-gray-50">
+                        <td className="py-3 pr-3 font-semibold text-black">{use.memberName}</td>
+                        <td className="py-3 pr-3 text-gray-700">{use.memberPhone}</td>
+                        <td className="py-3 pr-3 text-gray-700">{when(use.createdAt)}</td>
+                        <td className="py-3 pr-3">{rupees(use.billPaise)}</td>
+                        <td className="py-3 pr-3 text-green-700">-{rupees(use.discountPaise)}</td>
+                        <td className="py-3 pr-3">{rupees(use.chargedPaise)}</td>
+                        <td className="py-3 pr-3 font-semibold">{rupees(use.commissionPaise)}</td>
+                        <td className="py-3">{use.status}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ))
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl bg-gray-50 px-4 py-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="mt-1 text-lg font-bold text-black">{value}</p>
+    </div>
+  );
+}

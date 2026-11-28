@@ -16,6 +16,7 @@ import prisma from "../lib/prisma";
 import { getUploadsDir, publicUploadUrl } from "../lib/uploads";
 import { requireAuth } from "../middleware/auth";
 import { createError } from "../middleware/errorHandler";
+import { createCreatorCode, listCreatorsForAdmin, setCreatorActive } from "../lib/creatorCodes";
 import { getSystemSettings } from "../services/settings";
 
 function asInt(value: unknown, fallback: number): number {
@@ -1198,6 +1199,68 @@ router.delete("/marketing/coupons/:id", requireAuth, requireAdmin, async (req: R
     res.json({ success: true, message: "Coupon deleted successfully" });
   } catch (err: any) {
     res.status(500).json({ error: "ServerError", message: err.message });
+  }
+});
+
+// ─── GET /api/admin/creators ────────────────────────────────────────────────
+router.get("/creators", requireAuth, requireAdmin, async (_req: Request, res: Response) => {
+  try {
+    const creators = await listCreatorsForAdmin();
+    res.json({ creators });
+  } catch (err: any) {
+    res.status(500).json({ error: "ServerError", message: "Could not load creator codes." });
+  }
+});
+
+// ─── POST /api/admin/creators ───────────────────────────────────────────────
+router.post("/creators", requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const name = typeof req.body?.name === "string" ? req.body.name : "";
+    const code = typeof req.body?.code === "string" ? req.body.code : "";
+    const city = typeof req.body?.city === "string" ? req.body.city : "";
+    const creator = await createCreatorCode({ name, code, city });
+    await prisma.adminAuditLog.create({
+      data: {
+        adminId: req.dbUserId!,
+        actionType: "CREATE_CREATOR_CODE",
+        targetId: creator.id,
+        details: `Created creator code ${creator.code} for ${creator.creatorName}`,
+      },
+    });
+    res.json({ creator });
+  } catch (err: any) {
+    const status = err.statusCode || 500;
+    res.status(status).json({
+      error: err.code || "ServerError",
+      message: status === 500 ? "Could not create that creator code." : err.message,
+    });
+  }
+});
+
+// ─── PATCH /api/admin/creators/:id ──────────────────────────────────────────
+router.patch("/creators/:id", requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    if (typeof req.body?.isActive !== "boolean") {
+      res.status(400).json({ error: "ValidationError", message: "Say whether this code is active." });
+      return;
+    }
+    await setCreatorActive(id, req.body.isActive);
+    await prisma.adminAuditLog.create({
+      data: {
+        adminId: req.dbUserId!,
+        actionType: "UPDATE_CREATOR_CODE",
+        targetId: id,
+        details: `${req.body.isActive ? "Enabled" : "Paused"} creator code ${id}`,
+      },
+    });
+    res.json({ success: true, isActive: req.body.isActive });
+  } catch (err: any) {
+    const status = err.statusCode || 500;
+    res.status(status).json({
+      error: err.code || "ServerError",
+      message: status === 500 ? "Could not update that creator code." : err.message,
+    });
   }
 });
 

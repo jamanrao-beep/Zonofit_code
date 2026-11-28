@@ -190,6 +190,40 @@ const STATEMENTS = [
     INDEX \`location_alerts_status_idx\` (\`status\`),
     INDEX \`location_alerts_detectedAt_idx\` (\`detectedAt\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`creator_codes\` (
+    \`id\` VARCHAR(191) NOT NULL,
+    \`code\` VARCHAR(32) NOT NULL,
+    \`creatorName\` VARCHAR(80) NOT NULL,
+    \`city\` VARCHAR(80) NOT NULL DEFAULT 'Udaipur',
+    \`discountPercent\` INTEGER NOT NULL DEFAULT 10,
+    \`commissionPercent\` INTEGER NOT NULL DEFAULT 5,
+    \`isActive\` TINYINT(1) NOT NULL DEFAULT 1,
+    \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`creator_codes_code_key\` (\`code\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`creator_code_uses\` (
+    \`id\` VARCHAR(191) NOT NULL,
+    \`codeId\` VARCHAR(191) NOT NULL,
+    \`userId\` VARCHAR(191) NOT NULL,
+    \`gatewayOrderId\` VARCHAR(191) NOT NULL,
+    \`billPaise\` INTEGER NOT NULL,
+    \`discountPaise\` INTEGER NOT NULL,
+    \`chargedPaise\` INTEGER NOT NULL,
+    \`commissionPaise\` INTEGER NOT NULL,
+    \`status\` VARCHAR(16) NOT NULL DEFAULT 'EARNED',
+    \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`creator_code_uses_gatewayOrderId_key\` (\`gatewayOrderId\`),
+    KEY \`creator_code_uses_codeId\` (\`codeId\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+    `INSERT INTO \`creator_codes\` (\`id\`, \`code\`, \`creatorName\`, \`city\`, \`discountPercent\`, \`commissionPercent\`, \`isActive\`, \`createdAt\`, \`updatedAt\`)
+   SELECT 'creator-aman', 'AMAN10%', 'Aman', 'Udaipur', 10, 5, 1, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3)
+   FROM DUAL
+   WHERE NOT EXISTS (
+     SELECT 1 FROM \`creator_codes\` WHERE \`code\` IN ('AMAN10%', 'AMAN10')
+   )`,
 ];
 function safeDbMessage(err) {
     const message = String(err?.message ?? "");

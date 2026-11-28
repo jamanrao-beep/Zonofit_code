@@ -5,6 +5,14 @@ export interface PaymentMeta {
     gymName?: string | null;
     freeMonthId?: string | null;
     waiverPaise?: number;
+    creatorCodeId?: string;
+    creatorCode?: string;
+    creatorName?: string;
+    billPaise?: number;
+    discountPaise?: number;
+    discountPercent?: number;
+    commissionPaise?: number;
+    commissionPercent?: number;
 }
 /**
  * Applies a confirmed Pine Labs order once.

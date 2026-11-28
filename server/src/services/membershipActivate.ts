@@ -11,6 +11,7 @@ export interface MembershipActivationInput {
   gymPlanId?: string | null;
   primaryGymId: string;
   gymName?: string | null;
+  paymentReferenceId?: string | null;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -153,6 +154,7 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
       amount: remainingCreditsToAdd,
       balanceAfter: updatedWallet.balance,
       description: `Membership ${nextCycleNumber} of 12 activated — ${initialVisits} visits at ${gym.name}, ${remainingCreditsToAdd} credits added.`,
+      ...(input.paymentReferenceId ? { referenceId: input.paymentReferenceId } : {}),
     },
   });
 

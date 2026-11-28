@@ -25,11 +25,12 @@ const ACCESS: Record<AdminRole, Set<string> | "*"> = {
     "applications",
     "support",
     "early-access",
+    "creators",
   ]),
-  SALES_REP: new Set(["dashboard", "gyms", "trial", "applications", "marketing"]),
+  SALES_REP: new Set(["dashboard", "gyms", "trial", "applications", "marketing", "creators"]),
   SUPPORT_AGENT: new Set(["dashboard", "users", "support", "memberships", "early-access"]),
-  FINANCE_ADMIN: new Set(["dashboard", "finance", "payouts", "economy", "memberships", "memberships-write", "plans"]),
-  MARKETING_MANAGER: new Set(["dashboard", "marketing", "content", "notifications", "marketplace", "early-access"]),
+  FINANCE_ADMIN: new Set(["dashboard", "finance", "payouts", "economy", "memberships", "memberships-write", "plans", "creators"]),
+  MARKETING_MANAGER: new Set(["dashboard", "marketing", "content", "notifications", "marketplace", "early-access", "creators"]),
 };
 
 /** Maps an admin URL to a permission area. Unknown paths stay founder-only. */
@@ -43,6 +44,7 @@ export function adminArea(path: string, method = "GET"): string {
   if (value.includes("/feature-feedback")) return "early-access";
   if (value.includes("/support")) return "support";
   if (value.includes("/marketing")) return "marketing";
+  if (value.includes("/creators")) return "creators";
   if (value.includes("/notifications")) return "notifications";
   if (value.includes("/content")) return "content";
   if (value.includes("/marketplace")) return "marketplace";
