@@ -16,6 +16,13 @@ const KEEP_IN_APP_JS = `
 (function() {
   if (window.__zonofitPay) return;
   window.__zonofitPay = true;
+
+  try {
+    var style = document.createElement('style');
+    style.innerHTML = 'body { padding-bottom: 90px !important; } html { scroll-behavior: smooth; }';
+    document.head.appendChild(style);
+  } catch(e) {}
+
   window.open = function(url) {
     if (typeof url === "string" && /^https?:/i.test(url)) {
       window.location.href = url;
@@ -302,9 +309,14 @@ export default function PaymentCheckoutScreen() {
           >
             <View style={styles.upiToggleLeft}>
               <Ionicons name="flash" size={14} color="#14582D" />
-              <Text style={styles.upiTitle}>Pay with UPI Apps</Text>
+              <Text style={styles.upiTitle}>Quick Pay with UPI / QR</Text>
             </View>
-            <Ionicons name={showUpi ? "chevron-up" : "chevron-down"} size={16} color="#14582D" />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Text style={{ fontSize: 11, color: "#14582D", fontWeight: "600" }}>
+                {showUpi ? "Hide" : "Show QR & Apps"}
+              </Text>
+              <Ionicons name={showUpi ? "chevron-up" : "chevron-down"} size={14} color="#14582D" />
+            </View>
           </Pressable>
           {showUpi ? (
             <View style={styles.upiBody}>
