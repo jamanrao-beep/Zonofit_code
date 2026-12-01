@@ -235,20 +235,23 @@ function normalizePincode(pincode?: string, city?: string): string {
     if (c.includes("mumbai")) return "400001";
     if (c.includes("pune")) return "411001";
     if (c.includes("hyderabad")) return "500001";
+    if (c.includes("banswara")) return "327001";
   }
-  return "800001";
+  return "";
 }
 
-function buildPineAddress(params: CreateOrderParams, category: "billing" | "shipping"): Record<string, string> {
+function buildPineAddress(params: CreateOrderParams, category: "billing" | "shipping"): Record<string, string> | null {
+  const rawAddress = params.customerAddress?.trim().slice(0, 100) || "";
+  const rawCity = params.customerCity?.trim().slice(0, 50) || "";
+  if (!rawAddress && !rawCity) return null;
+
   const fullName = (params.customerName || "ZonoFit Member").trim().slice(0, 80) || "ZonoFit Member";
-  const city = params.customerCity?.trim().slice(0, 50) || "Patna";
+  const city = rawCity || "India";
   const state = normalizeIndianState(params.customerState, city);
   const pincode = normalizePincode(params.customerPincode, city);
+  if (pincode.length !== 6) return null;
 
-  let address1 = params.customerAddress?.trim().slice(0, 100) || "";
-  if (!address1 || address1.length < 3) {
-    address1 = `${city} Member Center, Main Road`;
-  }
+  const address1 = rawAddress.length >= 3 ? rawAddress : `${city} Member Address`;
 
   return {
     full_name: fullName,
@@ -277,13 +280,15 @@ function customerPayload(params: CreateOrderParams): Record<string, unknown> {
     ? params.customerEmail
     : "member@zonofit.com";
   const digits = (params.customerPhone || "").replace(/\D/g, "");
+  const billing = buildPineAddress(params, "billing");
+  const shipping = buildPineAddress(params, "shipping");
   const customer: Record<string, unknown> = {
     email_id: email,
     first_name: first,
     last_name: last,
     customer_id: params.userId.slice(0, 50),
-    billing_address: buildPineAddress(params, "billing"),
-    shipping_address: buildPineAddress(params, "shipping"),
+    ...(billing ? { billing_address: billing } : {}),
+    ...(shipping ? { shipping_address: shipping } : {}),
   };
   if (digits.length >= 10) {
     customer.mobile_number = digits.slice(-10);
@@ -292,7 +297,7 @@ function customerPayload(params: CreateOrderParams): Record<string, unknown> {
   return customer;
 }
 
-function billingAddress(params: CreateOrderParams): Record<string, string> {
+function billingAddress(params: CreateOrderParams): Record<string, string> | null {
   return buildPineAddress(params, "billing");
 }
 
@@ -329,8 +334,8 @@ export async function createPluralOrder(params: CreateOrderParams): Promise<Plur
     failure_callback_url: failureUrl,
     purchase_details: {
       customer: customerPayload(params),
-      billing_address: billingAddr,
-      shipping_address: shippingAddr,
+      ...(billingAddr ? { billing_address: billingAddr } : {}),
+      ...(shippingAddr ? { shipping_address: shippingAddr } : {}),
     },
   };
 

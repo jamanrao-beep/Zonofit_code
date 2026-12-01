@@ -104,6 +104,136 @@ async function getPluralAccessToken() {
     }
     return requestToken(config);
 }
+const PINE_LABS_INDIAN_STATES = [
+    "Andhra Pradesh",
+    "Arunachal Pradesh",
+    "Assam",
+    "Bihar",
+    "Chhattisgarh",
+    "Goa",
+    "Gujarat",
+    "Haryana",
+    "Himachal Pradesh",
+    "Jharkhand",
+    "Karnataka",
+    "Kerala",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Manipur",
+    "Meghalaya",
+    "Mizoram",
+    "Nagaland",
+    "Odisha",
+    "Punjab",
+    "Rajasthan",
+    "Sikkim",
+    "Tamil Nadu",
+    "Telangana",
+    "Tripura",
+    "Uttar Pradesh",
+    "Uttarakhand",
+    "West Bengal",
+    "Delhi",
+    "Chandigarh",
+    "Puducherry",
+];
+function normalizeIndianState(state, city) {
+    if (state && state.trim()) {
+        const s = state.trim().toLowerCase();
+        for (const official of PINE_LABS_INDIAN_STATES) {
+            if (official.toLowerCase() === s)
+                return official;
+        }
+        for (const official of PINE_LABS_INDIAN_STATES) {
+            if (s.includes(official.toLowerCase()) || official.toLowerCase().includes(s))
+                return official;
+        }
+    }
+    if (city && city.trim()) {
+        const c = city.trim().toLowerCase();
+        if (c.includes("patna") || c.includes("bihta") || c.includes("gaya") || c.includes("muzaffarpur"))
+            return "Bihar";
+        if (c.includes("udaipur") || c.includes("jaipur") || c.includes("jodhpur") || c.includes("kota"))
+            return "Rajasthan";
+        if (c.includes("bangalore") || c.includes("bengaluru") || c.includes("mysore"))
+            return "Karnataka";
+        if (c.includes("delhi") || c.includes("new delhi"))
+            return "Delhi";
+        if (c.includes("mumbai") || c.includes("pune") || c.includes("nagpur") || c.includes("thane"))
+            return "Maharashtra";
+        if (c.includes("hyderabad") || c.includes("secunderabad"))
+            return "Telangana";
+        if (c.includes("chennai") || c.includes("coimbatore"))
+            return "Tamil Nadu";
+        if (c.includes("kolkata") || c.includes("howrah"))
+            return "West Bengal";
+        if (c.includes("ahmedabad") || c.includes("surat") || c.includes("vadodara"))
+            return "Gujarat";
+        if (c.includes("chandigarh"))
+            return "Chandigarh";
+        if (c.includes("lucknow") || c.includes("noida") || c.includes("ghaziabad") || c.includes("kanpur"))
+            return "Uttar Pradesh";
+        if (c.includes("gurugram") || c.includes("gurgaon") || c.includes("faridabad"))
+            return "Haryana";
+        if (c.includes("indore") || c.includes("bhopal"))
+            return "Madhya Pradesh";
+        if (c.includes("kochi") || c.includes("thiruvananthapuram"))
+            return "Kerala";
+    }
+    return "Bihar";
+}
+function normalizePincode(pincode, city) {
+    const digits = (pincode || "").replace(/\D/g, "");
+    if (digits.length === 6)
+        return digits;
+    if (city && city.trim()) {
+        const c = city.trim().toLowerCase();
+        if (c.includes("patna") || c.includes("bihta"))
+            return "800001";
+        if (c.includes("udaipur"))
+            return "313001";
+        if (c.includes("jaipur"))
+            return "302001";
+        if (c.includes("bangalore") || c.includes("bengaluru"))
+            return "560001";
+        if (c.includes("delhi"))
+            return "110001";
+        if (c.includes("mumbai"))
+            return "400001";
+        if (c.includes("pune"))
+            return "411001";
+        if (c.includes("hyderabad"))
+            return "500001";
+        if (c.includes("banswara"))
+            return "327001";
+    }
+    return "";
+}
+function buildPineAddress(params, category) {
+    const rawAddress = params.customerAddress?.trim().slice(0, 100) || "";
+    const rawCity = params.customerCity?.trim().slice(0, 50) || "";
+    if (!rawAddress && !rawCity)
+        return null;
+    const fullName = (params.customerName || "ZonoFit Member").trim().slice(0, 80) || "ZonoFit Member";
+    const city = rawCity || "India";
+    const state = normalizeIndianState(params.customerState, city);
+    const pincode = normalizePincode(params.customerPincode, city);
+    if (pincode.length !== 6)
+        return null;
+    const address1 = rawAddress.length >= 3 ? rawAddress : `${city} Member Address`;
+    return {
+        full_name: fullName,
+        address1,
+        address2: "",
+        address3: "",
+        city,
+        state,
+        pincode,
+        country: "INDIA",
+        address_type: "Home",
+        address_category: category,
+    };
+}
 function splitName(name) {
     const parts = (name || "").trim().split(/\s+/).filter(Boolean);
     if (parts.length === 0)
@@ -118,43 +248,24 @@ function customerPayload(params) {
         ? params.customerEmail
         : "member@zonofit.com";
     const digits = (params.customerPhone || "").replace(/\D/g, "");
+    const billing = buildPineAddress(params, "billing");
+    const shipping = buildPineAddress(params, "shipping");
     const customer = {
         email_id: email,
         first_name: first,
         last_name: last,
         customer_id: params.userId.slice(0, 50),
+        ...(billing ? { billing_address: billing } : {}),
+        ...(shipping ? { shipping_address: shipping } : {}),
     };
     if (digits.length >= 10) {
         customer.mobile_number = digits.slice(-10);
         customer.country_code = "91";
     }
-    const address = billingAddress(params);
-    if (address) {
-        customer.billing_address = address;
-        customer.shipping_address = address;
-    }
     return customer;
 }
 function billingAddress(params) {
-    const address1 = params.customerAddress?.trim().slice(0, 100) || "";
-    const city = params.customerCity?.trim().slice(0, 50) || "";
-    const pincode = (params.customerPincode || "").replace(/\D/g, "");
-    if (!address1 || !city || pincode.length !== 6)
-        return null;
-    const address = {
-        address1,
-        address2: "",
-        city,
-        country: "India",
-        pincode,
-        full_name: (params.customerName || "ZonoFit Member").slice(0, 80),
-        address_type: "Home",
-        address_category: "billing",
-    };
-    const state = params.customerState?.trim().slice(0, 50) || "";
-    if (state)
-        address.state = state;
-    return address;
+    return buildPineAddress(params, "billing");
 }
 /**
  * Creates a hosted-checkout order and returns the Pine Labs redirect URL.
@@ -171,7 +282,8 @@ async function createPluralOrder(params) {
     const publicApiUrl = (process.env.PUBLIC_API_URL || "https://api.zonofit.com").replace(/\/$/, "");
     const callbackUrl = params.callbackUrl || `${publicApiUrl}/api/payments/plural/callback`;
     const failureUrl = params.failureUrl || callbackUrl;
-    const addr = billingAddress(params);
+    const billingAddr = buildPineAddress(params, "billing");
+    const shippingAddr = buildPineAddress(params, "shipping");
     const payload = {
         merchant_order_reference: params.merchantReference,
         order_amount: {
@@ -186,7 +298,8 @@ async function createPluralOrder(params) {
         failure_callback_url: failureUrl,
         purchase_details: {
             customer: customerPayload(params),
-            ...(addr ? { billing_address: addr, shipping_address: addr } : {}),
+            ...(billingAddr ? { billing_address: billingAddr } : {}),
+            ...(shippingAddr ? { shipping_address: shippingAddr } : {}),
         },
     };
     const send = async (token) => fetch(`${config.baseUrl}/api/checkout/v1/orders`, {
