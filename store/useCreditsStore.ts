@@ -65,6 +65,15 @@ export interface INRWalletInfo {
   expiryDate?: string | null;
 }
 
+export interface PendingRenewalInfo {
+  cycleNumber: number;
+  startDate: string;
+  endDate: string;
+  mandatoryVisits: number;
+  creditsToGrant: number;
+  gymName: string;
+}
+
 export interface MembershipLifecycleInfo {
   status: string;
   isExpired: boolean;
@@ -82,6 +91,7 @@ export interface MembershipLifecycleInfo {
   mandatoryVisitsRemaining: number;
   canRepurchase: boolean;
   canBuyAdditionalCredits: boolean;
+  pendingRenewal?: PendingRenewalInfo | null;
   creditExpiryDate?: string;
 }
 

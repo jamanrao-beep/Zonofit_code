@@ -21,7 +21,11 @@ import { useCreditsStore } from "@/store/useCreditsStore";
 import { useUserStore } from "@/store/useUserStore";
 import DeliveryAddressModal from "@/components/DeliveryAddressModal";
 import { FALLBACK_NETWORK_GYMS } from "@/constants/fallbackGyms";
-import { calculateMembershipBreakdown } from "@/constants/credits";
+import {
+  CREDIT_CASH_VALUE,
+  calculateMembershipBreakdown,
+  calculateRepurchaseCreditDiscount,
+} from "@/constants/credits";
 import { apiFetch } from "@/lib/api";
 import { ackBack } from "@/lib/tapAck";
 import { afterPaint } from "@/lib/afterPaint";
@@ -67,7 +71,7 @@ export default function OrderSummaryScreen() {
   const { completeOnboarding, loading, token, user, isOnboarded } = useAuthStore();
   const { selectedGymName, selectedGymId } = useGuestStore();
   const { primaryGymName, primaryGymId } = useUserStore();
-  const { membershipInfo, fetchWallet } = useCreditsStore();
+  const { credits, membershipInfo, fetchWallet } = useCreditsStore();
   const selectedAddress = useAddressStore((state) => {
     if (state.selectedAddressId) {
       const found = state.addresses.find((a) => a.id === state.selectedAddressId);
@@ -82,6 +86,14 @@ export default function OrderSummaryScreen() {
   const [appliedCode, setAppliedCode] = useState<AppliedCreatorCode | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [applyingCode, setApplyingCode] = useState(false);
+  const [liveGym, setLiveGym] = useState<{
+    name?: string;
+    monthlyPrice?: number;
+    address?: string;
+    city?: string;
+    landmark?: string;
+    image?: string | null;
+  } | null>(null);
   const patient = usePatientHint(isProcessing);
 
   useEffect(() => {
@@ -98,20 +110,48 @@ export default function OrderSummaryScreen() {
 
   // Gym display details
   const currentGymId = params.gymId || selectedGymId || primaryGymId;
+  useEffect(() => {
+    if (!currentGymId) return;
+    let cancelled = false;
+    apiFetch(`/api/gyms/${encodeURIComponent(currentGymId)}`, { silent: true })
+      .then((data) => {
+        if (cancelled || !data?.id) return;
+        const imgList = Array.isArray(data.imageUrls) ? data.imageUrls : [];
+        const resolvedImg =
+          (typeof data.exteriorImageUrl === "string" && data.exteriorImageUrl) ||
+          (typeof imgList[0] === "string" && imgList[0]) ||
+          (typeof data.logoUrl === "string" && data.logoUrl) ||
+          null;
+        setLiveGym({
+          name: typeof data.name === "string" ? data.name : undefined,
+          monthlyPrice: typeof data.monthlyPrice === "number" && data.monthlyPrice > 0 ? data.monthlyPrice : undefined,
+          address: typeof data.address === "string" ? data.address : undefined,
+          city: typeof data.city === "string" ? data.city : undefined,
+          landmark: typeof data.landmark === "string" ? data.landmark : undefined,
+          image: resolvedImg,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentGymId]);
+
   const matchedGym = FALLBACK_NETWORK_GYMS.find(g => 
     (currentGymId && g.id === currentGymId) ||
     (params.gymName && g.name.toLowerCase() === params.gymName.toLowerCase()) ||
     (selectedGymName && g.name.toLowerCase() === selectedGymName.toLowerCase())
   );
-  const displayGymName = params.gymName || matchedGym?.name || primaryGymName || user?.primaryGym || selectedGymName || "Being Fit Fitness";
+  const displayGymName = liveGym?.name || params.gymName || matchedGym?.name || primaryGymName || user?.primaryGym || selectedGymName || "Being Fit Fitness";
   const gymInitial = displayGymName.trim().charAt(0).toUpperCase() || "B";
-  const gymLocation = matchedGym?.address || (selectedAddress?.city ? `${selectedAddress.city} • 1.2 km` : "Sukher, Udaipur • 1.2 km");
-  const gymImage = matchedGym?.image || null;
+  const liveLocationText = [liveGym?.landmark, liveGym?.address, liveGym?.city].filter(Boolean).join(", ");
+  const gymLocation = liveLocationText || matchedGym?.address || (selectedAddress?.city ? `${selectedAddress.city} • 1.2 km` : "Sukher, Udaipur • 1.2 km");
+  const gymImage = liveGym?.image || matchedGym?.image || null;
 
   // Dynamic formula calculation for any membership price and cycle
   // Months 1-4: 10 mandatory visits | Months 5-12: 15 mandatory visits
   const currentCycle = isFirstTime ? 1 : ((membershipInfo?.cycleNumber || 1) + (isRepurchaseMode ? 1 : 0));
-  const gymPrice = params.price ? Number(params.price) : (matchedGym?.membershipPrice || 3000);
+  const gymPrice = liveGym?.monthlyPrice || (params.price ? Number(params.price) : undefined) || matchedGym?.membershipPrice || 3000;
   const breakdown = calculateMembershipBreakdown(gymPrice, currentCycle);
   const membershipTotal = breakdown.membershipTotal;
   const mandatoryVisitsCount = params.mandatoryVisits ? Number(params.mandatoryVisits) : breakdown.mandatoryVisitsCount;
@@ -120,7 +160,11 @@ export default function OrderSummaryScreen() {
   const walletCreditsValue = Math.max(0, membershipTotal - mandatoryVisitsCost);
   const walletCreditsCount = Math.round(walletCreditsValue / 10);
 
-  const finalPayableAmount = appliedCode ? appliedCode.chargePaise / 100 : membershipTotal;
+  const beforeCreditINR = appliedCode ? appliedCode.chargePaise / 100 : membershipTotal;
+  const creditDiscount = isRepurchaseMode && credits > 0 && beforeCreditINR > 1
+    ? calculateRepurchaseCreditDiscount(beforeCreditINR, credits)
+    : { creditsUsed: 0, discountINR: 0, netPayableINR: beforeCreditINR, remainingCreditsAfter: credits };
+  const finalPayableAmount = creditDiscount.netPayableINR;
 
   const applyCreatorCode = () => {
     const typed = codeDraft.trim();
@@ -209,11 +253,18 @@ export default function OrderSummaryScreen() {
           router.replace({
             pathname: "/onboarding/welcome",
             params: {
-              credits: String(walletCreditsCount),
+              credits: String(
+                typeof paid?.newCreditBalance === "number"
+                  ? paid.newCreditBalance
+                  : (isRepurchaseMode ? creditDiscount.remainingCreditsAfter + walletCreditsCount : walletCreditsCount)
+              ),
               gymName: displayGymName,
-              visits: String(mandatoryVisitsCount),
+              visits: String(paid?.nextVisits || mandatoryVisitsCount),
               price: String(finalPayableAmount),
               orderId: paid?.orderId || "",
+              scheduledStartDate: paid?.scheduledStartDate || "",
+              nextVisits: String(paid?.nextVisits || mandatoryVisitsCount),
+              redeemedCredits: String(creditDiscount.creditsUsed || 0),
             },
           } as any);
         } catch (e: any) {
@@ -435,13 +486,33 @@ export default function OrderSummaryScreen() {
               <Text style={styles.creditDeductionValue}>-₹{rupeesFromPaise(appliedCode.waiverPaise)}</Text>
             </View>
           ) : null}
+          {isRepurchaseMode && creditDiscount.creditsUsed > 0 ? (
+            <>
+              <View style={styles.priceRow}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.creditDeductionLabel}>ZonoFit Credits Applied</Text>
+                  <Text style={styles.breakdownPriceSub}>
+                    {creditDiscount.creditsUsed} of {credits} credits × ₹{CREDIT_CASH_VALUE}/credit
+                  </Text>
+                </View>
+                <Text style={styles.creditDeductionValue}>
+                  -₹{creditDiscount.discountINR.toLocaleString("en-IN")}
+                </Text>
+              </View>
+              {creditDiscount.remainingCreditsAfter > 0 ? (
+                <Text style={[styles.breakdownPriceSub, { marginTop: -4, marginBottom: 6 }]}>
+                  {creditDiscount.remainingCreditsAfter} extra credits will remain in your wallet
+                </Text>
+              ) : null}
+            </>
+          ) : null}
 
           <View style={styles.divider} />
 
           <View style={styles.payNowRow}>
-            <Text style={styles.payNowLabel}>You Pay Now</Text>
+            <Text style={styles.payNowLabel}>Net Payable Now</Text>
             <Text style={styles.payNowAmount}>
-              ₹{appliedCode ? rupeesFromPaise(appliedCode.chargePaise) : finalPayableAmount.toLocaleString("en-IN")}
+              ₹{finalPayableAmount.toLocaleString("en-IN")}
             </Text>
           </View>
         </View>
@@ -457,7 +528,9 @@ export default function OrderSummaryScreen() {
           <Text style={styles.infoCalloutText}>
             {isFirstTime
               ? `Mandatory visits and wallet credits are separate benefits. ${mandatoryVisitsCount} mandatory visits and ${walletCreditsCount} wallet credits will be credited to your account upon purchase. The price is final.`
-              : `This price is final. Previous credits stay in your wallet and are not taken off this payment. Your ${mandatoryVisitsCount} mandatory visits are added when the membership starts.`}
+              : creditDiscount.creditsUsed > 0
+                ? `${creditDiscount.creditsUsed} wallet credits were converted at ₹${CREDIT_CASH_VALUE}/credit (-₹${creditDiscount.discountINR.toLocaleString("en-IN")}) keeping net payable positive. If your current plan is still active, your next ${mandatoryVisitsCount} visits begin right when it expires.`
+                : `Your next ${mandatoryVisitsCount} mandatory visits and ${walletCreditsCount} wallet credits begin automatically when your current membership period ends.`}
           </Text>
         </View>
 

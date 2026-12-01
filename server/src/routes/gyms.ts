@@ -319,8 +319,11 @@ router.get(
       next();
       return;
     }
-    const gym = await prisma.gym.findUnique({
-      where: { id: gymId, isActive: true },
+    const gym = await prisma.gym.findFirst({
+      where: {
+        isActive: true,
+        OR: [{ id: gymId }, { customGymId: gymId }],
+      },
       select: {
         id: true,
         name: true,

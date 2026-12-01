@@ -259,8 +259,11 @@ router.get("/:id", auth_1.optionalAuth, async (req, res, next) => {
         next();
         return;
     }
-    const gym = await prisma_1.default.gym.findUnique({
-        where: { id: gymId, isActive: true },
+    const gym = await prisma_1.default.gym.findFirst({
+        where: {
+            isActive: true,
+            OR: [{ id: gymId }, { customGymId: gymId }],
+        },
         select: {
             id: true,
             name: true,

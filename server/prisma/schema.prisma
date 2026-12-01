@@ -224,9 +224,10 @@ model Membership {
   primaryGym       Gym?         @relation("PrimaryGym", fields: [primaryGymId], references: [id])
   gymPayments      GymPayment[]
 
-  cycleNumber      Int          @default(1) // 1 to 12 cycles per plan
-  mandatoryVisits  Int          @default(10) // Applicable mandatory visits for this cycle
-  completedVisits  Int          @default(0) // Completed visits in this cycle
+  cycleNumber        Int     @default(1) // 1 to 12 cycles per plan
+  mandatoryVisits    Int     @default(10) // Applicable mandatory visits for this cycle
+  completedVisits    Int     @default(0) // Completed visits in this cycle
+  pendingRenewalJson String? @db.Text // Queued next cycle scheduled for old endDate
 
   @@map("memberships")
 }

@@ -92,6 +92,15 @@ function externalPaymentUrl(url: string): string {
   return url;
 }
 
+const QR_TTL_SECONDS = 5 * 60;
+
+function formatCountdown(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -116,7 +125,11 @@ export default function PaymentCheckoutScreen() {
   const [upiNote, setUpiNote] = useState("");
   const [upiError, setUpiError] = useState("");
   const [qrUpiUrl, setQrUpiUrl] = useState("");
+  const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(QR_TTL_SECONDS);
   const [checkingNow, setCheckingNow] = useState(false);
+
+  const isQrExpired = Boolean(qrUpiUrl && qrExpiresAt !== null && remainingSeconds <= 0);
 
   const close = useCallback(() => {
     if (closed.current) return;
@@ -137,6 +150,7 @@ export default function PaymentCheckoutScreen() {
         const verifyRes = await apiFetch("/api/payments/plural/verify", {
           method: "POST",
           token,
+          silent: true,
           body: JSON.stringify({ orderId }),
         });
         if (verifyRes?.success || verifyRes?.status === "FULFILLED") {
@@ -166,6 +180,7 @@ export default function PaymentCheckoutScreen() {
       const verifyRes = await apiFetch("/api/payments/plural/verify", {
         method: "POST",
         token,
+        silent: true,
         body: JSON.stringify({ orderId }),
       });
       if (verifyRes?.success || verifyRes?.status === "FULFILLED") {
@@ -195,9 +210,27 @@ export default function PaymentCheckoutScreen() {
     return () => sub.remove();
   }, [pollPaid]);
 
-  const fetchUpiIntent = useCallback(async (): Promise<string | null> => {
+  useEffect(() => {
+    if (!qrExpiresAt) return;
+    const syncRemaining = () => {
+      const left = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000));
+      setRemainingSeconds(left);
+      if (left <= 0) {
+        pollGen.current += 1;
+        waitingForUpi.current = false;
+        setUpiNote("");
+      }
+    };
+    syncRemaining();
+    const id = setInterval(syncRemaining, 1000);
+    return () => clearInterval(id);
+  }, [qrExpiresAt]);
+
+  const fetchUpiIntent = useCallback(async (forceRefresh = false): Promise<string | null> => {
     if (!orderId) return null;
-    if (qrUpiUrl) return qrUpiUrl;
+    if (!forceRefresh && qrUpiUrl && qrExpiresAt && qrExpiresAt > Date.now()) {
+      return qrUpiUrl;
+    }
 
     setUpiBusy(true);
     setUpiError("");
@@ -210,7 +243,7 @@ export default function PaymentCheckoutScreen() {
       const data = await apiFetch("/api/payments/plural/upi-intent", {
         method: "POST",
         token,
-        body: JSON.stringify({ orderId }),
+        body: JSON.stringify({ orderId, ...(forceRefresh ? { forceRefresh: true } : {}) }),
       });
       if (data?.status === "FULFILLED") {
         close();
@@ -218,24 +251,38 @@ export default function PaymentCheckoutScreen() {
       }
       const rawUrl = typeof data?.upiUrl === "string" ? data.upiUrl : "";
       if (!rawUrl) {
-        setUpiError("Direct UPI QR / App link is unavailable for this order. Use the Pine Labs tab instead.");
+        setUpiError(
+          forceRefresh
+            ? "Could not regenerate QR for this order. Reload checkout or use Card / NetBanking."
+            : "Direct UPI QR / App link is unavailable for this order. Use the Pine Labs tab instead."
+        );
         return null;
       }
+      const serverExpiresAt = typeof data?.expiresAt === "number" && data.expiresAt > Date.now()
+        ? data.expiresAt
+        : Date.now() + QR_TTL_SECONDS * 1000;
       setQrUpiUrl(rawUrl);
+      setQrExpiresAt(serverExpiresAt);
+      setRemainingSeconds(Math.max(1, Math.ceil((serverExpiresAt - Date.now()) / 1000)));
       return rawUrl;
-    } catch {
-      setUpiError("Could not load UPI QR / App options. Please use the Pine Labs tab.");
+    } catch (err: any) {
+      setUpiError(
+        err?.message ||
+          (forceRefresh
+            ? "Could not regenerate QR for this order. Please reload checkout or pay via Card / NetBanking."
+            : "Could not load UPI QR / App options. Please use the Pine Labs tab.")
+      );
       return null;
     } finally {
       setUpiBusy(false);
     }
-  }, [close, orderId, qrUpiUrl]);
+  }, [close, orderId, qrExpiresAt, qrUpiUrl]);
 
   const selectTab = useCallback(
     (tab: PayTab) => {
       setActiveTab(tab);
       if (tab === "upi" && orderId && !qrUpiUrl && !upiBusy) {
-        void fetchUpiIntent().then((url) => {
+        void fetchUpiIntent(false).then((url) => {
           if (url) {
             waitingForUpi.current = true;
             void pollPaid();
@@ -246,11 +293,20 @@ export default function PaymentCheckoutScreen() {
     [fetchUpiIntent, orderId, pollPaid, qrUpiUrl, upiBusy]
   );
 
+  const regenerateQr = useCallback(async () => {
+    if (!orderId || upiBusy) return;
+    const url = await fetchUpiIntent(true);
+    if (url) {
+      waitingForUpi.current = true;
+      void pollPaid();
+    }
+  }, [fetchUpiIntent, orderId, pollPaid, upiBusy]);
+
   const openUpi = useCallback(
     async (app: UpiAppId) => {
       if (!orderId || upiBusy) return;
       setUpiError("");
-      const rawUrl = await fetchUpiIntent();
+      const rawUrl = await fetchUpiIntent(isQrExpired);
       if (!rawUrl) return;
 
       const query = upiPayQuery(rawUrl);
@@ -289,7 +345,7 @@ export default function PaymentCheckoutScreen() {
       setUpiNote("Approve the payment in your UPI app. This screen will confirm automatically.");
       void pollPaid();
     },
-    [fetchUpiIntent, orderId, pollPaid, upiBusy]
+    [fetchUpiIntent, isQrExpired, orderId, pollPaid, upiBusy]
   );
 
   const loadInPage = useCallback((url: string) => {
@@ -472,6 +528,11 @@ export default function PaymentCheckoutScreen() {
             }}
             onLoadEnd={() => setLoading(false)}
             onError={() => setLoading(false)}
+            onMessage={(event) => {
+              if (event.nativeEvent.data === "checkout:done") {
+                close();
+              }
+            }}
             startInLoadingState
           />
           {loading ? (
@@ -504,9 +565,47 @@ export default function PaymentCheckoutScreen() {
                     <Ionicons name="qr-code" size={13} color="#14582D" />
                     <Text style={styles.qrBadgeText}>INSTANT UPI QR</Text>
                   </View>
-                  {formattedAmount ? (
-                    <Text style={styles.qrAmount}>{formattedAmount}</Text>
-                  ) : null}
+                  <View style={styles.qrHeaderRight}>
+                    {qrUpiUrl ? (
+                      <View
+                        style={[
+                          styles.timerPill,
+                          isQrExpired
+                            ? styles.timerPillExpired
+                            : remainingSeconds <= 60
+                              ? styles.timerPillSoon
+                              : null,
+                        ]}
+                      >
+                        <Ionicons
+                          name="time-outline"
+                          size={12}
+                          color={
+                            isQrExpired
+                              ? "#991B1B"
+                              : remainingSeconds <= 60
+                                ? "#92400E"
+                                : "#14582D"
+                          }
+                        />
+                        <Text
+                          style={[
+                            styles.timerPillText,
+                            isQrExpired
+                              ? styles.timerPillTextExpired
+                              : remainingSeconds <= 60
+                                ? styles.timerPillTextSoon
+                                : null,
+                          ]}
+                        >
+                          {isQrExpired ? "Expired" : formatCountdown(remainingSeconds)}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {formattedAmount ? (
+                      <Text style={styles.qrAmount}>{formattedAmount}</Text>
+                    ) : null}
+                  </View>
                 </View>
 
                 {upiBusy && !qrUpiUrl ? (
@@ -516,25 +615,62 @@ export default function PaymentCheckoutScreen() {
                   </View>
                 ) : qrUpiUrl ? (
                   <View style={styles.qrContent}>
-                    <View style={styles.qrFrame}>
+                    <View style={[styles.qrFrame, isQrExpired && styles.qrFrameExpired]}>
                       <Image
                         source={{
                           uri: `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=6&data=${encodeURIComponent(
                             qrUpiUrl
                           )}`,
                         }}
-                        style={styles.qrImage}
+                        style={[styles.qrImage, isQrExpired && styles.qrImageExpired]}
                         resizeMode="contain"
                       />
+                      {isQrExpired ? (
+                        <View style={styles.qrExpiredMask}>
+                          <Ionicons name="time" size={24} color="#991B1B" />
+                          <Text style={styles.qrExpiredMaskText}>QR Expired</Text>
+                        </View>
+                      ) : null}
                     </View>
-                    <Text style={styles.qrScanTitle}>Scan with any UPI App</Text>
-                    <Text style={styles.qrScanSub}>
-                      GPay, PhonePe, Paytm, BHIM, or any bank app
-                    </Text>
-                    <View style={styles.liveRow}>
-                      <ActivityIndicator size="small" color="#15803D" />
-                      <Text style={styles.liveText}>Auto-confirms as soon as you pay</Text>
-                    </View>
+
+                    {isQrExpired ? (
+                      <>
+                        <Text style={styles.qrScanTitle}>This QR code expired after 5 minutes</Text>
+                        <Text style={styles.qrScanSub}>
+                          Generate a fresh QR code to pay securely.
+                        </Text>
+                        <Pressable
+                          onPress={() => {
+                            void regenerateQr();
+                          }}
+                          disabled={upiBusy}
+                          style={styles.regenerateBtn}
+                          accessibilityLabel="Regenerate QR code"
+                        >
+                          {upiBusy ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <>
+                              <Ionicons name="refresh" size={16} color="#FFFFFF" />
+                              <Text style={styles.regenerateBtnText}>Regenerate QR</Text>
+                            </>
+                          )}
+                        </Pressable>
+                      </>
+                    ) : (
+                      <>
+                        <Text style={styles.qrScanTitle}>Scan with any UPI App</Text>
+                        <Text style={styles.qrScanSub}>
+                          GPay, PhonePe, Paytm, BHIM, or any bank app
+                        </Text>
+                        <View style={styles.liveRow}>
+                          <ActivityIndicator size="small" color="#15803D" />
+                          <Text style={styles.liveText}>
+                            Auto-confirms on pay • Valid for {formatCountdown(remainingSeconds)}
+                          </Text>
+                        </View>
+                      </>
+                    )}
                   </View>
                 ) : (
                   <View style={styles.qrFallbackBox}>
@@ -880,6 +1016,41 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     color: "#111827",
   },
+  qrHeaderRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  timerPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#F0FDF4",
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  timerPillSoon: {
+    backgroundColor: "#FFFBEB",
+    borderColor: "#FDE68A",
+  },
+  timerPillExpired: {
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
+  },
+  timerPillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#14582D",
+  },
+  timerPillTextSoon: {
+    color: "#92400E",
+  },
+  timerPillTextExpired: {
+    color: "#991B1B",
+  },
   qrLoadingBox: {
     paddingVertical: 44,
     alignItems: "center",
@@ -900,10 +1071,50 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderWidth: 2,
     borderColor: "#BBF7D0",
+    position: "relative",
+    overflow: "hidden",
+  },
+  qrFrameExpired: {
+    borderColor: "#FECACA",
+    backgroundColor: "#FEF2F2",
   },
   qrImage: {
     width: 148,
     height: 148,
+  },
+  qrImageExpired: {
+    opacity: 0.16,
+  },
+  qrExpiredMask: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  qrExpiredMaskText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#991B1B",
+  },
+  regenerateBtn: {
+    marginTop: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    backgroundColor: "#14582D",
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    borderRadius: 14,
+  },
+  regenerateBtnText: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#FFFFFF",
   },
   qrScanTitle: {
     marginTop: 12,

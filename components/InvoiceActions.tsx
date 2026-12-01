@@ -19,15 +19,54 @@ import { useAuthStore } from "@/store/useAuthStore";
 const GREEN = "#166534";
 
 type InvoiceLine = { label: string; detail: string; amountLabel: string };
+type InvoiceTaxBreakdown = {
+  sac?: string;
+  taxableLabel: string;
+  cgstLabel?: string;
+  sgstLabel?: string;
+  igstLabel?: string;
+  totalTaxLabel: string;
+  rateLabel?: string;
+  note?: string;
+};
+type InvoiceAllocation = { label: string; amountLabel: string };
+type InvoiceReconciliationRow = {
+  label: string;
+  grossLabel: string;
+  taxableLabel: string;
+  cgstLabel?: string;
+  sgstLabel?: string;
+  igstLabel?: string;
+  taxLabel: string;
+};
 type Invoice = {
   number: string;
+  title?: string;
+  subtitle?: string;
+  isSample?: boolean;
   status: string;
   issuedOn: string;
+  placeOfSupply?: string;
+  reverseCharge?: string;
+  linkedDocLabel?: string;
+  offerCode?: string;
+  isB2B?: boolean;
+  recipientGstin?: string;
+  irn?: string;
+  fromLabel?: string;
   fromName: string;
   fromLines: string[];
+  serviceLocationName?: string;
+  serviceLocationLines?: string[];
+  generatedByName?: string;
+  generatedByLines?: string[];
+  toLabel?: string;
   toName: string;
   toLines: string[];
   lines: InvoiceLine[];
+  taxSummary?: InvoiceTaxBreakdown;
+  allocations?: InvoiceAllocation[];
+  reconciliation?: InvoiceReconciliationRow[];
   totalLabel: string;
   note: string;
 };
@@ -112,13 +151,50 @@ export default function InvoiceActions({ kind, id, compact }: Props) {
         <SafeAreaView style={styles.sheet} edges={["top", "bottom"]}>
           <ScrollView contentContainerStyle={styles.sheetBody}>
             <Text style={styles.brand}>ZonoFit</Text>
-            <Text style={styles.number}>{invoice?.number}</Text>
+            {invoice?.isSample ? (
+              <Text style={[styles.subtitle, { color: "#B45309", marginTop: 4 }]}>
+                SAMPLE — Pending CA approval (not for live billing)
+              </Text>
+            ) : null}
+            <Text style={styles.number}>
+              {invoice?.title ? `${invoice.title} · ` : ""}
+              {invoice?.number}
+            </Text>
+            {invoice?.subtitle ? <Text style={styles.subtitle}>{invoice.subtitle}</Text> : null}
             <Text style={styles.meta}>{invoice?.status} · {invoice?.issuedOn}</Text>
-            <Text style={styles.blockLabel}>From</Text>
+            {invoice?.placeOfSupply ? (
+              <Text style={styles.blockLine}>
+                Place of supply: {invoice.placeOfSupply} · Reverse charge: {invoice.reverseCharge || "No"}
+                {invoice.isB2B ? " · B2B" : ""}
+              </Text>
+            ) : null}
+            {invoice?.linkedDocLabel ? <Text style={styles.blockLine}>Linked: {invoice.linkedDocLabel}</Text> : null}
+            {invoice?.offerCode ? <Text style={styles.blockLine}>Offer: {invoice.offerCode}</Text> : null}
+            {invoice?.irn ? <Text style={styles.blockLine}>IRN: {invoice.irn}</Text> : null}
+            <Text style={styles.blockLabel}>{invoice?.fromLabel || "From"}</Text>
             <Text style={styles.blockName}>{invoice?.fromName}</Text>
             {invoice?.fromLines.map((line) => <Text key={line} style={styles.blockLine}>{line}</Text>)}
-            <Text style={styles.blockLabel}>Billed to</Text>
+            {invoice?.serviceLocationName ? (
+              <>
+                <Text style={styles.blockLabel}>Service Location</Text>
+                <Text style={styles.blockName}>{invoice.serviceLocationName}</Text>
+                {(invoice.serviceLocationLines || []).map((line) => (
+                  <Text key={line} style={styles.blockLine}>{line}</Text>
+                ))}
+              </>
+            ) : null}
+            {invoice?.generatedByName ? (
+              <>
+                <Text style={styles.blockLabel}>Facilitator</Text>
+                <Text style={styles.blockName}>{invoice.generatedByName}</Text>
+                {(invoice.generatedByLines || []).map((line) => (
+                  <Text key={line} style={styles.blockLine}>{line}</Text>
+                ))}
+              </>
+            ) : null}
+            <Text style={styles.blockLabel}>{invoice?.toLabel || "Billed to"}</Text>
             <Text style={styles.blockName}>{invoice?.toName}</Text>
+            {invoice?.recipientGstin ? <Text style={styles.blockLine}>GSTIN: {invoice.recipientGstin}</Text> : null}
             {invoice?.toLines.map((line) => <Text key={line} style={styles.blockLine}>{line}</Text>)}
             {(invoice?.lines || []).map((line) => (
               <View key={`${line.label}-${line.amountLabel}`} style={styles.line}>
@@ -129,6 +205,70 @@ export default function InvoiceActions({ kind, id, compact }: Props) {
                 <Text style={styles.lineAmount}>{line.amountLabel}</Text>
               </View>
             ))}
+            {invoice?.taxSummary ? (
+              <View style={styles.box}>
+                <Text style={styles.boxTitle}>Tax Breakdown</Text>
+                {invoice.taxSummary.sac ? (
+                  <View style={styles.kvRow}>
+                    <Text style={styles.kvLabel}>SAC / Rate</Text>
+                    <Text style={styles.kvValue}>
+                      {invoice.taxSummary.sac} · {invoice.taxSummary.rateLabel || "5% inclusive"}
+                    </Text>
+                  </View>
+                ) : null}
+                <View style={styles.kvRow}>
+                  <Text style={styles.kvLabel}>Taxable value</Text>
+                  <Text style={styles.kvValue}>{invoice.taxSummary.taxableLabel}</Text>
+                </View>
+                {invoice.taxSummary.cgstLabel ? (
+                  <View style={styles.kvRow}>
+                    <Text style={styles.kvLabel}>CGST (2.5%)</Text>
+                    <Text style={styles.kvValue}>{invoice.taxSummary.cgstLabel}</Text>
+                  </View>
+                ) : null}
+                {invoice.taxSummary.sgstLabel ? (
+                  <View style={styles.kvRow}>
+                    <Text style={styles.kvLabel}>SGST (2.5%)</Text>
+                    <Text style={styles.kvValue}>{invoice.taxSummary.sgstLabel}</Text>
+                  </View>
+                ) : null}
+                {invoice.taxSummary.igstLabel ? (
+                  <View style={styles.kvRow}>
+                    <Text style={styles.kvLabel}>IGST (5%)</Text>
+                    <Text style={styles.kvValue}>{invoice.taxSummary.igstLabel}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.kvRow}>
+                  <Text style={styles.kvLabelBold}>Total tax</Text>
+                  <Text style={styles.kvValueBold}>{invoice.taxSummary.totalTaxLabel}</Text>
+                </View>
+                {invoice.taxSummary.note ? <Text style={styles.boxNote}>{invoice.taxSummary.note}</Text> : null}
+              </View>
+            ) : null}
+            {invoice?.allocations && invoice.allocations.length > 0 ? (
+              <View style={styles.box}>
+                <Text style={styles.boxTitle}>Payment Allocations</Text>
+                {invoice.allocations.map((alloc) => (
+                  <View key={`${alloc.label}-${alloc.amountLabel}`} style={styles.kvRow}>
+                    <Text style={styles.kvLabel}>{alloc.label}</Text>
+                    <Text style={styles.kvValueBold}>{alloc.amountLabel}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            {invoice?.reconciliation && invoice.reconciliation.length > 0 ? (
+              <View style={styles.box}>
+                <Text style={styles.boxTitle}>Tax Reconciliation</Text>
+                {invoice.reconciliation.map((row) => (
+                  <View key={row.label} style={{ marginBottom: 4 }}>
+                    <Text style={styles.kvLabelBold}>{row.label}</Text>
+                    <Text style={styles.boxNote}>
+                      Gross {row.grossLabel} · Taxable {row.taxableLabel} · Tax {row.taxLabel}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Total</Text>
               <Text style={styles.totalValue}>{invoice?.totalLabel}</Text>
@@ -178,6 +318,7 @@ const styles = StyleSheet.create({
   sheetBody: { padding: 22 },
   brand: { color: GREEN, fontSize: 22, fontWeight: "900" },
   number: { marginTop: 8, fontSize: 16, fontWeight: "800", color: "#111827" },
+  subtitle: { marginTop: 2, fontSize: 12, fontWeight: "700", color: "#374151" },
   meta: { marginTop: 4, color: "#6B7280", fontWeight: "600" },
   blockLabel: { marginTop: 18, color: "#6B7280", fontSize: 12, fontWeight: "800", textTransform: "uppercase" },
   blockName: { marginTop: 4, fontSize: 16, fontWeight: "800", color: "#111827" },
@@ -185,6 +326,22 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", gap: 12, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#E5E7EB" },
   lineLabel: { fontWeight: "700", color: "#111827" },
   lineAmount: { fontWeight: "800", color: "#111827" },
+  box: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E5E7EB",
+    gap: 4,
+  },
+  boxTitle: { fontSize: 11, fontWeight: "800", color: "#6B7280", textTransform: "uppercase", marginBottom: 4 },
+  kvRow: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
+  kvLabel: { fontSize: 12, color: "#4B5563", flex: 1 },
+  kvValue: { fontSize: 12, fontWeight: "700", color: "#111827" },
+  kvLabelBold: { fontSize: 12, fontWeight: "800", color: "#111827", flex: 1 },
+  kvValueBold: { fontSize: 12, fontWeight: "800", color: "#111827" },
+  boxNote: { marginTop: 4, fontSize: 11, color: "#6B7280", lineHeight: 16 },
   totalRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 18 },
   totalLabel: { fontSize: 18, fontWeight: "900", color: "#111827" },
   totalValue: { fontSize: 18, fontWeight: "900", color: GREEN },

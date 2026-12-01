@@ -38,4 +38,15 @@ export declare function creditsToCashINR(credits: number): number;
  * Uses the display rate (₹10/credit).
  */
 export declare function inrToCredits(inrAmount: number): number;
+/**
+ * Converts available wallet credits at ₹8/credit toward a membership repurchase.
+ * Guarantees the remaining payable stays strictly positive (>= ₹1 / 100 paise)
+ * and leaves excess credits untouched in the wallet.
+ */
+export declare function calculateRepurchaseCreditDiscountPaise(payablePaise: number, availableCredits: number): {
+    redeemCredits: number;
+    creditDiscountPaise: number;
+    netPayablePaise: number;
+    remainingCredits: number;
+};
 //# sourceMappingURL=constants.d.ts.map

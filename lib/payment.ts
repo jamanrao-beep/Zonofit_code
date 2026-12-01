@@ -45,6 +45,7 @@ export async function handlePaymentCheckout(
     const verifyRes = await apiFetch("/api/payments/plural/verify", {
       method: "POST",
       token: options?.token,
+      silent: true,
       body: JSON.stringify({ orderId }),
     });
 

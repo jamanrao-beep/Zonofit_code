@@ -15,6 +15,9 @@ exports.membershipEndHaircutPreview = membershipEndHaircutPreview;
 exports.inclusiveGymPayout = inclusiveGymPayout;
 exports.membershipExpiryCreditPolicy = membershipExpiryCreditPolicy;
 exports.issueLiveTaxInvoice = issueLiveTaxInvoice;
+exports.readModeBTaxConfig = readModeBTaxConfig;
+exports.creditNoteAmounts = creditNoteAmounts;
+exports.multiLineTaxTotals = multiLineTaxTotals;
 const gst_1 = require("./gst");
 exports.LIVE_TAX_INVOICES_ENABLED = false;
 exports.SUPPLIER_MODE = "UNCONFIRMED";
@@ -243,5 +246,73 @@ function issueLiveTaxInvoice() {
     error.code = "TaxInvoicesBlocked";
     error.statusCode = 403;
     throw error;
+}
+function readFeeMode(raw) {
+    const v = (raw || "").trim().toUpperCase();
+    if (v === "FOLLOW_PRINCIPAL_5" || v === "INDEPENDENT_18" || v === "NO_NEW_TAX")
+        return v;
+    return "PENDING";
+}
+function readModeBTaxConfig() {
+    const creditModeRaw = (process.env.ZONOFIT_CREDIT_TAX_MODE || "").trim().toUpperCase();
+    const promoRaw = (process.env.ZONOFIT_PROMO_CREDIT_TAXABLE || "").trim().toUpperCase();
+    const freeRaw = (process.env.ZONOFIT_FREE_MONTH_INVOICE || "").trim().toUpperCase();
+    const oddRaw = (process.env.ZONOFIT_ODD_PAISA_TO || "").trim().toUpperCase();
+    const valRaw = Number(process.env.ZONOFIT_CREDIT_VALUE_PAISE || 1000);
+    return {
+        creditTaxMode: creditModeRaw === "ADVANCE_ADJUSTMENT" ? "ADVANCE_ADJUSTMENT" : "FULL_ON_RENEWAL",
+        promoCreditTaxable: promoRaw === "YES" || promoRaw === "NO" ? promoRaw : "PENDING",
+        cancelFeeTaxMode: readFeeMode(process.env.ZONOFIT_CANCEL_FEE_TAX_MODE),
+        haircutTaxMode: readFeeMode(process.env.ZONOFIT_HAIRCUT_TAX_MODE),
+        freeMonthInvoice: freeRaw === "ZERO_VALUE_INVOICE" || freeRaw === "NO_DOCUMENT" ? freeRaw : "PENDING",
+        oddPaisaTo: oddRaw === "SGST" ? "SGST" : "CGST",
+        creditValuePaise: Number.isInteger(valRaw) && valRaw > 0 ? valRaw : 1000,
+        liveIssuingEnabled: process.env.LIVE_TAX_INVOICES_ENABLED === "true",
+    };
+}
+/** Case 8: Reverse output GST in the exact same rate/ratio; full reversal reuses original figures. */
+function creditNoteAmounts(input) {
+    const remaining = (0, gst_1.assertPaise)(input.remainingCreditablePaise, "Remaining credit-able amount");
+    const creditGross = (0, gst_1.assertPaise)(input.creditGrossPaise, "Credit note amount");
+    if (creditGross === 0)
+        throw new Error("Credit note amount must be greater than zero.");
+    if (creditGross > remaining) {
+        throw new Error("Credit note cannot exceed the remaining credit-able value of the original invoice.");
+    }
+    const isFullOriginal = creditGross === input.originalGrossPaise && remaining === input.originalGrossPaise;
+    if (isFullOriginal) {
+        return {
+            isFullReversal: true,
+            grossPaise: input.originalGrossPaise,
+            taxablePaise: input.originalTaxablePaise,
+            cgstPaise: input.originalCgstPaise,
+            sgstPaise: input.originalSgstPaise,
+            igstPaise: input.originalIgstPaise,
+            taxPaise: input.originalCgstPaise + input.originalSgstPaise + input.originalIgstPaise,
+        };
+    }
+    const split = (0, gst_1.extractInclusiveGst)(creditGross, input.ratePercent ?? gst_1.MEMBERSHIP_GST_PERCENT, input.intraState !== false);
+    return {
+        isFullReversal: false,
+        grossPaise: split.grossPaise,
+        taxablePaise: split.taxablePaise,
+        cgstPaise: split.cgstPaise,
+        sgstPaise: split.sgstPaise,
+        igstPaise: split.igstPaise,
+        taxPaise: split.taxPaise,
+    };
+}
+/** Case 10C: Compute each line separately and sum; totals are never recomputed from the grand total. */
+function multiLineTaxTotals(items, intraState = true, oddPaisaTo = "CGST") {
+    const lines = items.map((item) => (0, gst_1.extractInclusiveGst)(item.grossPaise, item.ratePercent, intraState, oddPaisaTo));
+    const totals = lines.reduce((acc, line) => ({
+        grossPaise: acc.grossPaise + line.grossPaise,
+        taxablePaise: acc.taxablePaise + line.taxablePaise,
+        cgstPaise: acc.cgstPaise + line.cgstPaise,
+        sgstPaise: acc.sgstPaise + line.sgstPaise,
+        igstPaise: acc.igstPaise + line.igstPaise,
+        taxPaise: acc.taxPaise + line.taxPaise,
+    }), { grossPaise: 0, taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, igstPaise: 0, taxPaise: 0 });
+    return { lines, totals };
 }
 //# sourceMappingURL=taxDocuments.js.map

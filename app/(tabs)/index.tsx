@@ -403,6 +403,19 @@ export default function HomeScreen() {
               </Pressable>
             </View>
 
+            {membershipInfo?.pendingRenewal ? (
+              <View style={{ marginBottom: 10, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: "rgba(255,255,255,0.14)" }}>
+                <Text style={{ fontSize: 12, color: "#ECFDF5", fontWeight: "600" }}>
+                  Next {membershipInfo.pendingRenewal.mandatoryVisits} visits scheduled for{" "}
+                  {new Date(membershipInfo.pendingRenewal.startDate).toLocaleDateString("en-IN", {
+                    timeZone: "Asia/Kolkata",
+                    day: "numeric",
+                    month: "short",
+                  })}
+                </Text>
+              </View>
+            ) : null}
+
             {/* White Action Button */}
             <Pressable
               style={homeStyles.wbtn}

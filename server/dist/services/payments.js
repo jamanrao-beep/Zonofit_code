@@ -81,6 +81,8 @@ async function fulfillPaymentOrder(input) {
                 primaryGymId: meta.primaryGymId,
                 gymName: meta.gymName,
                 paymentReferenceId: order.gatewayOrderId,
+                redeemCredits: meta.redeemCredits,
+                creditDiscountPaise: meta.creditDiscountPaise,
             });
             if (meta.freeMonthId && (meta.waiverPaise ?? 0) > 0) {
                 try {

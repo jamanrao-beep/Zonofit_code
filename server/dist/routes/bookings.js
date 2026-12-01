@@ -17,6 +17,7 @@ const bookingTime_1 = require("../lib/bookingTime");
 const errorHandler_1 = require("../middleware/errorHandler");
 const taxDocuments_1 = require("../lib/taxDocuments");
 const referralRewards_1 = require("../lib/referralRewards");
+const membershipActivate_1 = require("../services/membershipActivate");
 const router = (0, express_1.Router)();
 // ─── POST /api/bookings ───────────────────────────────────────────────────────
 /**
@@ -111,6 +112,7 @@ router.post("/", auth_1.requireAuth, [
         if (!gym)
             throw (0, errorHandler_1.createError)("Gym not found or unavailable.", 404, "GymNotFound");
         const storedTimeSlot = (0, gymCommercial_1.currentSlotWindow)(timeSlot, gym.slotsJson);
+        await (0, membershipActivate_1.rolloverPendingRenewalIfDue)(req.dbUserId).catch(() => { });
         // 2. Check membership is active (auto-provision in test mode if unconfigured)
         let membership = await tx.membership.findUnique({
             where: { userId: req.dbUserId },
@@ -252,6 +254,7 @@ router.post("/", auth_1.requireAuth, [
                 where: { userId: req.dbUserId },
                 data: {
                     primaryGymVisits: { decrement: 1 },
+                    completedVisits: { increment: 1 },
                 },
             });
         }
@@ -672,14 +675,6 @@ const cancelBookingHandler = async (req, res) => {
             else {
                 newBalance = currentBalance;
             }
-            // Revert 1 completed visit count
-            const m = await tx.membership.findFirst({ where: { userId: req.dbUserId } });
-            if (m && m.completedVisits > 0) {
-                await tx.membership.update({
-                    where: { id: m.id },
-                    data: { completedVisits: { decrement: 1 } },
-                });
-            }
             // Revert extra visit payout if pending
             const extraVisitPayoutPaise = Math.round((0, gymCommercial_1.visitPayoutInr)(booking.gym) * 100);
             const pendingExtraPayout = await tx.gymPayout.findFirst({
@@ -722,13 +717,13 @@ const cancelBookingHandler = async (req, res) => {
                     bookingId: booking.id,
                 },
             });
-            // Restore 1 primary gym mandatory visit on membership AND revert 1 completed visit
+            // Restore 1 primary gym mandatory visit and revert 1 completed visit on cancellation
             const m = await tx.membership.findFirst({ where: { userId: req.dbUserId } });
             await tx.membership.updateMany({
                 where: { userId: req.dbUserId },
                 data: {
                     primaryGymVisits: { increment: 1 },
-                    completedVisits: m && m.completedVisits > 0 ? { decrement: 1 } : 0,
+                    ...(m && m.completedVisits > 0 ? { completedVisits: { decrement: 1 } } : {}),
                 },
             });
         }

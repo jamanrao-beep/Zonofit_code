@@ -752,7 +752,7 @@ router.put("/gyms/:id", requireAuth, requireAdmin, async (req: Request, res: Res
           });
         }
 
-        return tx.gym.update({
+        const updatedGym = await tx.gym.update({
           where: { id: gymId },
           data: {
             customGymId: customGymId !== undefined ? customGymId : existingGym.customGymId,
@@ -817,6 +817,33 @@ router.put("/gyms/:id", requireAuth, requireAdmin, async (req: Request, res: Res
             owner: { select: { id: true, name: true, portalUsername: true } },
           },
         });
+
+        if (monthlyPrice !== undefined && priceM && priceM > 0) {
+          const synced = await tx.gymPlan.updateMany({
+            where: { gymId, isActive: true, billingCycle: "MONTHLY" },
+            data: {
+              priceInPaise: priceM * 100,
+              ...(name !== undefined ? { name: `${updatedGym.name} Monthly Membership` } : {}),
+            },
+          });
+          if (synced.count === 0) {
+            await tx.gymPlan.create({
+              data: {
+                gymId,
+                name: `${updatedGym.name} Monthly Membership`,
+                description: `Full access to ${updatedGym.name} facilities with ZonoFit credits.`,
+                priceInPaise: priceM * 100,
+                billingCycle: "MONTHLY",
+                initialPeriodMonths: 4,
+                initialCutoffDays: 10,
+                subsequentCutoffDays: 15,
+                isActive: true,
+              },
+            });
+          }
+        }
+
+        return updatedGym;
       });
     } catch (err: unknown) {
       const conflict = accountConflictMessage(err);

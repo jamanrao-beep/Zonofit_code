@@ -5,15 +5,54 @@ import { useState } from "react";
 const GREEN = "#166534";
 
 type InvoiceLine = { label: string; detail: string; amountLabel: string };
+type InvoiceTaxBreakdown = {
+  sac?: string;
+  taxableLabel: string;
+  cgstLabel?: string;
+  sgstLabel?: string;
+  igstLabel?: string;
+  totalTaxLabel: string;
+  rateLabel?: string;
+  note?: string;
+};
+type InvoiceAllocation = { label: string; amountLabel: string };
+type InvoiceReconciliationRow = {
+  label: string;
+  grossLabel: string;
+  taxableLabel: string;
+  cgstLabel?: string;
+  sgstLabel?: string;
+  igstLabel?: string;
+  taxLabel: string;
+};
 type Invoice = {
   number: string;
+  title?: string;
+  subtitle?: string;
+  isSample?: boolean;
   status: string;
   issuedOn: string;
+  placeOfSupply?: string;
+  reverseCharge?: string;
+  linkedDocLabel?: string;
+  offerCode?: string;
+  isB2B?: boolean;
+  recipientGstin?: string;
+  irn?: string;
+  fromLabel?: string;
   fromName: string;
   fromLines: string[];
+  serviceLocationName?: string;
+  serviceLocationLines?: string[];
+  generatedByName?: string;
+  generatedByLines?: string[];
+  toLabel?: string;
   toName: string;
   toLines: string[];
   lines: InvoiceLine[];
+  taxSummary?: InvoiceTaxBreakdown;
+  allocations?: InvoiceAllocation[];
+  reconciliation?: InvoiceReconciliationRow[];
   totalLabel: string;
   note: string;
 };
@@ -123,15 +162,52 @@ export default function InvoiceActions({ kind, id }: Props) {
             onClick={(event) => event.stopPropagation()}
           >
             <p className="text-xl font-black" style={{ color: GREEN }}>ZonoFit</p>
-            <p className="mt-2 text-base font-extrabold text-gray-900">{invoice.number}</p>
+            {invoice.isSample ? (
+              <p className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-extrabold text-amber-800">
+                SAMPLE — Pending CA approval (not for live billing)
+              </p>
+            ) : null}
+            <p className="mt-2 text-base font-extrabold text-gray-900">
+              {invoice.title ? `${invoice.title} · ` : ""}
+              {invoice.number}
+            </p>
+            {invoice.subtitle ? <p className="mt-0.5 text-xs font-bold text-gray-700">{invoice.subtitle}</p> : null}
             <p className="mt-1 text-sm font-semibold text-gray-500">{invoice.status} · {invoice.issuedOn}</p>
-            <p className="mt-5 text-xs font-extrabold uppercase tracking-wide text-gray-500">From</p>
+            {invoice.placeOfSupply ? (
+              <p className="mt-1 text-xs text-gray-600">
+                Place of supply: {invoice.placeOfSupply} · Reverse charge: {invoice.reverseCharge || "No"}
+                {invoice.isB2B ? " · B2B" : ""}
+              </p>
+            ) : null}
+            {invoice.linkedDocLabel ? <p className="text-xs text-gray-600">Linked: {invoice.linkedDocLabel}</p> : null}
+            {invoice.offerCode ? <p className="text-xs text-gray-600">Offer: {invoice.offerCode}</p> : null}
+            {invoice.irn ? <p className="text-xs text-gray-600">IRN: {invoice.irn}</p> : null}
+            <p className="mt-5 text-xs font-extrabold uppercase tracking-wide text-gray-500">{invoice.fromLabel || "From"}</p>
             <p className="mt-1 font-extrabold text-gray-900">{invoice.fromName}</p>
             {invoice.fromLines.map((line) => (
               <p key={line} className="text-sm text-gray-600">{line}</p>
             ))}
-            <p className="mt-4 text-xs font-extrabold uppercase tracking-wide text-gray-500">Billed to</p>
+            {invoice.serviceLocationName ? (
+              <>
+                <p className="mt-4 text-xs font-extrabold uppercase tracking-wide text-gray-500">Service Location</p>
+                <p className="mt-1 font-extrabold text-gray-900">{invoice.serviceLocationName}</p>
+                {(invoice.serviceLocationLines || []).map((line) => (
+                  <p key={line} className="text-sm text-gray-600">{line}</p>
+                ))}
+              </>
+            ) : null}
+            {invoice.generatedByName ? (
+              <>
+                <p className="mt-4 text-xs font-extrabold uppercase tracking-wide text-gray-500">Facilitator</p>
+                <p className="mt-1 font-extrabold text-gray-900">{invoice.generatedByName}</p>
+                {(invoice.generatedByLines || []).map((line) => (
+                  <p key={line} className="text-sm text-gray-600">{line}</p>
+                ))}
+              </>
+            ) : null}
+            <p className="mt-4 text-xs font-extrabold uppercase tracking-wide text-gray-500">{invoice.toLabel || "Billed to"}</p>
             <p className="mt-1 font-extrabold text-gray-900">{invoice.toName}</p>
+            {invoice.recipientGstin ? <p className="text-xs font-semibold text-gray-700">GSTIN: {invoice.recipientGstin}</p> : null}
             {invoice.toLines.map((line) => (
               <p key={line} className="text-sm text-gray-600">{line}</p>
             ))}
@@ -146,7 +222,77 @@ export default function InvoiceActions({ kind, id }: Props) {
                 </div>
               ))}
             </div>
-            <div className="mt-2 flex items-center justify-between">
+            {invoice.taxSummary ? (
+              <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
+                <p className="font-extrabold uppercase tracking-wide text-gray-600">Tax Breakdown</p>
+                <div className="mt-2 space-y-1">
+                  {invoice.taxSummary.sac ? (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-gray-600">SAC / Rate</span>
+                      <span className="font-semibold text-gray-900">
+                        {invoice.taxSummary.sac} · {invoice.taxSummary.rateLabel || "5% inclusive"}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="flex justify-between gap-2">
+                    <span className="text-gray-600">Taxable value</span>
+                    <span className="font-semibold text-gray-900">{invoice.taxSummary.taxableLabel}</span>
+                  </div>
+                  {invoice.taxSummary.cgstLabel ? (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-gray-600">CGST (2.5%)</span>
+                      <span className="font-semibold text-gray-900">{invoice.taxSummary.cgstLabel}</span>
+                    </div>
+                  ) : null}
+                  {invoice.taxSummary.sgstLabel ? (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-gray-600">SGST (2.5%)</span>
+                      <span className="font-semibold text-gray-900">{invoice.taxSummary.sgstLabel}</span>
+                    </div>
+                  ) : null}
+                  {invoice.taxSummary.igstLabel ? (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-gray-600">IGST (5%)</span>
+                      <span className="font-semibold text-gray-900">{invoice.taxSummary.igstLabel}</span>
+                    </div>
+                  ) : null}
+                  <div className="flex justify-between gap-2 border-t border-gray-200 pt-1">
+                    <span className="font-bold text-gray-800">Total tax</span>
+                    <span className="font-extrabold text-gray-900">{invoice.taxSummary.totalTaxLabel}</span>
+                  </div>
+                  {invoice.taxSummary.note ? <p className="pt-1 text-gray-500">{invoice.taxSummary.note}</p> : null}
+                </div>
+              </div>
+            ) : null}
+            {invoice.allocations && invoice.allocations.length > 0 ? (
+              <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
+                <p className="font-extrabold uppercase tracking-wide text-gray-600">Payment Allocations</p>
+                <div className="mt-2 space-y-1">
+                  {invoice.allocations.map((alloc) => (
+                    <div key={`${alloc.label}-${alloc.amountLabel}`} className="flex justify-between gap-2">
+                      <span className="text-gray-600">{alloc.label}</span>
+                      <span className="font-bold text-gray-900">{alloc.amountLabel}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {invoice.reconciliation && invoice.reconciliation.length > 0 ? (
+              <div className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
+                <p className="font-extrabold uppercase tracking-wide text-gray-600">Tax Reconciliation</p>
+                <div className="mt-2 space-y-1.5">
+                  {invoice.reconciliation.map((row) => (
+                    <div key={row.label} className="border-b border-gray-100 pb-1 last:border-0">
+                      <p className="font-bold text-gray-800">{row.label}</p>
+                      <p className="text-gray-600">
+                        Gross {row.grossLabel} · Taxable {row.taxableLabel} · Tax {row.taxLabel}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div className="mt-4 flex items-center justify-between">
               <p className="text-lg font-black text-gray-900">Total</p>
               <p className="text-lg font-black" style={{ color: GREEN }}>{invoice.totalLabel}</p>
             </div>

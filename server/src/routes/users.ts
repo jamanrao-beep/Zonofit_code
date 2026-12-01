@@ -10,6 +10,7 @@ import { launchReferralForUser, noteLaunchReferralUse, resolveReferral } from ".
 import { generateUniqueReferralCode } from "../lib/referral";
 import { REFERRAL_GOAL, REFERRAL_VISIT_CREDITS, referralSnapshot } from "../lib/referralRewards";
 import { verifyOTP } from "../lib/otpStore";
+import { parsePendingRenewal, rolloverPendingRenewalIfDue } from "../services/membershipActivate";
 
 function parseDob(value: string): Date | null {
     if (!value || typeof value !== "string") return null;
@@ -95,6 +96,7 @@ router.get(
     "/me",
     requireAuth,
     async (req: Request, res: Response): Promise<void> => {
+        await rolloverPendingRenewalIfDue(req.dbUserId!).catch(() => {});
         const user = await prisma.user.findUnique({
             where: { id: req.dbUserId! },
             include: {
@@ -207,9 +209,14 @@ router.get(
                     maxCycles: (user.membership as any).maxCycles || 12,
                     mandatoryVisits: user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15),
                     completedVisits: Math.max(
+                        0,
                         user.membership.completedVisits || 0,
-                        totalWorkouts || 0
+                        (user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15)) -
+                          (typeof user.membership.primaryGymVisits === "number"
+                            ? user.membership.primaryGymVisits
+                            : ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15))
                     ),
+                    pendingRenewal: parsePendingRenewal((user.membership as any).pendingRenewalJson),
                 }
                 : null,
             stats: {

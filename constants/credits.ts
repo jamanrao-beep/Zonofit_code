@@ -165,3 +165,38 @@ export function calculateMarketplaceHaircut(creditsRedeemed: number) {
     zonoFitShareINR: zonoFitShare,
   };
 }
+
+/**
+ * Converts available wallet credits at ₹8/credit toward a membership repurchase.
+ * Ensures the net amount to pay remains strictly positive (>= ₹1) and preserves extra credits.
+ */
+export function calculateRepurchaseCreditDiscount(
+  membershipCostINR: number,
+  availableCredits: number
+): {
+  creditsUsed: number;
+  discountINR: number;
+  netPayableINR: number;
+  remainingCreditsAfter: number;
+} {
+  const cost = Math.max(0, Math.round(membershipCostINR));
+  const balance = Math.max(0, Math.floor(availableCredits));
+  if (cost <= 1 || balance <= 0) {
+    return {
+      creditsUsed: 0,
+      discountINR: 0,
+      netPayableINR: cost,
+      remainingCreditsAfter: balance,
+    };
+  }
+  const maxUsable = Math.max(0, Math.floor((cost - 1) / CREDIT_CASH_VALUE));
+  const creditsUsed = Math.min(balance, maxUsable);
+  const discountINR = creditsUsed * CREDIT_CASH_VALUE;
+  const netPayableINR = Math.max(1, cost - discountINR);
+  return {
+    creditsUsed,
+    discountINR,
+    netPayableINR,
+    remainingCreditsAfter: balance - creditsUsed,
+  };
+}

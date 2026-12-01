@@ -5,7 +5,14 @@ import { requireAuth } from "../middleware/auth";
 import { membershipTaxBranches } from "../lib/taxDocuments";
 import { priceMembershipWithCreator } from "../lib/creatorCodes";
 import { redeemFreeMonth } from "../lib/referralRewards";
-import { activatePaidMembership, quotePaidMembership, type MembershipActivationInput } from "../services/membershipActivate";
+import {
+  activatePaidMembership,
+  parsePendingRenewal,
+  quotePaidMembership,
+  rolloverPendingRenewalIfDue,
+  type MembershipActivationInput,
+} from "../services/membershipActivate";
+import { calculateRepurchaseCreditDiscountPaise } from "../lib/constants";
 import { fulfillPaymentOrder } from "../services/payments";
 import { confirmPluralPayment, createPluralOrder, isPluralConfigured } from "../services/plural";
 import { sendPushNotification } from "../services/notifications";
@@ -62,6 +69,7 @@ router.get(
   "/me",
   requireAuth,
   async (req: Request, res: Response): Promise<void> => {
+    await rolloverPendingRenewalIfDue(req.dbUserId!).catch(() => {});
     const membership = await prisma.membership.findUnique({
       where: { userId: req.dbUserId! },
       include: { 
@@ -90,19 +98,16 @@ router.get(
     const primaryGymVisits = typeof membership.primaryGymVisits === "number"
       ? membership.primaryGymVisits
       : mandatoryVisits;
-    const verifiedVisitsCount = await prisma.booking.count({
-      where: {
-        userId: req.dbUserId!,
-        status: { in: ["CHECKED_IN", "COMPLETED"] },
-      },
-    });
-    const completedVisits = Math.max(0, membership.completedVisits ?? 0, verifiedVisitsCount);
     const mandatoryVisitsRemaining = Math.max(0, primaryGymVisits);
+    const mandatoryVisitsUsed = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
+    const completedVisits = Math.max(0, membership.completedVisits ?? 0, mandatoryVisitsUsed);
+
+    const pendingRenewal = parsePendingRenewal((membership as any).pendingRenewalJson);
 
     // PRD Rules:
-    // 1. Repurchase allowed when membership is expired OR within 3 days of expiry AND cycleNumber < 12
+    // 1. Repurchase allowed when membership is expired OR within 3 days of expiry AND cycleNumber < 12 (and no renewal queued)
     // 2. Buy additional credits allowed ONLY when membership is active
-    const canRepurchase = (isExpired || daysRemaining <= 3) && cycleNumber < maxCycles;
+    const canRepurchase = !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber < maxCycles;
     const isExpiringSoon = !isExpired && daysRemaining <= 3;
     const canBuyAdditionalCredits = !isExpired;
 
@@ -125,6 +130,7 @@ router.get(
         mandatoryVisitsRemaining,
         canRepurchase,
         canBuyAdditionalCredits,
+        pendingRenewal,
       },
     });
   }
@@ -240,7 +246,21 @@ router.post(
         waiverPaise: priced.waiverPaise,
         freeMonthId: priced.freeMonthId,
       };
-      const chargePaise = offer.chargePaise;
+      const existingMembership = await prisma.membership.findUnique({
+        where: { userId: req.dbUserId! },
+        select: { id: true },
+      });
+      const walletForDiscount = existingMembership && offer.chargePaise > 100
+        ? await prisma.creditWallet.findUnique({
+            where: { userId: req.dbUserId! },
+            select: { balance: true },
+          })
+        : null;
+      const creditDiscount = existingMembership && offer.chargePaise > 100
+        ? calculateRepurchaseCreditDiscountPaise(offer.chargePaise, walletForDiscount?.balance || 0)
+        : { redeemCredits: 0, creditDiscountPaise: 0, netPayablePaise: offer.chargePaise, remainingCredits: 0 };
+
+      const chargePaise = creditDiscount.netPayablePaise;
       const creatorMeta =
         priced.creator && chargePaise > 0
           ? {
@@ -364,6 +384,9 @@ router.post(
             gymPlanId: quote.gymPlanId,
             primaryGymId,
             gymName: gymName || quote.gym.name,
+            billPaise: quote.pricePaise,
+            redeemCredits: creditDiscount.redeemCredits,
+            creditDiscountPaise: creditDiscount.creditDiscountPaise,
             tax,
             ...(offer.freeMonthId && offer.waiverPaise > 0
               ? { freeMonthId: offer.freeMonthId, waiverPaise: offer.waiverPaise }
@@ -383,6 +406,8 @@ router.post(
         waiverPaise: offer.waiverPaise,
         billPaise: quote.pricePaise,
         discountPaise: priced.creator?.discountPaise ?? 0,
+        redeemCredits: creditDiscount.redeemCredits,
+        creditDiscountPaise: creditDiscount.creditDiscountPaise,
         creatorName: priced.creator?.creatorName ?? null,
         creatorCode: priced.creator?.code ?? null,
         currency: "INR",
@@ -482,6 +507,8 @@ router.post(
         return;
       }
 
+      const pendingRenewal = parsePendingRenewal((membership as any).pendingRenewalJson);
+
       res.status(200).json({
         membership: hideSupplierGstin({
           ...membership,
@@ -491,9 +518,14 @@ router.post(
             : null,
           cycleNumber: membership.cycleNumber,
           maxCycles: 12,
+          pendingRenewal,
         }),
+        queued: Boolean(pendingRenewal),
+        pendingRenewal,
         newCreditBalance: wallet?.balance ?? 0,
-        message: "Membership activated successfully.",
+        message: pendingRenewal
+          ? "Your next membership cycle is scheduled."
+          : "Membership activated successfully.",
       });
     } catch (err: any) {
       const status = err.statusCode || err.status || 500;

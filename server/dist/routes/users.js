@@ -14,6 +14,7 @@ const launchReferral_1 = require("../lib/launchReferral");
 const referral_1 = require("../lib/referral");
 const referralRewards_1 = require("../lib/referralRewards");
 const otpStore_1 = require("../lib/otpStore");
+const membershipActivate_1 = require("../services/membershipActivate");
 function parseDob(value) {
     if (!value || typeof value !== "string")
         return null;
@@ -93,6 +94,7 @@ const upload = (0, multer_1.default)({
  * This is the "load everything" endpoint called on app boot / profile screen.
  */
 router.get("/me", auth_1.requireAuth, async (req, res) => {
+    await (0, membershipActivate_1.rolloverPendingRenewalIfDue)(req.dbUserId).catch(() => { });
     const user = await prisma_1.default.user.findUnique({
         where: { id: req.dbUserId },
         include: {
@@ -198,7 +200,11 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
                 cycleNumber: user.membership.cycleNumber || 1,
                 maxCycles: user.membership.maxCycles || 12,
                 mandatoryVisits: user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15),
-                completedVisits: Math.max(user.membership.completedVisits || 0, totalWorkouts || 0),
+                completedVisits: Math.max(0, user.membership.completedVisits || 0, (user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15)) -
+                    (typeof user.membership.primaryGymVisits === "number"
+                        ? user.membership.primaryGymVisits
+                        : ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15))),
+                pendingRenewal: (0, membershipActivate_1.parsePendingRenewal)(user.membership.pendingRenewalJson),
             }
             : null,
         stats: {

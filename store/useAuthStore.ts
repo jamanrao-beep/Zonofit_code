@@ -59,7 +59,13 @@ interface AuthState {
       pincode?: string;
       creatorCode?: string;
     }
-  ) => Promise<{ orderId?: string }>;
+  ) => Promise<{
+    orderId?: string;
+    queued?: boolean;
+    scheduledStartDate?: string;
+    nextVisits?: number;
+    newCreditBalance?: number;
+  }>;
   googleSignIn: (idToken: string, referralCode?: string) => Promise<{ success: boolean; isOnboarded: boolean }>;
   signInWithEmail: (input: {
     email: string;
@@ -499,11 +505,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (typeof newCreditBalance === "number") {
         useCreditsStore.setState({ credits: newCreditBalance });
       }
-      useCreditsStore.getState().fetchWallet(token).catch(() => {});
+      useCreditsStore.getState().fetchWallet(token, { force: true }).catch(() => {});
 
       await useGuestStore.getState().convertGuest();
+      const pendingRenewal = membership?.pendingRenewal || null;
       return {
         orderId: order?.directAccepted ? undefined : order?.orderId || order?.razorpayOrderId || undefined,
+        queued: Boolean(pendingRenewal),
+        scheduledStartDate: pendingRenewal?.startDate || undefined,
+        nextVisits: typeof pendingRenewal?.mandatoryVisits === "number" ? pendingRenewal.mandatoryVisits : undefined,
+        newCreditBalance: typeof newCreditBalance === "number" ? newCreditBalance : undefined,
       };
     } catch (err: any) {
       const message = err?.description || err?.message || "Membership payment was not completed.";

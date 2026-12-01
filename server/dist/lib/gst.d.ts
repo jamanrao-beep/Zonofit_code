@@ -23,7 +23,15 @@ export interface InclusiveGst {
 export declare function assertPaise(value: number, label?: string): number;
 /** 5 → 500, 18 → 1800, 2.5 → 250. Rejects anything finer than 0.01%. */
 export declare function percentToBasisPoints(ratePercent: number): number;
-export declare function extractInclusiveGst(grossPaise: number, ratePercent: number, intraState?: boolean): InclusiveGst;
+export declare function extractInclusiveGst(grossPaise: number, ratePercent: number, intraState?: boolean, oddPaisaTo?: "CGST" | "SGST"): InclusiveGst;
+/** Case 2: Discount applies to the tax-inclusive list price first, rounded half-up. */
+export declare function applyInclusiveDiscount(listPaise: number, discountPercent: number): {
+    listPaise: number;
+    discountPaise: number;
+    netPaise: number;
+};
+/** Case 10B: Validate 15-character Indian GSTIN format and mod-36 check digit. */
+export declare function validateGstin(raw: string): boolean;
 /** Whole-percent cut of an inclusive rupee amount. 20% of ₹1,000 is ₹200. */
 export declare function percentOfPaise(grossPaise: number, percent: number): number;
 //# sourceMappingURL=gst.d.ts.map

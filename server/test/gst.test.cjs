@@ -1,9 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { extractInclusiveGst, percentOfPaise, percentToBasisPoints } = require("../dist/lib/gst.js");
+const {
+  applyInclusiveDiscount,
+  extractInclusiveGst,
+  percentOfPaise,
+  percentToBasisPoints,
+  validateGstin,
+} = require("../dist/lib/gst.js");
 const {
   cancellationChargePreview,
+  creditNoteAmounts,
   freshSupplyAllocation,
   illustrateInclusiveCharge,
   inclusiveGymPayout,
@@ -12,6 +19,7 @@ const {
   membershipEndHaircutPreview,
   membershipExpiryCreditPolicy,
   membershipTaxBranches,
+  multiLineTaxTotals,
   verifiedAdvanceAllocation,
 } = require("../dist/lib/taxDocuments.js");
 
@@ -183,4 +191,83 @@ test("bad money and bad rates are rejected", () => {
   assert.throws(() => extractInclusiveGst(300000, -1));
   assert.throws(() => freshSupplyAllocation(300000, 100000, 100000));
   assert.throws(() => percentOfPaise(100000, 20.5));
+});
+
+test("R2 test vectors match Mode B spec to the paisa", () => {
+  const vectors = [
+    [300000, 5, 285714, 7143, 7143, 14286],
+    [262500, 5, 250000, 6250, 6250, 12500],
+    [108000, 5, 102857, 2572, 2571, 5143],
+    [100000, 5, 95238, 2381, 2381, 4762],
+    [200000, 5, 190476, 4762, 4762, 9524],
+    [8000, 5, 7619, 191, 190, 381],
+    [2000, 5, 1905, 48, 47, 95],
+    [2000, 18, 1695, 153, 152, 305],
+    [20000, 5, 19048, 476, 476, 952],
+    [20000, 18, 16949, 1526, 1525, 3051],
+    [1, 5, 1, 0, 0, 0],
+    [99, 5, 94, 3, 2, 5],
+    [2999, 5, 2856, 72, 71, 143],
+  ];
+  for (const [gross, rate, taxable, cgst, sgst, tax] of vectors) {
+    expectSplit(gross, rate, taxable, tax, cgst, sgst);
+  }
+});
+
+test("G2 / R2 fuzz invariant holds for every 1-paisa step from 1 to 1,000,000 paise (₹10,000)", () => {
+  for (let gross = 1; gross <= 1_000_000; gross += 1) {
+    const res = extractInclusiveGst(gross, 5, true);
+    assert.equal(res.taxablePaise + res.cgstPaise + res.sgstPaise, gross);
+    assert.ok(res.cgstPaise === res.sgstPaise || res.cgstPaise === res.sgstPaise + 1);
+  }
+});
+
+test("Case 2 discounts, Case 8 credit notes, Case 10B GSTIN checksum, and Case 10C multi-line sums", () => {
+  const scratch = applyInclusiveDiscount(300000, 12.5);
+  assert.equal(scratch.discountPaise, 37500);
+  assert.equal(scratch.netPaise, 262500);
+  expectSplit(scratch.netPaise, 5, 250000, 12500, 6250, 6250);
+
+  const game64 = applyInclusiveDiscount(300000, 64);
+  assert.equal(game64.discountPaise, 192000);
+  assert.equal(game64.netPaise, 108000);
+  expectSplit(game64.netPaise, 5, 102857, 5143, 2572, 2571);
+
+  const cn = creditNoteAmounts({
+    originalGrossPaise: 300000,
+    originalTaxablePaise: 285714,
+    originalCgstPaise: 7143,
+    originalSgstPaise: 7143,
+    originalIgstPaise: 0,
+    remainingCreditablePaise: 300000,
+    creditGrossPaise: 300000,
+  });
+  assert.equal(cn.taxablePaise, 285714);
+  assert.equal(cn.cgstPaise, 7143);
+  assert.equal(cn.sgstPaise, 7143);
+  assert.throws(() =>
+    creditNoteAmounts({
+      originalGrossPaise: 300000,
+      originalTaxablePaise: 285714,
+      originalCgstPaise: 7143,
+      originalSgstPaise: 7143,
+      originalIgstPaise: 0,
+      remainingCreditablePaise: 100000,
+      creditGrossPaise: 200000,
+    })
+  );
+
+  // Valid mod-36 GSTIN vs invalid checksum
+  assert.equal(validateGstin("08ABCDE1234F1Z0"), true);
+  assert.equal(validateGstin("08ABCDE1234F1Z9"), false);
+  assert.equal(validateGstin("INVALID"), false);
+
+  const multi = multiLineTaxTotals([
+    { grossPaise: 300000, ratePercent: 5 },
+    { grossPaise: 20000, ratePercent: 18 },
+  ]);
+  assert.equal(multi.totals.taxablePaise, 285714 + 16949);
+  assert.equal(multi.totals.cgstPaise, 7143 + 1526);
+  assert.equal(multi.totals.sgstPaise, 7143 + 1525);
+  assert.equal(multi.totals.grossPaise, 320000);
 });

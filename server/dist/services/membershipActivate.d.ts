@@ -6,9 +6,32 @@ export interface MembershipActivationInput {
     primaryGymId: string;
     gymName?: string | null;
     paymentReferenceId?: string | null;
+    redeemCredits?: number;
+    creditDiscountPaise?: number;
 }
+export interface PendingRenewal {
+    cycleNumber: number;
+    planId: string | null;
+    gymPlanId: string | null;
+    primaryGymId: string;
+    gymName: string;
+    startDate: string;
+    endDate: string;
+    mandatoryVisits: number;
+    creditsToGrant: number;
+    upfrontPayoutPaise: number;
+    paymentReferenceId: string | null;
+}
+export declare function parsePendingRenewal(raw?: string | null): PendingRenewal | null;
 /**
- * Grants a paid membership cycle. Caller must already have confirmed payment.
+ * Transitions a queued renewal into the active cycle once the previous cycle's
+ * endDate has passed. Sets Visits Left = next cycle's mandatoryVisits and resets
+ * completedVisits = 0.
+ */
+export declare function rolloverPendingRenewalInTx(tx: Tx, userId: string): Promise<boolean>;
+export declare function rolloverPendingRenewalIfDue(userId: string): Promise<boolean>;
+/**
+ * Grants or schedules a paid membership cycle. Caller must already have confirmed payment.
  * Price and credit grant come from the database plan, never from the client.
  */
 export declare function activatePaidMembership(tx: Tx, userId: string, input: MembershipActivationInput): Promise<{
@@ -131,6 +154,7 @@ export declare function activatePaidMembership(tx: Tx, userId: string, input: Me
         cycleNumber: number;
         mandatoryVisits: number;
         completedVisits: number;
+        pendingRenewalJson: string | null;
     };
     wallet: {
         id: string;
@@ -213,6 +237,9 @@ export declare function activatePaidMembership(tx: Tx, userId: string, input: Me
     };
     nextCycleNumber: number;
     inrWalletDeductedPaise: number;
+    redeemedCredits: number;
+    queued: boolean;
+    pendingRenewal: PendingRenewal | null;
     pricePaise: number;
     tax: {
         supplierMode: "UNCONFIRMED";

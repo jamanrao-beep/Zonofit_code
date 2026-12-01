@@ -368,16 +368,6 @@ export const useBookingStore = create<BookingState>()(
             },
           });
         }
-      } else {
-        const currentMembership = useCreditsStore.getState().membershipInfo;
-        if (currentMembership) {
-          useCreditsStore.setState({
-            membershipInfo: {
-              ...currentMembership,
-              completedVisits: (currentMembership.completedVisits || 0) + 1,
-            },
-          });
-        }
       }
 
       set({
@@ -417,15 +407,6 @@ export const useBookingStore = create<BookingState>()(
       } else {
         useCreditsStore.getState().releaseWalletCache();
         useCreditsStore.setState((s) => ({ credits: Math.max(0, s.credits - deductedCost) }));
-        const currentMembership = useCreditsStore.getState().membershipInfo;
-        if (currentMembership) {
-          useCreditsStore.setState({
-            membershipInfo: {
-              ...currentMembership,
-              completedVisits: (currentMembership.completedVisits || 0) + 1,
-            },
-          });
-        }
       }
 
       set({
@@ -518,9 +499,9 @@ export const useBookingStore = create<BookingState>()(
                   mandatoryVisitsRemaining: visitCap
                     ? Math.min(visitCap, (mem.mandatoryVisitsRemaining || 0) + 1)
                     : (mem.mandatoryVisitsRemaining || 0) + 1,
+                  completedVisits: Math.max(0, (mem.completedVisits || 1) - 1),
                 }
               : {}),
-            completedVisits: Math.max(0, (mem.completedVisits || 1) - 1),
           },
         });
       }

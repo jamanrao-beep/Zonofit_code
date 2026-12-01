@@ -18,6 +18,9 @@ export default function WelcomeScreen() {
     visits?: string;
     price?: string;
     orderId?: string;
+    scheduledStartDate?: string;
+    nextVisits?: string;
+    redeemedCredits?: string;
   }>();
   const { selectedGymName } = useGuestStore();
   const { credits } = useCreditsStore();
@@ -26,11 +29,25 @@ export default function WelcomeScreen() {
   const gymName = params.gymName || selectedGymName || primaryGymName || "Being Fitness";
   const displayPlan = planName && planName !== "None" ? planName : "Monthly Plan";
 
-  // Dynamic variable credits: strictly reflect the exact credits allocated to this membership
+  const isScheduledRenewal = Boolean(params.scheduledStartDate);
+  const scheduledDateLabel = (() => {
+    if (!params.scheduledStartDate) return "";
+    const d = new Date(params.scheduledStartDate);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  })();
+  const nextVisitsCount = params.nextVisits || params.visits || "10";
+
+  // Dynamic variable credits: strictly reflect the exact credits allocated/remaining
   const resolvedCredits = params.credits !== undefined && params.credits !== ""
     ? Number(params.credits)
     : credits;
-  const displayCredits = `${resolvedCredits} Credits available`;
+  const displayCredits = `${resolvedCredits} Credits in wallet`;
   
   const leaveWelcome = (title: string) => {
     ackRoute(title, () => {
@@ -61,8 +78,14 @@ export default function WelcomeScreen() {
             <Ionicons name="checkmark" size={48} color="#1F7A3E" />
           </View>
           
-          <Text style={styles.title}>Welcome to ZonoFit!</Text>
-          <Text style={styles.subtitle}>Your membership is now active.</Text>
+          <Text style={styles.title}>
+            {isScheduledRenewal ? "Renewal Scheduled!" : "Welcome to ZonoFit!"}
+          </Text>
+          <Text style={styles.subtitle}>
+            {isScheduledRenewal
+              ? `Your current visits stay active until expiry. Next ${nextVisitsCount} visits start on ${scheduledDateLabel || "your renewal date"}.`
+              : "Your membership is now active."}
+          </Text>
           
           <View style={styles.card}>
             <View style={styles.cardRow}>
@@ -70,8 +93,14 @@ export default function WelcomeScreen() {
                 <Ionicons name="checkmark" size={14} color="#FFFFFF" />
               </View>
               <View style={styles.cardTextContainer}>
-                <Text style={styles.cardTitle}>Primary Gym Ready</Text>
-                <Text style={styles.cardDetail}>{gymName} - Active</Text>
+                <Text style={styles.cardTitle}>
+                  {isScheduledRenewal ? "Next Cycle Queued" : "Primary Gym Ready"}
+                </Text>
+                <Text style={styles.cardDetail}>
+                  {isScheduledRenewal
+                    ? `${gymName} · Starts ${scheduledDateLabel || "after expiry"}`
+                    : `${gymName} - Active`}
+                </Text>
               </View>
             </View>
             
@@ -82,8 +111,14 @@ export default function WelcomeScreen() {
                 <Ionicons name="checkmark" size={14} color="#FFFFFF" />
               </View>
               <View style={styles.cardTextContainer}>
-                <Text style={styles.cardTitle}>Membership Active</Text>
-                <Text style={styles.cardDetail}>{displayPlan}</Text>
+                <Text style={styles.cardTitle}>
+                  {isScheduledRenewal ? "Visits Reset on Expiry" : "Membership Active"}
+                </Text>
+                <Text style={styles.cardDetail}>
+                  {isScheduledRenewal
+                    ? `0 / ${nextVisitsCount} completed · ${nextVisitsCount} visits left`
+                    : displayPlan}
+                </Text>
               </View>
             </View>
             
@@ -108,12 +143,16 @@ export default function WelcomeScreen() {
 
         <View style={styles.buttonContainer}>
           <Pressable style={styles.primaryButton} onPress={handleBookVisit}>
-            <Text style={styles.primaryButtonText}>Book First Visit</Text>
+            <Text style={styles.primaryButtonText}>
+              {isScheduledRenewal ? "Back to Home" : "Book First Visit"}
+            </Text>
           </Pressable>
           
-          <Pressable style={styles.secondaryButton} onPress={handleGoHome}>
-            <Text style={styles.secondaryButtonText}>Go to Home</Text>
-          </Pressable>
+          {!isScheduledRenewal ? (
+            <Pressable style={styles.secondaryButton} onPress={handleGoHome}>
+              <Text style={styles.secondaryButtonText}>Go to Home</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </SafeAreaView>

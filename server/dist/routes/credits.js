@@ -11,6 +11,7 @@ const constants_1 = require("../lib/constants");
 const wallet_1 = require("../lib/wallet");
 const plural_1 = require("../services/plural");
 const settings_1 = require("../services/settings");
+const membershipActivate_1 = require("../services/membershipActivate");
 const router = (0, express_1.Router)();
 // ─── GET /api/credits/balance ─────────────────────────────────────────────────
 /**
@@ -19,6 +20,7 @@ const router = (0, express_1.Router)();
  * and after any mutation — never trust a locally cached balance.
  */
 router.get("/balance", auth_1.requireAuth, async (req, res) => {
+    await (0, membershipActivate_1.rolloverPendingRenewalIfDue)(req.dbUserId).catch(() => { });
     const wallet = await prisma_1.default.creditWallet.findUnique({
         where: { userId: req.dbUserId },
         include: {
@@ -57,16 +59,12 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
     const primaryGymVisits = typeof membership?.primaryGymVisits === "number"
         ? membership.primaryGymVisits
         : mandatoryVisits;
-    const verifiedBookingsCount = await prisma_1.default.booking.count({
-        where: {
-            userId: req.dbUserId,
-            status: { in: ["CHECKED_IN", "COMPLETED"] },
-        },
-    });
-    const completedVisits = Math.max(0, membership?.completedVisits ?? 0, verifiedBookingsCount);
     const mandatoryVisitsRemaining = Math.max(0, primaryGymVisits);
-    // Can repurchase/renew if expired OR within 3 days of expiry
-    const canRepurchase = !!membership && (isExpired || daysRemaining <= 3) && cycleNumber <= maxCycles;
+    const mandatoryVisitsUsed = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
+    const completedVisits = Math.max(0, membership?.completedVisits ?? 0, mandatoryVisitsUsed);
+    const pendingRenewal = (0, membershipActivate_1.parsePendingRenewal)(membership?.pendingRenewalJson);
+    // Can repurchase/renew if expired OR within 3 days of expiry (and no renewal already queued)
+    const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber <= maxCycles;
     const canBuyAdditionalCredits = !!membership && !isExpired;
     res.json({
         balance: wallet.balance,
@@ -97,6 +95,7 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
                 mandatoryVisitsRemaining,
                 canRepurchase,
                 canBuyAdditionalCredits,
+                pendingRenewal,
                 creditExpiryDate: new Date(membership.endDate.getTime() +
                     constants_1.CREDIT_CONSTANTS.CREDITS_EXPIRE_DAYS_AFTER_MEMBERSHIP *
                         24 *

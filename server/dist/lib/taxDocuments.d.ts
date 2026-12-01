@@ -174,4 +174,55 @@ export declare function membershipExpiryCreditPolicy(): {
     reason: string;
 };
 export declare function issueLiveTaxInvoice(): never;
+/** Section G6: CA-gated configuration flags for Mode B (Flex Lifestyle Ventures). */
+export type CreditTaxMode = "FULL_ON_RENEWAL" | "ADVANCE_ADJUSTMENT";
+export type PromoCreditTaxable = "NO" | "YES" | "PENDING";
+export type FeeTaxMode = "FOLLOW_PRINCIPAL_5" | "INDEPENDENT_18" | "NO_NEW_TAX" | "PENDING";
+export type FreeMonthInvoiceMode = "ZERO_VALUE_INVOICE" | "NO_DOCUMENT" | "PENDING";
+export interface ModeBTaxConfig {
+    creditTaxMode: CreditTaxMode;
+    promoCreditTaxable: PromoCreditTaxable;
+    cancelFeeTaxMode: FeeTaxMode;
+    haircutTaxMode: FeeTaxMode;
+    freeMonthInvoice: FreeMonthInvoiceMode;
+    oddPaisaTo: "CGST" | "SGST";
+    creditValuePaise: number;
+    liveIssuingEnabled: boolean;
+}
+export declare function readModeBTaxConfig(): ModeBTaxConfig;
+/** Case 8: Reverse output GST in the exact same rate/ratio; full reversal reuses original figures. */
+export declare function creditNoteAmounts(input: {
+    originalGrossPaise: number;
+    originalTaxablePaise: number;
+    originalCgstPaise: number;
+    originalSgstPaise: number;
+    originalIgstPaise: number;
+    remainingCreditablePaise: number;
+    creditGrossPaise: number;
+    ratePercent?: number;
+    intraState?: boolean;
+}): {
+    isFullReversal: boolean;
+    grossPaise: number;
+    taxablePaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    igstPaise: number;
+    taxPaise: number;
+};
+/** Case 10C: Compute each line separately and sum; totals are never recomputed from the grand total. */
+export declare function multiLineTaxTotals(items: Array<{
+    grossPaise: number;
+    ratePercent: number;
+}>, intraState?: boolean, oddPaisaTo?: "CGST" | "SGST"): {
+    lines: InclusiveGst[];
+    totals: {
+        grossPaise: number;
+        taxablePaise: number;
+        cgstPaise: number;
+        sgstPaise: number;
+        igstPaise: number;
+        taxPaise: number;
+    };
+};
 //# sourceMappingURL=taxDocuments.d.ts.map

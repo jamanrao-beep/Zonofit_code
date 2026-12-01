@@ -12,6 +12,8 @@ exports.FITNESS_MEMBERSHIP_SAC = exports.INDEPENDENT_FEE_GST_PERCENT = exports.M
 exports.assertPaise = assertPaise;
 exports.percentToBasisPoints = percentToBasisPoints;
 exports.extractInclusiveGst = extractInclusiveGst;
+exports.applyInclusiveDiscount = applyInclusiveDiscount;
+exports.validateGstin = validateGstin;
 exports.percentOfPaise = percentOfPaise;
 const RATE_SCALE = 10000n;
 const MAX_PAISE = 100_000_000_00;
@@ -39,9 +41,9 @@ function percentToBasisPoints(ratePercent) {
 function divRoundHalfUp(numerator, denominator) {
     if (denominator <= 0n)
         throw new Error("Invalid GST rate.");
-    return (numerator + denominator / 2n) / denominator;
+    return (2n * numerator + denominator) / (2n * denominator);
 }
-function extractInclusiveGst(grossPaise, ratePercent, intraState = true) {
+function extractInclusiveGst(grossPaise, ratePercent, intraState = true, oddPaisaTo = "CGST") {
     const gross = assertPaise(grossPaise);
     const rateBps = percentToBasisPoints(ratePercent);
     const taxable = Number(divRoundHalfUp(BigInt(gross) * RATE_SCALE, RATE_SCALE + BigInt(rateBps)));
@@ -62,8 +64,10 @@ function extractInclusiveGst(grossPaise, ratePercent, intraState = true) {
             intraState: false,
         };
     }
-    const sgstPaise = Math.floor(tax / 2);
-    const cgstPaise = tax - sgstPaise;
+    const lowerHalf = Math.floor(tax / 2);
+    const higherHalf = tax - lowerHalf;
+    const cgstPaise = oddPaisaTo === "SGST" ? lowerHalf : higherHalf;
+    const sgstPaise = oddPaisaTo === "SGST" ? higherHalf : lowerHalf;
     return {
         grossPaise: gross,
         taxablePaise: taxable,
@@ -75,6 +79,36 @@ function extractInclusiveGst(grossPaise, ratePercent, intraState = true) {
         rateBps,
         intraState: true,
     };
+}
+/** Case 2: Discount applies to the tax-inclusive list price first, rounded half-up. */
+function applyInclusiveDiscount(listPaise, discountPercent) {
+    const list = assertPaise(listPaise, "List price");
+    const discountBps = percentToBasisPoints(discountPercent);
+    const discountPaise = Number(divRoundHalfUp(BigInt(list) * BigInt(discountBps), RATE_SCALE));
+    return {
+        listPaise: list,
+        discountPaise,
+        netPaise: Math.max(0, list - discountPaise),
+    };
+}
+const GSTIN_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+/** Case 10B: Validate 15-character Indian GSTIN format and mod-36 check digit. */
+function validateGstin(raw) {
+    const gstin = raw.trim().toUpperCase();
+    if (!GSTIN_REGEX.test(gstin))
+        return false;
+    let sum = 0;
+    for (let i = 0; i < 14; i += 1) {
+        const val = GSTIN_ALPHABET.indexOf(gstin[i]);
+        if (val < 0)
+            return false;
+        const factor = i % 2 === 0 ? 1 : 2;
+        const product = val * factor;
+        sum += Math.floor(product / 36) + (product % 36);
+    }
+    const check = (36 - (sum % 36)) % 36;
+    return GSTIN_ALPHABET[check] === gstin[14];
 }
 /** Whole-percent cut of an inclusive rupee amount. 20% of ₹1,000 is ₹200. */
 function percentOfPaise(grossPaise, percent) {

@@ -91,6 +91,7 @@ const STATEMENTS = [
   "ALTER TABLE `credit_transactions` MODIFY COLUMN `type` ENUM('MEMBERSHIP_GRANT','VISIT_SPEND','PURCHASE','BONUS','CONVERSION','RECONVERSION','EXPIRY','REFUND','MARKETPLACE_SPEND') NOT NULL",
   "ALTER TABLE `gyms` ADD COLUMN `requiresVerification` BOOLEAN NOT NULL DEFAULT false",
   "ALTER TABLE `bookings` ADD COLUMN `tokenNumber` INTEGER NULL",
+  "ALTER TABLE `memberships` ADD COLUMN `pendingRenewalJson` TEXT NULL",
   `CREATE TABLE IF NOT EXISTS \`launch_game_entries\` (
     \`phone\` VARCHAR(10) NOT NULL,
     \`name\` VARCHAR(80) NOT NULL,

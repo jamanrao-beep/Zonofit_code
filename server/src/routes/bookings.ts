@@ -11,6 +11,7 @@ import { isBookingSlotPast } from "../lib/bookingTime";
 import { createError } from "../middleware/errorHandler";
 import { cancellationChargePreview } from "../lib/taxDocuments";
 import { settleReferralVisitIfNeeded } from "../lib/referralRewards";
+import { rolloverPendingRenewalIfDue } from "../services/membershipActivate";
 
 const router = Router();
 
@@ -119,6 +120,8 @@ router.post(
 
       if (!gym) throw createError("Gym not found or unavailable.", 404, "GymNotFound");
       const storedTimeSlot = currentSlotWindow(timeSlot, gym.slotsJson);
+
+      await rolloverPendingRenewalIfDue(req.dbUserId!).catch(() => {});
 
       // 2. Check membership is active (auto-provision in test mode if unconfigured)
       let membership = await tx.membership.findUnique({
@@ -279,6 +282,7 @@ router.post(
           where: { userId: req.dbUserId! },
           data: {
             primaryGymVisits: { decrement: 1 },
+            completedVisits: { increment: 1 },
           },
         });
       } else {
@@ -760,15 +764,6 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
         newBalance = currentBalance;
       }
 
-      // Revert 1 completed visit count
-      const m = await tx.membership.findFirst({ where: { userId: req.dbUserId! } });
-      if (m && m.completedVisits > 0) {
-        await tx.membership.update({
-          where: { id: m.id },
-          data: { completedVisits: { decrement: 1 } },
-        });
-      }
-
       // Revert extra visit payout if pending
       const extraVisitPayoutPaise = Math.round(visitPayoutInr(booking.gym) * 100);
       const pendingExtraPayout = await (tx as any).gymPayout.findFirst({
@@ -816,13 +811,13 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
         },
       });
 
-      // Restore 1 primary gym mandatory visit on membership AND revert 1 completed visit
+      // Restore 1 primary gym mandatory visit and revert 1 completed visit on cancellation
       const m = await tx.membership.findFirst({ where: { userId: req.dbUserId! } });
       await tx.membership.updateMany({
         where: { userId: req.dbUserId! },
         data: {
           primaryGymVisits: { increment: 1 },
-          completedVisits: m && m.completedVisits > 0 ? { decrement: 1 } : 0,
+          ...(m && m.completedVisits > 0 ? { completedVisits: { decrement: 1 } } : {}),
         },
       });
     }

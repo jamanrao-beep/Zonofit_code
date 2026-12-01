@@ -7,6 +7,7 @@ import { useAuthStore } from "@/store/useAuthStore";
 import { useCreditsStore } from "@/store/useCreditsStore";
 import { useUserStore } from "@/store/useUserStore";
 import { apiFetch } from "@/lib/api";
+import { finishInAppCheckout, readCheckoutOrderId } from "@/lib/inAppCheckout";
 import { ackReplace } from "@/lib/tapAck";
 import { usePatientHint } from "@/lib/usePatientHint";
 import InvoiceActions from "@/components/InvoiceActions";
@@ -22,6 +23,16 @@ export default function PaymentResultScreen() {
   const patient = usePatientHint(verifying);
 
   useEffect(() => {
+    // If the in-app checkout flow is still waiting on this order, hand control back
+    // to it instead of stacking PaymentResultScreen on top of the checkout/welcome screen.
+    if (orderId && readCheckoutOrderId() === orderId) {
+      finishInAppCheckout();
+      if (router.canGoBack()) {
+        router.back();
+        return;
+      }
+    }
+
     let mounted = true;
 
     async function syncPayment() {
@@ -40,6 +51,7 @@ export default function PaymentResultScreen() {
         const verifyRes = await apiFetch("/api/payments/plural/verify", {
           method: "POST",
           token,
+          silent: true,
           body: JSON.stringify({ orderId }),
         });
         const confirmed = Boolean(verifyRes?.success || verifyRes?.status === "FULFILLED");
@@ -48,11 +60,28 @@ export default function PaymentResultScreen() {
           return;
         }
 
-        if (mounted) setPaid(true);
         await Promise.all([
           useCreditsStore.getState().fetchWallet(token, { force: true }),
           useUserStore.getState().fetchProfile(token),
         ]);
+
+        if (verifyRes?.purpose === "MEMBERSHIP") {
+          const memInfo = useCreditsStore.getState().membershipInfo as any;
+          router.replace({
+            pathname: "/onboarding/welcome",
+            params: {
+              gymName: verifyRes?.gymName || memInfo?.gymName || "",
+              orderId,
+              scheduledStartDate: memInfo?.pendingRenewal?.startDate || "",
+              nextVisits: memInfo?.pendingRenewal?.mandatoryVisits
+                ? String(memInfo.pendingRenewal.mandatoryVisits)
+                : "",
+            },
+          } as any);
+          return;
+        }
+
+        if (mounted) setPaid(true);
       } catch (err: any) {
         if (mounted) setErrorMsg(err?.message || "Payment sync failed");
       } finally {
@@ -65,7 +94,7 @@ export default function PaymentResultScreen() {
     return () => {
       mounted = false;
     };
-  }, [orderId]);
+  }, [orderId, router]);
 
   return (
     <SafeAreaView style={styles.container}>

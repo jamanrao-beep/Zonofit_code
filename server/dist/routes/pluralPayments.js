@@ -125,13 +125,21 @@ router.post("/verify", auth_1.requireAuth, [(0, express_validator_1.body)("order
             return;
         }
         if (order.status === "FULFILLED") {
-            res.json({ success: true, status: "FULFILLED", message: "Payment already verified and fulfilled." });
+            const fulfilledMeta = readMeta(order.metaJson);
+            res.json({
+                success: true,
+                status: "FULFILLED",
+                purpose: order.purpose,
+                gymName: typeof fulfilledMeta.gymName === "string" ? fulfilledMeta.gymName : undefined,
+                message: "Payment already verified and fulfilled.",
+            });
             return;
         }
         const paid = await (0, plural_1.confirmPluralPayment)(order.gatewayOrderId);
         if (!paid) {
-            res.status(400).json({
+            res.status(202).json({
                 success: false,
+                pending: true,
                 status: order.status,
                 message: "Payment is pending or not yet confirmed by Pine Labs.",
             });
@@ -143,7 +151,14 @@ router.post("/verify", auth_1.requireAuth, [(0, express_validator_1.body)("order
             paidPaise: paid.amountPaise,
             userId: req.dbUserId,
         });
-        res.json({ success: true, status: "FULFILLED", message: "Payment verified and fulfilled." });
+        const meta = readMeta(order.metaJson);
+        res.json({
+            success: true,
+            status: "FULFILLED",
+            purpose: order.purpose,
+            gymName: typeof meta.gymName === "string" ? meta.gymName : undefined,
+            message: "Payment verified and fulfilled.",
+        });
     }
     catch (err) {
         const coded = err;
@@ -157,6 +172,7 @@ router.post("/verify", auth_1.requireAuth, [(0, express_validator_1.body)("order
         });
     }
 });
+const QR_TTL_MS = 5 * 60 * 1000;
 const upiIntentJobs = new Map();
 const upiIntentCache = new Map();
 function readMeta(raw) {
@@ -172,10 +188,13 @@ function readMeta(raw) {
 }
 /**
  * POST /api/payments/plural/upi-intent
- * Returns Pine Labs' UPI app link for this order. The amount comes from the
- * stored order. Opening the link does not grant credits.
+ * Returns Pine Labs' UPI app link / QR payload for this order (valid for 5 minutes).
+ * Supports `forceRefresh: true` to regenerate an expired QR code.
  */
-router.post("/upi-intent", auth_1.requireAuth, [(0, express_validator_1.body)("orderId").isString().notEmpty().withMessage("Order ID required.")], async (req, res) => {
+router.post("/upi-intent", auth_1.requireAuth, [
+    (0, express_validator_1.body)("orderId").isString().notEmpty().withMessage("Order ID required."),
+    (0, express_validator_1.body)("forceRefresh").optional().isBoolean(),
+], async (req, res) => {
     const errors = (0, express_validator_1.validationResult)(req);
     if (!errors.isEmpty()) {
         res.status(400).json({ error: "ValidationError", details: errors.array() });
@@ -185,7 +204,7 @@ router.post("/upi-intent", auth_1.requireAuth, [(0, express_validator_1.body)("o
         res.status(503).json({ error: "PluralNotConfigured", message: "Card payments are not configured." });
         return;
     }
-    const { orderId } = req.body;
+    const { orderId, forceRefresh = false } = req.body;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(orderId)) {
         res.status(400).json({ error: "ValidationError", message: "Order ID required." });
         return;
@@ -210,13 +229,20 @@ router.post("/upi-intent", auth_1.requireAuth, [(0, express_validator_1.body)("o
             res.status(400).json({ error: "AmountTooSmall", message: "This payment cannot be opened in a UPI app." });
             return;
         }
+        const now = Date.now();
         const remembered = upiIntentCache.get(order.gatewayOrderId);
-        const rememberedUrl = remembered ? (0, plural_1.challengeUrlForAmount)(remembered, order.amountPaise) : null;
-        if (rememberedUrl) {
-            res.json({ upiUrl: rememberedUrl });
+        const rememberedUrl = remembered ? (0, plural_1.challengeUrlForAmount)(remembered.url, order.amountPaise) : null;
+        if (!forceRefresh && remembered && rememberedUrl && now - remembered.createdAt < QR_TTL_MS) {
+            const expiresAt = remembered.createdAt + QR_TTL_MS;
+            res.json({
+                upiUrl: rememberedUrl,
+                expiresAt,
+                expiresInSeconds: Math.max(1, Math.ceil((expiresAt - now) / 1000)),
+            });
             return;
         }
-        const running = upiIntentJobs.get(order.gatewayOrderId);
+        const jobKey = `${order.gatewayOrderId}:${forceRefresh ? "refresh" : "get"}`;
+        const running = upiIntentJobs.get(jobKey);
         const job = running || (async () => {
             const fresh = await prisma_1.default.paymentOrder.findFirst({
                 where: { gatewayOrderId: order.gatewayOrderId, userId: req.dbUserId, status: "CREATED" },
@@ -224,60 +250,85 @@ router.post("/upi-intent", auth_1.requireAuth, [(0, express_validator_1.body)("o
             if (!fresh)
                 return null;
             const meta = readMeta(fresh.metaJson);
-            const cached = typeof meta.upiChallengeUrl === "string"
+            const savedCreatedAt = typeof meta.upiChallengeCreatedAt === "number" ? meta.upiChallengeCreatedAt : 0;
+            const cachedUrl = typeof meta.upiChallengeUrl === "string"
                 ? (0, plural_1.challengeUrlForAmount)(meta.upiChallengeUrl, fresh.amountPaise)
                 : null;
-            if (cached) {
-                upiIntentCache.set(fresh.gatewayOrderId, cached);
-                return cached;
+            if (!forceRefresh && cachedUrl && savedCreatedAt > 0 && Date.now() - savedCreatedAt < QR_TTL_MS) {
+                const entry = { url: cachedUrl, createdAt: savedCreatedAt };
+                upiIntentCache.set(fresh.gatewayOrderId, entry);
+                return entry;
             }
             if (meta.upiIntentBlocked === true)
                 return null;
             const challenge = await (0, plural_1.createPluralUpiIntent)(fresh.gatewayOrderId, fresh.amountPaise);
-            if (challenge.url)
-                upiIntentCache.set(fresh.gatewayOrderId, challenge.url);
-            const nextMeta = {
-                ...readMeta(fresh.metaJson),
-                ...(challenge.url
-                    ? { upiChallengeUrl: challenge.url }
-                    : challenge.blockRetry
-                        ? { upiIntentBlocked: true }
-                        : {}),
-            };
-            if (challenge.url || challenge.blockRetry) {
+            const createdAt = Date.now();
+            if (challenge.url) {
+                const entry = { url: challenge.url, createdAt };
+                upiIntentCache.set(fresh.gatewayOrderId, entry);
                 try {
                     await prisma_1.default.paymentOrder.update({
                         where: { gatewayOrderId: fresh.gatewayOrderId },
-                        data: { metaJson: JSON.stringify(nextMeta) },
+                        data: {
+                            metaJson: JSON.stringify({
+                                ...readMeta(fresh.metaJson),
+                                upiChallengeUrl: challenge.url,
+                                upiChallengeCreatedAt: createdAt,
+                            }),
+                        },
                     });
                 }
                 catch (saveErr) {
                     const message = saveErr instanceof Error ? saveErr.message : "error";
                     console.error("[Plural UPI] Saved the app link in memory only:", message);
                 }
+                return entry;
             }
-            return challenge.url;
+            if (challenge.blockRetry) {
+                try {
+                    await prisma_1.default.paymentOrder.update({
+                        where: { gatewayOrderId: fresh.gatewayOrderId },
+                        data: {
+                            metaJson: JSON.stringify({
+                                ...readMeta(fresh.metaJson),
+                                upiIntentBlocked: true,
+                            }),
+                        },
+                    });
+                }
+                catch {
+                    // ignore
+                }
+            }
+            return null;
         })().finally(() => {
-            upiIntentJobs.delete(order.gatewayOrderId);
+            upiIntentJobs.delete(jobKey);
         });
         if (!running)
-            upiIntentJobs.set(order.gatewayOrderId, job);
-        const upiUrl = await job;
-        if (!upiUrl) {
+            upiIntentJobs.set(jobKey, job);
+        const intent = await job;
+        if (!intent) {
             res.status(502).json({
                 error: "UpiIntentUnavailable",
-                message: "UPI app pay is not available for this payment. Use the page below.",
+                message: forceRefresh
+                    ? "Could not regenerate QR for this order. Reload checkout or pay via Card / NetBanking."
+                    : "UPI app pay is not available for this payment. Use the Pine Labs tab instead.",
             });
             return;
         }
-        res.json({ upiUrl });
+        const expiresAt = intent.createdAt + QR_TTL_MS;
+        res.json({
+            upiUrl: intent.url,
+            expiresAt,
+            expiresInSeconds: Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000)),
+        });
     }
     catch (err) {
         const coded = err;
         console.error("[Plural UPI] Could not create an app link:", coded.message || "error");
         res.status(500).json({
             error: "UpiIntentFailed",
-            message: "UPI app pay is not available for this payment. Use the page below.",
+            message: "UPI app pay is not available for this payment. Use the Pine Labs tab instead.",
         });
     }
 });
@@ -321,9 +372,15 @@ router.all("/callback", async (req, res) => {
     .btn { display: block; width: 100%; padding: 14px 0; background: #166534; color: white; border-radius: 14px; text-decoration: none; font-weight: 700; font-size: 15px; }
   </style>
   <script>
-    setTimeout(function () {
-      window.location.href = ${JSON.stringify(deepLink)};
-    }, 1200);
+    (function () {
+      if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === "function") {
+        window.ReactNativeWebView.postMessage("checkout:done");
+        return;
+      }
+      setTimeout(function () {
+        window.location.href = ${JSON.stringify(deepLink)};
+      }, 1200);
+    })();
   </script>
 </head>
 <body>

@@ -15,6 +15,7 @@ exports.CREDIT_CONSTANTS = void 0;
 exports.creditsToDisplayINR = creditsToDisplayINR;
 exports.creditsToCashINR = creditsToCashINR;
 exports.inrToCredits = inrToCredits;
+exports.calculateRepurchaseCreditDiscountPaise = calculateRepurchaseCreditDiscountPaise;
 exports.CREDIT_CONSTANTS = {
     /** Display value: 1 credit = ₹10 fitness purchasing power */
     INR_PER_CREDIT_DISPLAY: 10,
@@ -49,5 +50,33 @@ function creditsToCashINR(credits) {
  */
 function inrToCredits(inrAmount) {
     return Math.ceil(inrAmount / exports.CREDIT_CONSTANTS.INR_PER_CREDIT_DISPLAY);
+}
+/**
+ * Converts available wallet credits at ₹8/credit toward a membership repurchase.
+ * Guarantees the remaining payable stays strictly positive (>= ₹1 / 100 paise)
+ * and leaves excess credits untouched in the wallet.
+ */
+function calculateRepurchaseCreditDiscountPaise(payablePaise, availableCredits) {
+    const payable = Math.max(0, Math.round(payablePaise));
+    const balance = Math.max(0, Math.floor(availableCredits));
+    const perCreditPaise = exports.CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION * 100;
+    if (payable <= 100 || balance <= 0) {
+        return {
+            redeemCredits: 0,
+            creditDiscountPaise: 0,
+            netPayablePaise: payable,
+            remainingCredits: balance,
+        };
+    }
+    const maxUsableCredits = Math.max(0, Math.floor((payable - 100) / perCreditPaise));
+    const redeemCredits = Math.min(balance, maxUsableCredits);
+    const creditDiscountPaise = redeemCredits * perCreditPaise;
+    const netPayablePaise = payable - creditDiscountPaise;
+    return {
+        redeemCredits,
+        creditDiscountPaise,
+        netPayablePaise,
+        remainingCredits: balance - redeemCredits,
+    };
 }
 //# sourceMappingURL=constants.js.map

@@ -9,6 +9,7 @@ import {
 import { decrementConvertibleCash, decrementCredits } from "../lib/wallet";
 import { createPluralOrder, isPluralConfigured } from "../services/plural";
 import { getSystemSettings } from "../services/settings";
+import { parsePendingRenewal, rolloverPendingRenewalIfDue } from "../services/membershipActivate";
 
 const router = Router();
 
@@ -22,6 +23,7 @@ router.get(
   "/balance",
   requireAuth,
   async (req: Request, res: Response): Promise<void> => {
+    await rolloverPendingRenewalIfDue(req.dbUserId!).catch(() => {});
     const wallet = await prisma.creditWallet.findUnique({
       where: { userId: req.dbUserId! },
       include: {
@@ -65,17 +67,14 @@ router.get(
     const primaryGymVisits = typeof membership?.primaryGymVisits === "number"
       ? membership.primaryGymVisits
       : mandatoryVisits;
-    const verifiedBookingsCount = await prisma.booking.count({
-      where: {
-        userId: req.dbUserId!,
-        status: { in: ["CHECKED_IN", "COMPLETED"] },
-      },
-    });
-    const completedVisits = Math.max(0, membership?.completedVisits ?? 0, verifiedBookingsCount);
     const mandatoryVisitsRemaining = Math.max(0, primaryGymVisits);
+    const mandatoryVisitsUsed = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
+    const completedVisits = Math.max(0, membership?.completedVisits ?? 0, mandatoryVisitsUsed);
 
-    // Can repurchase/renew if expired OR within 3 days of expiry
-    const canRepurchase = !!membership && (isExpired || daysRemaining <= 3) && cycleNumber <= maxCycles;
+    const pendingRenewal = parsePendingRenewal((membership as any)?.pendingRenewalJson);
+
+    // Can repurchase/renew if expired OR within 3 days of expiry (and no renewal already queued)
+    const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber <= maxCycles;
     const canBuyAdditionalCredits = !!membership && !isExpired;
 
     res.json({
@@ -107,6 +106,7 @@ router.get(
             mandatoryVisitsRemaining,
             canRepurchase,
             canBuyAdditionalCredits,
+            pendingRenewal,
             creditExpiryDate: new Date(
               membership.endDate.getTime() +
                 CREDIT_CONSTANTS.CREDITS_EXPIRE_DAYS_AFTER_MEMBERSHIP *

@@ -51,3 +51,40 @@ export function creditsToCashINR(credits: number): number {
 export function inrToCredits(inrAmount: number): number {
   return Math.ceil(inrAmount / CREDIT_CONSTANTS.INR_PER_CREDIT_DISPLAY);
 }
+
+/**
+ * Converts available wallet credits at ₹8/credit toward a membership repurchase.
+ * Guarantees the remaining payable stays strictly positive (>= ₹1 / 100 paise)
+ * and leaves excess credits untouched in the wallet.
+ */
+export function calculateRepurchaseCreditDiscountPaise(
+  payablePaise: number,
+  availableCredits: number
+): {
+  redeemCredits: number;
+  creditDiscountPaise: number;
+  netPayablePaise: number;
+  remainingCredits: number;
+} {
+  const payable = Math.max(0, Math.round(payablePaise));
+  const balance = Math.max(0, Math.floor(availableCredits));
+  const perCreditPaise = CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION * 100;
+  if (payable <= 100 || balance <= 0) {
+    return {
+      redeemCredits: 0,
+      creditDiscountPaise: 0,
+      netPayablePaise: payable,
+      remainingCredits: balance,
+    };
+  }
+  const maxUsableCredits = Math.max(0, Math.floor((payable - 100) / perCreditPaise));
+  const redeemCredits = Math.min(balance, maxUsableCredits);
+  const creditDiscountPaise = redeemCredits * perCreditPaise;
+  const netPayablePaise = payable - creditDiscountPaise;
+  return {
+    redeemCredits,
+    creditDiscountPaise,
+    netPayablePaise,
+    remainingCredits: balance - redeemCredits,
+  };
+}

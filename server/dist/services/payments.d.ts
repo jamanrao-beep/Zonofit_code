@@ -10,6 +10,8 @@ export interface PaymentMeta {
     creatorName?: string;
     billPaise?: number;
     discountPaise?: number;
+    redeemCredits?: number;
+    creditDiscountPaise?: number;
     discountPercent?: number;
     commissionPaise?: number;
     commissionPercent?: number;
