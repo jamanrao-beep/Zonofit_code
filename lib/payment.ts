@@ -28,8 +28,12 @@ export async function handlePaymentCheckout(
 
   if (orderData.redirectUrl) {
     const orderId = orderData.orderId || orderData.razorpayOrderId;
+    const amountPaise = typeof orderData.amount === "number" ? orderData.amount : undefined;
     try {
-      await openInAppCheckout(orderData.redirectUrl, orderId);
+      await openInAppCheckout(orderData.redirectUrl, orderId, {
+        amountPaise,
+        description: options?.description,
+      });
     } catch (checkoutErr) {
       console.warn("[Payment] In-app checkout closed:", checkoutErr);
     }
