@@ -169,69 +169,114 @@ export default function AdminMarketingPage() {
         {loading ? (
           <div className="text-center py-12 text-gray-500">Loading Coupons...</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-100 text-sm text-gray-500 uppercase tracking-wider">
-                  <th className="pb-4 font-bold">Code</th>
-                  <th className="pb-4 font-bold">Discount</th>
-                  <th className="pb-4 font-bold">Usage</th>
-                  <th className="pb-4 font-bold">Status</th>
-                  <th className="pb-4 font-bold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {coupons.map((c) => (
-                  <tr key={c.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="py-4">
-                      <div className="flex items-center gap-2">
-                        <Tag size={16} className="text-emerald-600" />
-                        <span className="font-black text-black">{c.code}</span>
-                      </div>
-                    </td>
-                    <td className="py-4 font-bold text-gray-700">
+          <>
+            <div className="md:hidden space-y-3">
+              {coupons.map((c) => (
+                <div key={c.id} className="rounded-2xl border border-gray-100 bg-gray-50/70 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Tag size={15} className="text-emerald-600 shrink-0" />
+                      <span className="font-black text-black truncate">{c.code}</span>
+                    </div>
+                    {c.isActive ? (
+                      <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold shrink-0">ACTIVE</span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 bg-gray-100 text-gray-600 rounded-lg text-xs font-bold shrink-0">DISABLED</span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-gray-600">
+                    <span className="font-bold text-gray-800">
                       {c.discountType === "PERCENTAGE" ? `${c.discountValue}% OFF` : (c.discountType === "RUPEES" ? `₹${c.discountValue} OFF` : `${c.discountValue} Credits OFF`)}
-                    </td>
-                    <td className="py-4">
-                      <span className="text-sm font-medium text-black">
-                        {c.usageCount} {c.usageLimit ? `/ ${c.usageLimit}` : 'uses'}
-                      </span>
-                    </td>
-                    <td className="py-4">
-                      {c.isActive ? (
-                        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold">ACTIVE</span>
-                      ) : (
-                        <span className="px-3 py-1 bg-gray-100 text-gray-600 rounded-lg text-xs font-bold">DISABLED</span>
-                      )}
-                    </td>
-                    <td className="py-4 text-right">
-                      <div className="flex justify-end gap-2">
-                        <button 
-                          onClick={() => handleToggleCoupon(c.id, c.isActive)}
-                          className="p-2 text-gray-400 hover:text-black hover:bg-gray-100 rounded-lg transition-colors"
-                          title={c.isActive ? "Disable" : "Enable"}
-                        >
-                          <Power size={18} className={c.isActive ? "text-emerald-600" : "text-gray-400"} />
-                        </button>
-                        <button 
-                          onClick={() => handleDeleteCoupon(c.id)}
-                          className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Delete"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </div>
-                    </td>
+                    </span>
+                    <span>{c.usageCount} {c.usageLimit ? `/ ${c.usageLimit}` : "uses"}</span>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      onClick={() => handleToggleCoupon(c.id, c.isActive)}
+                      className="p-2 bg-white border border-gray-200 rounded-lg"
+                      title={c.isActive ? "Disable" : "Enable"}
+                    >
+                      <Power size={16} className={c.isActive ? "text-emerald-600" : "text-gray-400"} />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteCoupon(c.id)}
+                      className="p-2 text-red-600 bg-red-50 rounded-lg"
+                      title="Delete"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {coupons.length === 0 && (
+                <div className="py-10 text-center text-gray-500 text-sm font-medium">No coupons active.</div>
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-100 text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="pb-4 pr-4 font-bold whitespace-nowrap">Code</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Discount</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Usage</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Status</th>
+                    <th className="pb-4 pl-3 font-bold text-right whitespace-nowrap">Actions</th>
                   </tr>
-                ))}
-                {coupons.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="py-12 text-center text-gray-500 font-medium">No coupons active.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {coupons.map((c) => (
+                    <tr key={c.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="py-4 pr-4 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <Tag size={16} className="text-emerald-600" />
+                          <span className="font-black text-black">{c.code}</span>
+                        </div>
+                      </td>
+                      <td className="py-4 px-3 font-bold text-gray-700 whitespace-nowrap">
+                        {c.discountType === "PERCENTAGE" ? `${c.discountValue}% OFF` : (c.discountType === "RUPEES" ? `₹${c.discountValue} OFF` : `${c.discountValue} Credits OFF`)}
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        <span className="text-sm font-medium text-black">
+                          {c.usageCount} {c.usageLimit ? `/ ${c.usageLimit}` : 'uses'}
+                        </span>
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        {c.isActive ? (
+                          <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold">ACTIVE</span>
+                        ) : (
+                          <span className="px-3 py-1 bg-gray-100 text-gray-600 rounded-lg text-xs font-bold">DISABLED</span>
+                        )}
+                      </td>
+                      <td className="py-4 pl-3 text-right whitespace-nowrap">
+                        <div className="flex justify-end gap-2">
+                          <button 
+                            onClick={() => handleToggleCoupon(c.id, c.isActive)}
+                            className="p-2 text-gray-400 hover:text-black hover:bg-gray-100 rounded-lg transition-colors"
+                            title={c.isActive ? "Disable" : "Enable"}
+                          >
+                            <Power size={18} className={c.isActive ? "text-emerald-600" : "text-gray-400"} />
+                          </button>
+                          <button 
+                            onClick={() => handleDeleteCoupon(c.id)}
+                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            title="Delete"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {coupons.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-12 text-center text-gray-500 font-medium">No coupons active.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

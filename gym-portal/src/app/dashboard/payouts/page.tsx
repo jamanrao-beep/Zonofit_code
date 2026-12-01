@@ -68,18 +68,18 @@ export default function PayoutsPage() {
 
   return (
     <GymGuard>
-      <div className="max-w-6xl mx-auto w-full px-6 py-10">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+      <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 md:py-10 min-w-0">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 sm:mb-8">
           <div>
-            <h1 className="text-3xl font-bold text-black mb-2">Payouts & Earnings</h1>
-            <p className="text-gray-600">
+            <h1 className="text-2xl sm:text-3xl font-bold text-black mb-1.5">Payouts &amp; Earnings</h1>
+            <p className="text-sm text-gray-600">
               Track your revenue, commissions, and upcoming payouts.
             </p>
           </div>
           <button 
             onClick={handleRequestPayout}
             disabled={requesting}
-            className="bg-black text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 hover:bg-gray-800 transition-colors disabled:opacity-50 shadow-md"
+            className="w-full sm:w-auto justify-center bg-black text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 hover:bg-gray-800 transition-colors disabled:opacity-50 shadow-md"
           >
             <Plus size={18} /> {requesting ? "Requesting..." : "Request Payout"}
           </button>
@@ -90,52 +90,81 @@ export default function PayoutsPage() {
           <div className="text-center py-12 text-gray-400 font-medium">Loading Payouts Data...</div>
         ) : (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
-              <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
-                <h3 className="text-sm font-bold text-gray-500 uppercase mb-2">Pending Payout</h3>
-                <div className="text-4xl font-black text-black">₹{data?.pendingPayout?.toLocaleString() || 0}</div>
-                <div className="text-sm font-medium text-gray-400 mt-2">Next settlement in 7 days</div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6 mb-8 sm:mb-10">
+              <div className="bg-white p-5 sm:p-6 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm">
+                <h3 className="text-xs sm:text-sm font-bold text-gray-500 uppercase mb-1.5">Pending Payout</h3>
+                <div className="text-3xl sm:text-4xl font-black text-black">₹{data?.pendingPayout?.toLocaleString() || 0}</div>
+                <div className="text-xs sm:text-sm font-medium text-gray-400 mt-1.5">Next settlement in 7 days</div>
               </div>
-              <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
-                <h3 className="text-sm font-bold text-gray-500 uppercase mb-2">Total Earnings (This Month)</h3>
-                <div className="text-4xl font-black text-black">₹{data?.earningsThisMonth?.toLocaleString() || 0}</div>
-                <div className="text-sm font-medium text-emerald-600 mt-2">Based on completed visits</div>
+              <div className="bg-white p-5 sm:p-6 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm">
+                <h3 className="text-xs sm:text-sm font-bold text-gray-500 uppercase mb-1.5">Total Earnings (This Month)</h3>
+                <div className="text-3xl sm:text-4xl font-black text-black">₹{data?.earningsThisMonth?.toLocaleString() || 0}</div>
+                <div className="text-xs sm:text-sm font-medium text-emerald-600 mt-1.5">Based on completed visits</div>
               </div>
-              <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
-                <h3 className="text-sm font-bold text-gray-500 uppercase mb-2">Total Visits (This Month)</h3>
-                <div className="text-4xl font-black text-black">{data?.visitsThisMonth || 0}</div>
-                <div className="text-sm font-medium text-emerald-600 mt-2">Checked-in users</div>
+              <div className="bg-white p-5 sm:p-6 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm">
+                <h3 className="text-xs sm:text-sm font-bold text-gray-500 uppercase mb-1.5">Total Visits (This Month)</h3>
+                <div className="text-3xl sm:text-4xl font-black text-black">{data?.visitsThisMonth || 0}</div>
+                <div className="text-xs sm:text-sm font-medium text-emerald-600 mt-1.5">Checked-in users</div>
               </div>
             </div>
 
             {/* Payout History */}
-            <h2 className="text-xl font-bold text-black mb-4">Payout History</h2>
-            <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+            <h2 className="text-lg sm:text-xl font-bold text-black mb-4">Payout History</h2>
+
+            {/* Mobile Payout Cards */}
+            <div className="md:hidden space-y-3 mb-4">
+              {data?.payouts?.map((payout: any) => (
+                <div key={payout.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-mono text-gray-500 truncate">#{payout.id.slice(0, 12)}</div>
+                      <div className="font-bold text-black text-sm mt-0.5">{payout.period}</div>
+                    </div>
+                    <span className={`inline-block px-2.5 py-0.5 text-xs font-bold rounded-full shrink-0 ${payout.status === 'PAID' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                      {payout.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm bg-gray-50 rounded-xl px-3 py-2.5">
+                    <span className="text-xs text-gray-500">{payout.date}</span>
+                    <span className="font-black text-black text-base">{payout.amount}</span>
+                  </div>
+                  <InvoiceActions kind="payout" id={payout.id} />
+                </div>
+              ))}
+              {!data?.payouts?.length && (
+                <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-gray-500 font-medium text-sm">
+                  No payout history found.
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Payout Table */}
+            <div className="hidden md:block bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+                <table className="w-full min-w-[700px] text-left border-collapse">
                   <thead>
-                    <tr className="bg-gray-50/50 border-b border-gray-100 text-sm font-semibold text-gray-500 uppercase tracking-wider">
-                      <th className="py-4 px-6">Transaction ID</th>
-                      <th className="py-4 px-6">Settlement Period</th>
-                      <th className="py-4 px-6">Amount</th>
-                      <th className="py-4 px-6">Status</th>
-                      <th className="py-4 px-6">Payout Date</th>
-                      <th className="py-4 px-6 text-right">Invoice</th>
+                    <tr className="bg-gray-50/50 border-b border-gray-100 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                      <th className="py-4 px-5 whitespace-nowrap">Transaction ID</th>
+                      <th className="py-4 px-5 whitespace-nowrap">Settlement Period</th>
+                      <th className="py-4 px-5 whitespace-nowrap">Amount</th>
+                      <th className="py-4 px-5 whitespace-nowrap">Status</th>
+                      <th className="py-4 px-5 whitespace-nowrap">Payout Date</th>
+                      <th className="py-4 px-5 text-right whitespace-nowrap">Statement</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {data?.payouts?.map((payout: any) => (
                       <tr key={payout.id} className="hover:bg-gray-50/50 transition-colors">
-                        <td className="py-4 px-6 font-mono text-sm text-gray-600 truncate max-w-[120px]">{payout.id}</td>
-                        <td className="py-4 px-6 text-sm font-medium text-black">{payout.period}</td>
-                        <td className="py-4 px-6 font-bold text-black">{payout.amount}</td>
-                        <td className="py-4 px-6">
+                        <td className="py-4 px-5 font-mono text-xs text-gray-600 whitespace-nowrap">{payout.id.slice(0, 12)}</td>
+                        <td className="py-4 px-5 text-sm font-medium text-black whitespace-nowrap">{payout.period}</td>
+                        <td className="py-4 px-5 font-bold text-black whitespace-nowrap">{payout.amount}</td>
+                        <td className="py-4 px-5 whitespace-nowrap">
                           <span className={`inline-block px-3 py-1 text-xs font-bold rounded-full ${payout.status === 'PAID' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                             {payout.status}
                           </span>
                         </td>
-                        <td className="py-4 px-6 text-sm text-gray-600">{payout.date}</td>
-                        <td className="py-4 px-6 text-right">
+                        <td className="py-4 px-5 text-sm text-gray-600 whitespace-nowrap">{payout.date}</td>
+                        <td className="py-4 px-5 text-right whitespace-nowrap">
                           <InvoiceActions kind="payout" id={payout.id} />
                         </td>
                       </tr>

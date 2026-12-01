@@ -178,25 +178,15 @@ export default function AdminGymsPage() {
         {loading ? (
           <div className="text-center py-12 text-gray-500">Loading Gyms...</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-100 text-xs text-gray-500 uppercase tracking-wider">
-                  <th className="pb-4 font-bold">Gym Info</th>
-                  <th className="pb-4 font-bold">Monthly Price (M)</th>
-                  <th className="pb-4 font-bold">* Visit Capping</th>
-                  <th className="pb-4 font-bold">* Payout Model</th>
-                  <th className="pb-4 font-bold">Bookings</th>
-                  <th className="pb-4 font-bold">Status</th>
-                  <th className="pb-4 font-bold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50 text-sm">
-                {filteredGyms.map((gym) => (
-                  <tr key={gym.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="py-4">
-                      <div className="font-bold text-gray-900 flex items-center gap-2">
-                        {gym.name}
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-3">
+              {filteredGyms.map((gym) => (
+                <div key={gym.id} className="rounded-2xl border border-gray-100 bg-gray-50/70 p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-gray-900 flex flex-wrap items-center gap-1.5">
+                        <span>{gym.name}</span>
                         {gym.customGymId && (
                           <span className="text-[10px] font-mono px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md border border-slate-200">
                             *{gym.customGymId}
@@ -205,125 +195,246 @@ export default function AdminGymsPage() {
                       </div>
                       <div className="text-xs text-gray-500 mt-0.5">{gym.city}, {gym.address}</div>
                       {gym.owner?.portalUsername ? (
-                        <div className="text-xs text-slate-600 mt-0.5">Owner login: {gym.owner.portalUsername}</div>
+                        <div className="text-xs text-slate-600 mt-1">Owner login: {gym.owner.portalUsername}</div>
                       ) : gym.owner ? (
-                        <div className="text-xs text-amber-700 mt-0.5">Owner login: not set. Add a username, password, and passkey.</div>
+                        <div className="text-xs text-amber-700 mt-1">Owner login: not set</div>
                       ) : null}
-                    </td>
-                    <td className="py-4">
-                      <div className="font-bold text-gray-900">₹{gym.monthlyPrice || 3000}</div>
-                      <div className="text-xs text-emerald-700 font-medium">{gym.creditCost || 12} Credits/visit</div>
-                    </td>
-                    <td className="py-4">
-                      {gym.cappingMode === "PER_SLOT" ? (
-                        <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2.5 py-1 rounded-lg inline-block">
-                          {gym.maxSlotVisits || 5} visits / slot
-                        </span>
-                      ) : (
-                        <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-100 px-2.5 py-1 rounded-lg inline-block">
-                          {gym.maxDailyVisits || 25} visits / day
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-4">
-                      {gym.payoutModel === "FIXED_PER_VISIT" ? (
-                        <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2.5 py-1 rounded-lg inline-block">
-                          Fixed ₹{gym.payoutFixedPerVisit || 80}/visit
-                        </span>
-                      ) : (
-                        <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 px-2.5 py-1 rounded-lg inline-block">
-                          {gym.payoutCommissionRate || 20}% Comm.
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-4 font-semibold text-gray-900">
-                      {gym._count?.bookings || 0}
-                    </td>
-                    <td className="py-4">
-                      {gym.isVerified ? (
-                        <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-lg text-xs font-bold flex items-center gap-1 w-fit">
-                          <CheckCircle size={13} /> Verified
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-1 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs font-bold flex items-center gap-1 w-fit">
-                          Pending Approval
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-4">
-                      <div className="flex justify-end gap-1.5 flex-wrap">
-                        <button
-                          onClick={() => setSlotGym(gym)}
-                          className="p-2 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
-                          title="Add, edit, or remove slots"
-                        >
-                          <Clock size={16} />
-                        </button>
-                        <button
-                          onClick={() => {
-                            setEditingGym(gym);
-                            setShowModal(true);
-                          }}
-                          className="p-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
-                          title="Edit Profile & Internal Config"
-                        >
-                          <Edit3 size={16} />
-                        </button>
-                        {!gym.isVerified ? (
-                          <button 
-                            onClick={() => handleStatusUpdate(gym.id, true, true)}
-                            className="p-2 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
-                            title="Approve Gym"
-                          >
-                            <CheckCircle size={16} />
-                          </button>
-                        ) : (
-                          <button 
-                            onClick={() => handleStatusUpdate(gym.id, false, false)}
-                            className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
-                            title="Revoke Verification"
-                          >
-                            <XCircle size={16} />
-                          </button>
-                        )}
-                        <a 
-                          href={`/dashboard/gyms/${gym.id}`}
-                          className="p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors inline-block" 
-                          title="Economy & Plan Details"
-                        >
-                          <TrendingUp size={16} />
-                        </a>
-                        {gym.isActive ? (
-                          <button 
-                            onClick={() => handleStatusUpdate(gym.id, gym.isVerified, false)}
-                            className="p-2 text-orange-600 bg-orange-50 hover:bg-orange-100 rounded-lg transition-colors"
-                            title="Suspend Gym (Hide in App)"
-                          >
-                            <Ban size={16} />
-                          </button>
-                        ) : (
-                          <button 
-                            onClick={() => handleStatusUpdate(gym.id, gym.isVerified, true)}
-                            className="p-2 text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
-                            title="Unsuspend Gym (Show in App)"
-                          >
-                            <Ban size={16} />
-                          </button>
-                        )}
-                        <button 
-                          onClick={() => handleDeleteGym(gym.id)}
-                          className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
-                          title="Delete Gym Entirely"
-                        >
-                          <Trash size={16} />
-                        </button>
+                    </div>
+                    {gym.isVerified ? (
+                      <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-lg text-xs font-bold inline-flex items-center gap-1 shrink-0">
+                        <CheckCircle size={12} /> Verified
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs font-bold shrink-0">
+                        Pending
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-white p-3 border border-gray-100 text-xs">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-gray-400">Monthly Price</div>
+                      <div className="font-bold text-gray-900 text-sm mt-0.5">₹{gym.monthlyPrice || 3000}</div>
+                      <div className="text-[11px] text-emerald-700 font-medium">{gym.creditCost || 12} Credits/visit</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-gray-400">Cap &amp; Bookings</div>
+                      <div className="font-bold text-gray-900 mt-0.5">
+                        {gym.cappingMode === "PER_SLOT" ? `${gym.maxSlotVisits || 5} / slot` : `${gym.maxDailyVisits || 25} / day`}
                       </div>
-                    </td>
+                      <div className="text-[11px] text-gray-500">{gym._count?.bookings || 0} bookings</div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 px-2.5 py-1 rounded-lg">
+                      {gym.payoutModel === "FIXED_PER_VISIT"
+                        ? `Fixed ₹${gym.payoutFixedPerVisit || 80}/visit`
+                        : `${gym.payoutCommissionRate || 20}% Comm.`}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => setSlotGym(gym)}
+                        className="p-2 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
+                        title="Add, edit, or remove slots"
+                      >
+                        <Clock size={16} />
+                      </button>
+                      <button
+                        onClick={() => {
+                          setEditingGym(gym);
+                          setShowModal(true);
+                        }}
+                        className="p-2 text-gray-700 bg-white border border-gray-200 hover:bg-gray-100 rounded-lg transition-colors"
+                        title="Edit Profile & Internal Config"
+                      >
+                        <Edit3 size={16} />
+                      </button>
+                      <a
+                        href={`/dashboard/gyms/${gym.id}`}
+                        className="p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors inline-block"
+                        title="Economy & Plan Details"
+                      >
+                        <TrendingUp size={16} />
+                      </a>
+                      {!gym.isVerified ? (
+                        <button
+                          onClick={() => handleStatusUpdate(gym.id, true, true)}
+                          className="p-2 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
+                          title="Approve Gym"
+                        >
+                          <CheckCircle size={16} />
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleStatusUpdate(gym.id, false, false)}
+                          className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
+                          title="Revoke Verification"
+                        >
+                          <XCircle size={16} />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDeleteGym(gym.id)}
+                        className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
+                        title="Delete Gym Entirely"
+                      >
+                        <Trash size={16} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[880px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-100 text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="pb-4 pr-4 font-bold whitespace-nowrap">Gym Info</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Monthly Price</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Visit Capping</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Payout Model</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Bookings</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Status</th>
+                    <th className="pb-4 pl-3 font-bold text-right whitespace-nowrap">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-gray-50 text-sm">
+                  {filteredGyms.map((gym) => (
+                    <tr key={gym.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="py-4 pr-4">
+                        <div className="font-bold text-gray-900 flex items-center gap-2">
+                          {gym.name}
+                          {gym.customGymId && (
+                            <span className="text-[10px] font-mono px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md border border-slate-200 whitespace-nowrap">
+                              *{gym.customGymId}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-gray-500 mt-0.5">{gym.city}, {gym.address}</div>
+                        {gym.owner?.portalUsername ? (
+                          <div className="text-xs text-slate-600 mt-0.5">Owner login: {gym.owner.portalUsername}</div>
+                        ) : gym.owner ? (
+                          <div className="text-xs text-amber-700 mt-0.5">Owner login: not set. Add a username, password, and passkey.</div>
+                        ) : null}
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        <div className="font-bold text-gray-900">₹{gym.monthlyPrice || 3000}</div>
+                        <div className="text-xs text-emerald-700 font-medium">{gym.creditCost || 12} Credits/visit</div>
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        {gym.cappingMode === "PER_SLOT" ? (
+                          <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2.5 py-1 rounded-lg inline-block">
+                            {gym.maxSlotVisits || 5} visits / slot
+                          </span>
+                        ) : (
+                          <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-100 px-2.5 py-1 rounded-lg inline-block">
+                            {gym.maxDailyVisits || 25} visits / day
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        {gym.payoutModel === "FIXED_PER_VISIT" ? (
+                          <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2.5 py-1 rounded-lg inline-block">
+                            Fixed ₹{gym.payoutFixedPerVisit || 80}/visit
+                          </span>
+                        ) : (
+                          <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 px-2.5 py-1 rounded-lg inline-block">
+                            {gym.payoutCommissionRate || 20}% Comm.
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-4 px-3 font-semibold text-gray-900 whitespace-nowrap">
+                        {gym._count?.bookings || 0}
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        {gym.isVerified ? (
+                          <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-lg text-xs font-bold inline-flex items-center gap-1">
+                            <CheckCircle size={13} /> Verified
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1 bg-orange-50 text-orange-700 border border-orange-100 rounded-lg text-xs font-bold inline-flex items-center gap-1">
+                            Pending Approval
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-4 pl-3 whitespace-nowrap">
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            onClick={() => setSlotGym(gym)}
+                            className="p-2 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
+                            title="Add, edit, or remove slots"
+                          >
+                            <Clock size={16} />
+                          </button>
+                          <button
+                            onClick={() => {
+                              setEditingGym(gym);
+                              setShowModal(true);
+                            }}
+                            className="p-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+                            title="Edit Profile & Internal Config"
+                          >
+                            <Edit3 size={16} />
+                          </button>
+                          {!gym.isVerified ? (
+                            <button 
+                              onClick={() => handleStatusUpdate(gym.id, true, true)}
+                              className="p-2 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
+                              title="Approve Gym"
+                            >
+                              <CheckCircle size={16} />
+                            </button>
+                          ) : (
+                            <button 
+                              onClick={() => handleStatusUpdate(gym.id, false, false)}
+                              className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
+                              title="Revoke Verification"
+                            >
+                              <XCircle size={16} />
+                            </button>
+                          )}
+                          <a 
+                            href={`/dashboard/gyms/${gym.id}`}
+                            className="p-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors inline-block" 
+                            title="Economy & Plan Details"
+                          >
+                            <TrendingUp size={16} />
+                          </a>
+                          {gym.isActive ? (
+                            <button 
+                              onClick={() => handleStatusUpdate(gym.id, gym.isVerified, false)}
+                              className="p-2 text-orange-600 bg-orange-50 hover:bg-orange-100 rounded-lg transition-colors"
+                              title="Suspend Gym (Hide in App)"
+                            >
+                              <Ban size={16} />
+                            </button>
+                          ) : (
+                            <button 
+                              onClick={() => handleStatusUpdate(gym.id, gym.isVerified, true)}
+                              className="p-2 text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+                              title="Unsuspend Gym (Show in App)"
+                            >
+                              <Ban size={16} />
+                            </button>
+                          )}
+                          <button 
+                            onClick={() => handleDeleteGym(gym.id)}
+                            className="p-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition-colors"
+                            title="Delete Gym Entirely"
+                          >
+                            <Trash size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 

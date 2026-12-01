@@ -661,14 +661,14 @@ export default function VerificationCheckPage() {
 
             <div className="mt-6 overflow-hidden rounded-2xl border border-gray-100">
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full min-w-[680px] text-left text-sm">
                   <thead className="border-b border-gray-100 bg-gray-50/80 text-xs font-bold uppercase tracking-wider text-gray-500">
                     <tr>
-                      <th className="py-3.5 pl-6 pr-4">Gym Name & City</th>
-                      <th className="py-3.5 px-4">Address</th>
-                      <th className="py-3.5 px-4">Category</th>
-                      <th className="py-3.5 px-4 text-center">Verification Mode</th>
-                      <th className="py-3.5 pl-4 pr-6 text-right">Toggle Action</th>
+                      <th className="py-3.5 pl-6 pr-4 whitespace-nowrap">Gym Name &amp; City</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Address</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Category</th>
+                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Verification Mode</th>
+                      <th className="py-3.5 pl-4 pr-6 text-right whitespace-nowrap">Toggle Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">

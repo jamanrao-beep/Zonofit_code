@@ -128,101 +128,163 @@ export default function AdminFinancePage() {
   });
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-8">
+    <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto space-y-6 sm:space-y-8 min-w-0">
       <div>
-        <h1 className="text-3xl font-bold text-black mb-2">Financial Center</h1>
-        <p className="text-gray-600">Track GMV, revenue, upfront 10-visit settlements (48-72h window), gym advance balances, and extra visits payout workflow.</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-black mb-1.5">Financial Center</h1>
+        <p className="text-sm text-gray-600">Track GMV, revenue, upfront 10-visit settlements (48-72h window), gym advance balances, and extra visits payout workflow.</p>
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-col">
-          <div className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">Total GMV</div>
-          <div className="text-3xl font-black text-black">₹{data?.gmv?.toLocaleString() || 0}</div>
-          <div className="text-emerald-500 text-sm font-bold flex items-center gap-1 mt-auto pt-4">
-            <ArrowUpRight size={16} /> Member Purchases
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm flex flex-col min-w-0">
+          <div className="text-[11px] sm:text-sm font-bold text-gray-500 uppercase tracking-wider mb-1.5">Total GMV</div>
+          <div className="text-2xl sm:text-3xl font-black text-black truncate">₹{data?.gmv?.toLocaleString() || 0}</div>
+          <div className="text-emerald-600 text-xs sm:text-sm font-bold flex items-center gap-1 mt-auto pt-3">
+            <ArrowUpRight size={15} /> Member Purchases
           </div>
         </div>
 
-        <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-col">
-          <div className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">Net Platform Margin</div>
-          <div className={`text-3xl font-black ${(data?.netRevenue || 0) < 0 ? "text-amber-600" : "text-black"}`}>
+        <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm flex flex-col min-w-0">
+          <div className="text-[11px] sm:text-sm font-bold text-gray-500 uppercase tracking-wider mb-1.5">Net Margin</div>
+          <div className={`text-2xl sm:text-3xl font-black truncate ${(data?.netRevenue || 0) < 0 ? "text-amber-600" : "text-black"}`}>
             ₹{data?.netRevenue?.toLocaleString() || 0}
           </div>
-          <div className="text-emerald-500 text-sm font-bold flex items-center gap-1 mt-auto pt-4">
-            <ArrowUpRight size={16} /> Retained Revenue
+          <div className="text-emerald-600 text-xs sm:text-sm font-bold flex items-center gap-1 mt-auto pt-3">
+            <ArrowUpRight size={15} /> Retained Revenue
           </div>
         </div>
 
-        <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm flex flex-col">
-          <div className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-2">Total Paid to Gyms</div>
-          <div className="text-3xl font-black text-emerald-700">₹{data?.totalPaid?.toLocaleString() || 0}</div>
-          <div className="text-gray-400 text-xs font-medium mt-auto pt-4">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm flex flex-col min-w-0">
+          <div className="text-[11px] sm:text-sm font-bold text-gray-500 uppercase tracking-wider mb-1.5">Paid to Gyms</div>
+          <div className="text-2xl sm:text-3xl font-black text-emerald-700 truncate">₹{data?.totalPaid?.toLocaleString() || 0}</div>
+          <div className="text-gray-400 text-xs font-medium mt-auto pt-3">
             Completed Settlements
           </div>
         </div>
 
-        <div className="bg-orange-50 p-6 rounded-3xl border border-orange-100 shadow-sm flex flex-col">
-          <div className="text-sm font-bold text-orange-800 uppercase tracking-wider mb-2 flex items-center justify-between">
+        <div className="bg-orange-50 p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-orange-100 shadow-sm flex flex-col col-span-2 lg:col-span-1 min-w-0">
+          <div className="text-xs sm:text-sm font-bold text-orange-800 uppercase tracking-wider mb-1.5 flex items-center justify-between gap-2">
             <span>Pending Payouts</span>
-            <span className="text-xs px-2 py-0.5 bg-orange-200 text-orange-900 rounded-full font-bold">
+            <span className="text-xs px-2 py-0.5 bg-orange-200 text-orange-900 rounded-full font-bold whitespace-nowrap">
               {pendingCount} pending
             </span>
           </div>
-          <div className="text-3xl font-black text-orange-600">₹{data?.totalPending?.toLocaleString() || 0}</div>
+          <div className="text-2xl sm:text-3xl font-black text-orange-600">₹{data?.totalPending?.toLocaleString() || 0}</div>
           <button 
             onClick={processAllPayouts}
             disabled={processing || (data?.totalPending || 0) === 0}
-            className="mt-4 bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-xl text-sm font-bold transition-colors w-full disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            className="mt-3 sm:mt-4 bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded-xl text-sm font-bold transition-colors w-full disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {processing ? "Processing..." : (data?.totalPending || 0) > 0 ? "Mark All As Paid" : "No Pending Payouts"}
           </button>
         </div>
       </div>
 
-      {/* Partner Gym Upfront Advance & Utilization Table (Audio Note 2 Requirement) */}
-      <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <h2 className="text-xl font-bold text-black">Partner Gym Upfront Advance &amp; Visit Utilization</h2>
-              <span className="text-xs px-2.5 py-0.5 bg-blue-100 text-blue-800 rounded-full font-bold">
+      {/* Partner Gym Upfront Advance & Utilization */}
+      <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm min-w-0">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <h2 className="text-lg sm:text-xl font-bold text-black">Partner Gym Upfront Advance</h2>
+              <span className="text-xs px-2.5 py-0.5 bg-blue-100 text-blue-800 rounded-full font-bold whitespace-nowrap">
                 10 Visits Upfront / Member
               </span>
             </div>
             <p className="text-xs text-gray-500">
-              When a member purchases a plan, ZonoFit pays the partner gym upfront for 10 visits within 48–72 hours.
-              This table tracks advance visits held by each gym vs visits completed by members (e.g. 5 members = 50 visits paid; 7 done = 43 advance visits due).
+              Tracks 10 upfront visits paid per new member within 48–72h vs completed check-ins.
             </p>
           </div>
-          <div className="flex items-center gap-3 bg-blue-50 px-4 py-2 rounded-2xl border border-blue-100">
+          <div className="w-full sm:w-auto flex items-center gap-3 bg-blue-50 px-4 py-2.5 rounded-2xl border border-blue-100 shrink-0">
             <div>
               <div className="text-[10px] uppercase font-bold text-blue-700 tracking-wider">Total Active Advance</div>
-              <div className="text-base font-black text-blue-900">{totalAdvanceVisits} Visits Due (₹{totalAdvanceValueINR.toLocaleString()})</div>
+              <div className="text-sm sm:text-base font-black text-blue-900">{totalAdvanceVisits} Visits Due (₹{totalAdvanceValueINR.toLocaleString()})</div>
             </div>
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-3">
+          {advanceTracking.length > 0 ? advanceTracking.map((g: any) => (
+            <div key={g.gymId} className="rounded-2xl border border-gray-100 bg-gray-50/60 p-4 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-black text-base leading-snug">{g.gymName}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">
+                    {g.city}, {g.state}{g.customGymId ? ` • ID: ${g.customGymId}` : ""}
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 bg-white border border-gray-200 text-gray-800 rounded-lg text-xs font-bold whitespace-nowrap shrink-0">
+                  {g.activeMembers} {g.activeMembers === 1 ? "Member" : "Members"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-white p-3 border border-gray-100 text-xs">
+                <div>
+                  <div className="text-gray-400 font-semibold uppercase text-[10px]">Upfront Paid</div>
+                  <div className="font-bold text-blue-700 text-sm mt-0.5">{g.upfrontVisitsPaid} Visits</div>
+                </div>
+                <div>
+                  <div className="text-gray-400 font-semibold uppercase text-[10px]">Visits Done</div>
+                  <div className="font-bold text-emerald-700 text-sm mt-0.5">{g.visitsUtilized} Visits</div>
+                </div>
+                <div>
+                  <div className="text-gray-400 font-semibold uppercase text-[10px]">Holding Due</div>
+                  <div className="font-bold text-amber-700 text-sm mt-0.5">{g.advanceVisitsRemaining} Visits</div>
+                </div>
+                <div>
+                  <div className="text-gray-400 font-semibold uppercase text-[10px]">Holding Value</div>
+                  <div className="font-black text-black text-sm mt-0.5">
+                    ₹{g.advanceFundsBalanceINR.toLocaleString()}
+                    <span className="font-normal text-[10px] text-gray-400 ml-1">(@ ₹{g.perVisitRateINR})</span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                onClick={() => {
+                  setSelectedPayout({
+                    id: `adv_${g.gymId}`,
+                    gym: g,
+                    payoutType: "UPFRONT_10_VISITS",
+                    visitCount: g.upfrontVisitsPaid,
+                    amountPaise: g.advanceFundsBalanceINR * 100,
+                    status: "PAID",
+                    referenceNote: `Active advance for ${g.activeMembers} members`,
+                  });
+                }}
+                className="w-full py-2.5 bg-white hover:bg-gray-100 text-gray-900 border border-gray-200 rounded-xl text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <QrCode size={14} /> View QR / Bank Details
+              </button>
+            </div>
+          )) : (
+            <div className="py-6 text-center text-gray-400 text-xs">
+              No active gym memberships currently in progress.
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left border-collapse">
             <thead>
               <tr className="border-b border-gray-100 text-xs text-gray-400 uppercase tracking-wider">
-                <th className="pb-3 font-bold">Partner Gym</th>
-                <th className="pb-3 font-bold">Active Members</th>
-                <th className="pb-3 font-bold">Upfront Paid</th>
-                <th className="pb-3 font-bold">Member Visits Done</th>
-                <th className="pb-3 font-bold">Advance Holding (Due)</th>
-                <th className="pb-3 font-bold">Holding Value</th>
-                <th className="pb-3 font-bold text-right">Payment Credentials</th>
+                <th className="pb-3 pr-4 font-bold whitespace-nowrap">Partner Gym</th>
+                <th className="pb-3 px-3 font-bold whitespace-nowrap">Active Members</th>
+                <th className="pb-3 px-3 font-bold whitespace-nowrap">Upfront Paid</th>
+                <th className="pb-3 px-3 font-bold whitespace-nowrap">Visits Done</th>
+                <th className="pb-3 px-3 font-bold whitespace-nowrap">Advance Due</th>
+                <th className="pb-3 px-3 font-bold whitespace-nowrap">Holding Value</th>
+                <th className="pb-3 pl-3 font-bold text-right whitespace-nowrap">Credentials</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50 text-sm">
               {advanceTracking.length > 0 ? (
                 advanceTracking.map((g: any) => (
                   <tr key={g.gymId} className="hover:bg-gray-50/70 transition-colors">
-                    <td className="py-3.5 font-bold text-black">
+                    <td className="py-3.5 pr-4 font-bold text-black">
                       <div className="flex items-center gap-2">
-                        <Building2 size={16} className="text-gray-400" />
+                        <Building2 size={16} className="text-gray-400 shrink-0" />
                         <div>
                           <div>{g.gymName}</div>
                           <div className="text-[11px] font-normal text-gray-500">
@@ -231,29 +293,29 @@ export default function AdminFinancePage() {
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 font-bold text-gray-800">
+                    <td className="py-3.5 px-3 font-bold text-gray-800 whitespace-nowrap">
                       <span className="px-2.5 py-1 bg-gray-100 text-gray-800 rounded-lg text-xs font-bold">
                         {g.activeMembers} {g.activeMembers === 1 ? "Member" : "Members"}
                       </span>
                     </td>
-                    <td className="py-3.5 font-bold text-blue-700">
+                    <td className="py-3.5 px-3 font-bold text-blue-700 whitespace-nowrap">
                       {g.upfrontVisitsPaid} Visits
                       <div className="text-[11px] font-normal text-gray-500">Auto-paid 10/user</div>
                     </td>
-                    <td className="py-3.5 font-bold text-emerald-700">
+                    <td className="py-3.5 px-3 font-bold text-emerald-700 whitespace-nowrap">
                       {g.visitsUtilized} Visits
                       <div className="text-[11px] font-normal text-gray-500">Completed check-ins</div>
                     </td>
-                    <td className="py-3.5">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <span className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-xs font-bold">
                         {g.advanceVisitsRemaining} Visits Active
                       </span>
                     </td>
-                    <td className="py-3.5 font-black text-black">
+                    <td className="py-3.5 px-3 font-black text-black whitespace-nowrap">
                       ₹{g.advanceFundsBalanceINR.toLocaleString()}
                       <div className="text-[10px] font-normal text-gray-400">@ ₹{g.perVisitRateINR}/visit</div>
                     </td>
-                    <td className="py-3.5 text-right">
+                    <td className="py-3.5 pl-3 text-right whitespace-nowrap">
                       <button
                         onClick={() => {
                           setSelectedPayout({
@@ -285,16 +347,16 @@ export default function AdminFinancePage() {
         </div>
       </div>
 
-      {/* Payout History & Workflow Table */}
-      <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+      {/* Payout History & Workflow */}
+      <div className="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm min-w-0">
+        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-5">
           <div>
-            <h2 className="text-xl font-bold text-black">Gym Payout Settlements</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-black">Gym Payout Settlements</h2>
             <p className="text-xs text-gray-500 mt-1">
-              Tap any gym row to open its bank details, UPI ID, or scan its QR code to execute transfer directly.
+              Tap any settlement to view bank details, UPI QR code, payout statement PDF, or mark it paid.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 bg-gray-100 p-1 rounded-2xl">
+          <div className="flex flex-wrap items-center gap-1.5 bg-gray-100 p-1 rounded-2xl w-full lg:w-auto">
             <button
               onClick={() => setFilterTab("ALL")}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
@@ -309,7 +371,7 @@ export default function AdminFinancePage() {
                 filterTab === "UPFRONT" ? "bg-blue-600 text-white shadow-xs" : "text-gray-600 hover:text-black"
               }`}
             >
-              Upfront 10-Visits (48–72h) ({upfrontCount})
+              Upfront 10-Visits ({upfrontCount})
             </button>
             <button
               onClick={() => setFilterTab("EXTRA")}
@@ -317,7 +379,7 @@ export default function AdminFinancePage() {
                 filterTab === "EXTRA" ? "bg-purple-600 text-white shadow-xs" : "text-gray-600 hover:text-black"
               }`}
             >
-              Monthly Extra (1st–7th) ({extraCount})
+              Extra ({extraCount})
             </button>
             <button
               onClick={() => setFilterTab("PENDING")}
@@ -337,17 +399,107 @@ export default function AdminFinancePage() {
             </button>
           </div>
         </div>
-        
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+
+        {/* Mobile Payout Cards */}
+        <div className="md:hidden space-y-3">
+          {filteredPayouts.length > 0 ? filteredPayouts.map((payout: any) => {
+            const amountINR = (payout.amountPaise || 0) / 100;
+            const isPending = payout.status === "PENDING";
+            const isItemProcessing = processingId === payout.id;
+            const isUpfront = payout.payoutType === "UPFRONT_10_VISITS";
+            const visitCount = payout.visitCount || (isUpfront ? 10 : 1);
+
+            return (
+              <div
+                key={payout.id}
+                onClick={() => {
+                  setSelectedPayout(payout);
+                  setReferenceNote(payout.referenceNote || "");
+                }}
+                className="rounded-2xl border border-gray-100 bg-gray-50/70 p-4 space-y-3 cursor-pointer"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-black text-base leading-snug">{payout.gym?.name || "Partner Gym"}</div>
+                    <div className="text-xs text-gray-500 mt-0.5">
+                      {payout.gym?.city || "Udaipur"}, {payout.gym?.state || "Rajasthan"}
+                      {payout.gym?.customGymId ? ` • ID: ${payout.gym.customGymId}` : ""}
+                    </div>
+                  </div>
+                  {isPending ? (
+                    <span className="px-2.5 py-1 bg-orange-50 text-orange-700 rounded-lg text-xs font-bold inline-flex items-center gap-1 border border-orange-200 shrink-0">
+                      <Clock size={12} /> PENDING
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold inline-flex items-center gap-1 border border-emerald-200 shrink-0">
+                      <CheckCircle2 size={12} /> PAID
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-3 rounded-xl bg-white p-3 border border-gray-100">
+                  <div>
+                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold border inline-block ${
+                      isUpfront
+                        ? "bg-blue-50 text-blue-800 border-blue-200"
+                        : "bg-purple-50 text-purple-800 border-purple-200"
+                    }`}>
+                      {isUpfront ? "Upfront (10 Visits)" : `Extra (${visitCount} Visits)`}
+                    </span>
+                    <div className="text-[11px] text-gray-500 mt-1">
+                      {payout.payoutDate
+                        ? `Paid ${new Date(payout.payoutDate).toLocaleDateString()}`
+                        : `Within 72h • Created ${new Date(payout.createdAt).toLocaleDateString()}`}
+                    </div>
+                  </div>
+                  <div className="text-xl font-black text-black shrink-0">₹{amountINR.toLocaleString()}</div>
+                </div>
+
+                <div className="flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+                  {isPending ? (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedPayout(payout);
+                        setReferenceNote(payout.referenceNote || "");
+                      }}
+                      disabled={isItemProcessing || processing}
+                      className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <QrCode size={14} /> View &amp; Pay Settlement
+                    </button>
+                  ) : (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedPayout(payout);
+                        setReferenceNote(payout.referenceNote || "");
+                      }}
+                      className="w-full py-2 bg-white hover:bg-gray-100 text-gray-800 border border-gray-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                    >
+                      View Settlement Details
+                    </button>
+                  )}
+                  <InvoiceActions kind="payout" id={payout.id} />
+                </div>
+              </div>
+            );
+          }) : (
+            <div className="py-8 text-center text-gray-500 text-sm font-medium">No payouts found for this view.</div>
+          )}
+        </div>
+
+        {/* Desktop Payout Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left border-collapse">
             <thead>
-              <tr className="border-b border-gray-100 text-sm text-gray-500 uppercase tracking-wider">
-                <th className="pb-4 font-bold">Partner Gym</th>
-                <th className="pb-4 font-bold">Payout Type / Visits</th>
-                <th className="pb-4 font-bold">Amount</th>
-                <th className="pb-4 font-bold">Status</th>
-                <th className="pb-4 font-bold">Window / Paid Date</th>
-                <th className="pb-4 font-bold text-right">Payment Action</th>
+              <tr className="border-b border-gray-100 text-xs text-gray-500 uppercase tracking-wider">
+                <th className="pb-4 pr-4 font-bold whitespace-nowrap">Partner Gym</th>
+                <th className="pb-4 px-3 font-bold whitespace-nowrap">Payout Type / Visits</th>
+                <th className="pb-4 px-3 font-bold whitespace-nowrap">Amount</th>
+                <th className="pb-4 px-3 font-bold whitespace-nowrap">Status</th>
+                <th className="pb-4 px-3 font-bold whitespace-nowrap">Window / Paid Date</th>
+                <th className="pb-4 pl-3 font-bold text-right whitespace-nowrap">Payment Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
@@ -367,9 +519,9 @@ export default function AdminFinancePage() {
                     }}
                     className="hover:bg-gray-50 transition-colors cursor-pointer group"
                   >
-                    <td className="py-4 font-bold text-black">
+                    <td className="py-4 pr-4 font-bold text-black">
                       <div className="flex items-center gap-2">
-                        <Building2 size={16} className="text-gray-400 group-hover:text-black" />
+                        <Building2 size={16} className="text-gray-400 group-hover:text-black shrink-0" />
                         <div>
                           <div>{payout.gym?.name || "Partner Gym"}</div>
                           <div className="text-[11px] font-normal text-gray-500">
@@ -379,10 +531,10 @@ export default function AdminFinancePage() {
                         </div>
                       </div>
                     </td>
-                    <td className="py-4">
+                    <td className="py-4 px-3 whitespace-nowrap">
                       {isUpfront ? (
                         <div>
-                          <span className="px-2.5 py-0.5 bg-blue-50 text-blue-800 rounded-lg text-xs font-bold border border-blue-200">
+                          <span className="px-2.5 py-0.5 bg-blue-50 text-blue-800 rounded-lg text-xs font-bold border border-blue-200 inline-block">
                             Upfront (10 Visits)
                           </span>
                           <div className="text-[11px] text-gray-500 mt-1 font-medium">
@@ -391,7 +543,7 @@ export default function AdminFinancePage() {
                         </div>
                       ) : (
                         <div>
-                          <span className="px-2.5 py-0.5 bg-purple-50 text-purple-800 rounded-lg text-xs font-bold border border-purple-200">
+                          <span className="px-2.5 py-0.5 bg-purple-50 text-purple-800 rounded-lg text-xs font-bold border border-purple-200 inline-block">
                             Extra Visits ({visitCount} Visits)
                           </span>
                           <div className="text-[11px] text-gray-500 mt-1 font-medium">
@@ -400,19 +552,19 @@ export default function AdminFinancePage() {
                         </div>
                       )}
                     </td>
-                    <td className="py-4 font-black text-black text-base">₹{amountINR.toLocaleString()}</td>
-                    <td className="py-4">
+                    <td className="py-4 px-3 font-black text-black text-base whitespace-nowrap">₹{amountINR.toLocaleString()}</td>
+                    <td className="py-4 px-3 whitespace-nowrap">
                       {isPending ? (
-                        <span className="px-3 py-1 bg-orange-50 text-orange-700 rounded-lg text-xs font-bold flex items-center gap-1 w-fit border border-orange-200">
+                        <span className="px-3 py-1 bg-orange-50 text-orange-700 rounded-lg text-xs font-bold inline-flex items-center gap-1 border border-orange-200">
                           <Clock size={12} /> PENDING
                         </span>
                       ) : (
-                        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold flex items-center gap-1 w-fit border border-emerald-200">
+                        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-bold inline-flex items-center gap-1 border border-emerald-200">
                           <CheckCircle2 size={12} /> PAID
                         </span>
                       )}
                     </td>
-                    <td className="py-4 text-xs text-gray-500">
+                    <td className="py-4 px-3 text-xs text-gray-500 whitespace-nowrap">
                       {payout.payoutDate ? (
                         <div>
                           <div className="font-semibold text-gray-800">{new Date(payout.payoutDate).toLocaleDateString()}</div>
@@ -427,7 +579,7 @@ export default function AdminFinancePage() {
                         </div>
                       )}
                     </td>
-                    <td className="py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                    <td className="py-4 pl-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       <div className="flex flex-col items-end gap-2">
                         {isPending ? (
                           <button
@@ -439,7 +591,7 @@ export default function AdminFinancePage() {
                             disabled={isItemProcessing || processing}
                             className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
                           >
-                            <QrCode size={13} /> View & Pay
+                            <QrCode size={13} /> View &amp; Pay
                           </button>
                         ) : (
                           <button

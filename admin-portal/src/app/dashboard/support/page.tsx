@@ -85,64 +85,99 @@ export default function AdminSupportPage() {
         {loading ? (
           <div className="text-center py-12 text-gray-500">Loading Tickets...</div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-100 text-sm text-gray-500 uppercase tracking-wider">
-                  <th className="pb-4 font-bold">Ticket ID / Subject</th>
-                  <th className="pb-4 font-bold">Reporter</th>
-                  <th className="pb-4 font-bold">Priority</th>
-                  <th className="pb-4 font-bold">Status</th>
-                  <th className="pb-4 font-bold text-right">Update Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {tickets.map((ticket) => (
-                  <tr key={ticket.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="py-4">
+          <>
+            <div className="md:hidden space-y-3">
+              {tickets.map((ticket) => (
+                <div key={ticket.id} className="rounded-2xl border border-gray-100 bg-gray-50/70 p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <div className="font-bold text-black">{ticket.subject}</div>
                       <div className="text-xs text-gray-500">#{ticket.id.slice(0, 8).toUpperCase()}</div>
-                    </td>
-                    <td className="py-4">
-                      {ticket.user ? (
-                        <div>
-                          <div className="text-sm font-bold text-black">{ticket.user.name}</div>
-                          <div className="text-xs text-gray-500">User</div>
-                        </div>
-                      ) : ticket.gym ? (
-                        <div>
-                          <div className="text-sm font-bold text-black">{ticket.gym.name}</div>
-                          <div className="text-xs text-gray-500">Gym Partner</div>
-                        </div>
-                      ) : (
-                        <span className="text-gray-400 italic">Unknown</span>
-                      )}
-                    </td>
-                    <td className="py-4">
-                      <span className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                        ticket.priority === 'URGENT' ? 'bg-red-50 text-red-700 border border-red-100' :
-                        ticket.priority === 'HIGH' ? 'bg-orange-50 text-orange-700 border border-orange-100' :
-                        'bg-blue-50 text-blue-700 border border-blue-100'
-                      }`}>
-                        {ticket.priority}
-                      </span>
-                    </td>
-                    <td className="py-4">
-                      <span className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                        ticket.status === 'RESOLVED' ? 'bg-emerald-100 text-emerald-700' : 
-                        ticket.status === 'IN_PROGRESS' ? 'bg-blue-100 text-blue-700' :
-                        'bg-amber-100 text-amber-700'
-                      }`}>
-                        {ticket.status}
-                      </span>
-                    </td>
-                    <td className="py-4 text-right">
-                      <select 
-                        value={ticket.status}
-                        onChange={(e) => updateStatus(ticket.id, e.target.value)}
-                        className="bg-gray-50 border border-gray-200 text-sm font-bold rounded-lg focus:ring-black focus:border-black p-2 ml-auto block"
-                      >
-                        <option value="OPEN">Open</option>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 ${
+                      ticket.priority === 'URGENT' ? 'bg-red-50 text-red-700 border border-red-100' :
+                      ticket.priority === 'HIGH' ? 'bg-orange-50 text-orange-700 border border-orange-100' :
+                      'bg-blue-50 text-blue-700 border border-blue-100'
+                    }`}>
+                      {ticket.priority}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-gray-600 font-medium">
+                      {ticket.user ? `${ticket.user.name} (User)` : ticket.gym ? `${ticket.gym.name} (Gym)` : "Unknown"}
+                    </span>
+                    <select
+                      value={ticket.status}
+                      onChange={(e) => updateStatus(ticket.id, e.target.value)}
+                      className="bg-white border border-gray-200 text-xs font-bold rounded-lg p-1.5"
+                    >
+                      <option value="OPEN">Open</option>
+                      <option value="IN_PROGRESS">In Progress</option>
+                      <option value="RESOLVED">Resolved</option>
+                    </select>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-100 text-xs text-gray-500 uppercase tracking-wider">
+                    <th className="pb-4 pr-4 font-bold whitespace-nowrap">Ticket ID / Subject</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Reporter</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Priority</th>
+                    <th className="pb-4 px-3 font-bold whitespace-nowrap">Status</th>
+                    <th className="pb-4 pl-3 font-bold text-right whitespace-nowrap">Update Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {tickets.map((ticket) => (
+                    <tr key={ticket.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="py-4 pr-4">
+                        <div className="font-bold text-black">{ticket.subject}</div>
+                        <div className="text-xs text-gray-500">#{ticket.id.slice(0, 8).toUpperCase()}</div>
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        {ticket.user ? (
+                          <div>
+                            <div className="text-sm font-bold text-black">{ticket.user.name}</div>
+                            <div className="text-xs text-gray-500">User</div>
+                          </div>
+                        ) : ticket.gym ? (
+                          <div>
+                            <div className="text-sm font-bold text-black">{ticket.gym.name}</div>
+                            <div className="text-xs text-gray-500">Gym Partner</div>
+                          </div>
+                        ) : (
+                          <span className="text-gray-400 italic">Unknown</span>
+                        )}
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        <span className={`px-3 py-1 rounded-lg text-xs font-bold ${
+                          ticket.priority === 'URGENT' ? 'bg-red-50 text-red-700 border border-red-100' :
+                          ticket.priority === 'HIGH' ? 'bg-orange-50 text-orange-700 border border-orange-100' :
+                          'bg-blue-50 text-blue-700 border border-blue-100'
+                        }`}>
+                          {ticket.priority}
+                        </span>
+                      </td>
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        <span className={`px-3 py-1 rounded-lg text-xs font-bold ${
+                          ticket.status === 'RESOLVED' ? 'bg-emerald-100 text-emerald-700' : 
+                          ticket.status === 'IN_PROGRESS' ? 'bg-blue-100 text-blue-700' :
+                          'bg-amber-100 text-amber-700'
+                        }`}>
+                          {ticket.status}
+                        </span>
+                      </td>
+                      <td className="py-4 pl-3 text-right whitespace-nowrap">
+                        <select 
+                          value={ticket.status}
+                          onChange={(e) => updateStatus(ticket.id, e.target.value)}
+                          className="bg-gray-50 border border-gray-200 text-sm font-bold rounded-lg focus:ring-black focus:border-black p-2 ml-auto block"
+                        >
+                          <option value="OPEN">Open</option>
                         <option value="IN_PROGRESS">In Progress</option>
                         <option value="RESOLVED">Resolved</option>
                         <option value="CLOSED">Closed</option>
@@ -158,6 +193,7 @@ export default function AdminSupportPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

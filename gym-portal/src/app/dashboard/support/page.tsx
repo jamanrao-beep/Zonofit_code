@@ -127,29 +127,47 @@ export default function SupportPage() {
           </form>
         </div>
 
-        {/* Tickets Table */}
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-          <div className="p-6 border-b border-gray-100">
-            <h2 className="text-xl font-bold text-black">Your Support Tickets</h2>
+        {/* Tickets Table / Mobile Cards */}
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+          <div className="p-4 sm:p-6 border-b border-gray-100">
+            <h2 className="text-lg sm:text-xl font-bold text-black">Your Support Tickets</h2>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="md:hidden divide-y divide-gray-100">
+            {tickets.map((ticket: any) => (
+              <div key={ticket.id} className="p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs text-gray-500">#{ticket.id.slice(0, 8)}</span>
+                  <span className={`inline-block px-2.5 py-0.5 text-xs font-bold rounded-full ${
+                    ticket.status === 'RESOLVED' ? 'bg-emerald-100 text-emerald-700' : 
+                    ticket.status === 'IN_PROGRESS' ? 'bg-blue-100 text-blue-700' :
+                    'bg-amber-100 text-amber-700'
+                  }`}>
+                    {ticket.status}
+                  </span>
+                </div>
+                <div className="text-sm font-bold text-black">{ticket.subject}</div>
+                <div className="text-xs text-gray-500">{new Date(ticket.createdAt).toLocaleDateString()}</div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[560px] text-left border-collapse">
               <thead>
-                <tr className="bg-gray-50/50 border-b border-gray-100 text-sm font-semibold text-gray-500 uppercase tracking-wider">
-                  <th className="py-4 px-6">Ticket ID</th>
-                  <th className="py-4 px-6">Subject</th>
-                  <th className="py-4 px-6">Status</th>
-                  <th className="py-4 px-6">Date</th>
+                <tr className="bg-gray-50/50 border-b border-gray-100 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  <th className="py-4 px-5 whitespace-nowrap">Ticket ID</th>
+                  <th className="py-4 px-5 whitespace-nowrap">Subject</th>
+                  <th className="py-4 px-5 whitespace-nowrap">Status</th>
+                  <th className="py-4 px-5 whitespace-nowrap">Date</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {tickets.map((ticket: any) => (
                   <tr key={ticket.id} className="hover:bg-gray-50/50 transition-colors">
-                    <td className="py-4 px-6 font-mono text-sm text-gray-600 truncate max-w-[120px]">
+                    <td className="py-4 px-5 font-mono text-sm text-gray-600 whitespace-nowrap">
                       #{ticket.id.slice(0, 8)}
                     </td>
-                    <td className="py-4 px-6 text-sm font-medium text-black">{ticket.subject}</td>
-                    <td className="py-4 px-6">
+                    <td className="py-4 px-5 text-sm font-medium text-black">{ticket.subject}</td>
+                    <td className="py-4 px-5 whitespace-nowrap">
                       <span className={`inline-block px-3 py-1 text-xs font-bold rounded-full ${
                         ticket.status === 'RESOLVED' ? 'bg-emerald-100 text-emerald-700' : 
                         ticket.status === 'IN_PROGRESS' ? 'bg-blue-100 text-blue-700' :
@@ -158,7 +176,7 @@ export default function SupportPage() {
                         {ticket.status}
                       </span>
                     </td>
-                    <td className="py-4 px-6 text-sm text-gray-600">
+                    <td className="py-4 px-5 text-sm text-gray-600 whitespace-nowrap">
                       {new Date(ticket.createdAt).toLocaleDateString()}
                     </td>
                   </tr>
