@@ -145,6 +145,8 @@ router.post(
             status: "ACTIVE",
             endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
             primaryGymVisits: 10,
+            mandatoryVisits: 10,
+            completedVisits: 0,
             ...(membership?.primaryGymId ? {} : { primaryGymId: gym.id }),
           },
         });
@@ -278,11 +280,13 @@ router.post(
       // 7. Atomically deduct credits (or primary visits)
       let updatedWallet = wallet;
       if (isPrimaryVisit) {
+        const totalMandatory = membership.mandatoryVisits || (membership.cycleNumber <= 4 ? 10 : 15);
+        const nextPrimaryVisits = Math.max(0, membership.primaryGymVisits - 1);
         await tx.membership.update({
           where: { userId: req.dbUserId! },
           data: {
-            primaryGymVisits: { decrement: 1 },
-            completedVisits: { increment: 1 },
+            primaryGymVisits: nextPrimaryVisits,
+            completedVisits: Math.max(0, totalMandatory - nextPrimaryVisits),
           },
         });
       } else {
@@ -676,21 +680,30 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
   const bookingId = req.params.id as string;
 
   const result = await prisma.$transaction(async (tx) => {
-    const booking = await tx.booking.findFirst({
-      where: { id: bookingId, userId: req.dbUserId! },
-      include: {
-        gym: {
-          select: {
-            name: true,
-            monthlyPrice: true,
-            creditCost: true,
-            payoutModel: true,
-            payoutCommissionRate: true,
-            payoutFixedPerVisit: true
+    // Fetch booking, wallet, and membership in parallel to cut sequential DB round-trips.
+    const [booking, wallet, membership] = await Promise.all([
+      tx.booking.findFirst({
+        where: { id: bookingId, userId: req.dbUserId! },
+        include: {
+          gym: {
+            select: {
+              name: true,
+              monthlyPrice: true,
+              creditCost: true,
+              payoutModel: true,
+              payoutCommissionRate: true,
+              payoutFixedPerVisit: true
+            }
           }
-        }
-      },
-    });
+        },
+      }),
+      tx.creditWallet.findUnique({
+        where: { userId: req.dbUserId! },
+      }),
+      tx.membership.findFirst({
+        where: { userId: req.dbUserId! },
+      }),
+    ]);
 
     if (!booking) throw createError("Booking not found.", 404, "BookingNotFound");
     if (!["PENDING", "CONFIRMED"].includes(booking.status)) {
@@ -725,78 +738,112 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
       );
     }
 
-    await tx.booking.update({
-      where: { id: booking.id },
+    const currentBalance = wallet?.balance || 0;
+    if (booking.creditsDeducted <= 0 && currentBalance < 2) {
+      throw createError(
+        `Cannot cancel booking: A flat 2 Credits fee is required, but your wallet balance is only ${currentBalance} Credits.`,
+        400,
+        "InsufficientCredits"
+      );
+    }
+
+    // Atomic state transition prevents duplicate cancellation / double refund on rapid taps.
+    const statusUpdate = await tx.booking.updateMany({
+      where: { id: booking.id, status: { in: ["PENDING", "CONFIRMED"] } },
       data: { status: "CANCELLED" },
     });
+    if (statusUpdate.count !== 1) {
+      throw createError(
+        "Only pending or confirmed bookings can be cancelled.",
+        400,
+        "CancellationNotAllowed"
+      );
+    }
 
     let refundedCredits = 0;
-    let newBalance = 0;
+    let newBalance = currentBalance;
     const gymName = booking.gym.name;
-
-    const wallet = await tx.creditWallet.findUnique({
-      where: { userId: req.dbUserId! },
-    });
-    const currentBalance = wallet?.balance || 0;
 
     if (booking.creditsDeducted > 0) {
       // Credit booking: refund = booked - 2 credits fee (flat 2 fee)
       refundedCredits = Math.max(0, booking.creditsDeducted - 2);
-      if (refundedCredits > 0) {
-        const updatedWallet = await tx.creditWallet.update({
-          where: { userId: req.dbUserId! },
-          data: { balance: { increment: refundedCredits } },
-        });
-        newBalance = updatedWallet.balance;
-
-        await tx.creditTransaction.create({
-          data: {
-            userId: req.dbUserId!,
-            walletId: updatedWallet.id,
-            type: "REFUND",
-            amount: refundedCredits,
-            balanceAfter: updatedWallet.balance,
-            description: `Cancellation at ${gymName} — ${refundedCredits} credits refunded (flat 2 credits fee deducted).`,
-            bookingId: booking.id,
-          },
-        });
-      } else {
-        newBalance = currentBalance;
-      }
-
-      // Revert extra visit payout if pending
       const extraVisitPayoutPaise = Math.round(visitPayoutInr(booking.gym) * 100);
-      const pendingExtraPayout = await (tx as any).gymPayout.findFirst({
-        where: {
-          gymId: booking.gymId,
-          status: "PENDING",
-          payoutType: "EXTRA_VISITS",
-        },
-      });
-      if (pendingExtraPayout && pendingExtraPayout.visitCount > 1) {
-        await (tx as any).gymPayout.update({
-          where: { id: pendingExtraPayout.id },
-          data: {
-            amountPaise: Math.max(0, pendingExtraPayout.amountPaise - extraVisitPayoutPaise),
-            visitCount: Math.max(0, pendingExtraPayout.visitCount - 1),
+
+      const [updatedWallet, pendingExtraPayout] = await Promise.all([
+        refundedCredits > 0
+          ? tx.creditWallet.update({
+              where: { userId: req.dbUserId! },
+              data: { balance: { increment: refundedCredits } },
+            })
+          : Promise.resolve(null),
+        (tx as any).gymPayout.findFirst({
+          where: {
+            gymId: booking.gymId,
+            status: "PENDING",
+            payoutType: "EXTRA_VISITS",
           },
-        });
-      } else if (pendingExtraPayout && pendingExtraPayout.visitCount <= 1) {
-        await (tx as any).gymPayout.delete({
-          where: { id: pendingExtraPayout.id },
-        });
-      }
-    } else {
-      // Mandatory visit (0 credits booked): flat 2 credits fee charged from wallet
-      if (currentBalance < 2) {
-        throw createError(
-          `Cannot cancel booking: A flat 2 Credits fee is required, but your wallet balance is only ${currentBalance} Credits.`,
-          400,
-          "InsufficientCredits"
+        }),
+      ]);
+
+      const postTasks: Promise<any>[] = [];
+      if (updatedWallet && refundedCredits > 0) {
+        newBalance = updatedWallet.balance;
+        postTasks.push(
+          tx.creditTransaction.create({
+            data: {
+              userId: req.dbUserId!,
+              walletId: updatedWallet.id,
+              type: "REFUND",
+              amount: refundedCredits,
+              balanceAfter: updatedWallet.balance,
+              description: `Cancellation at ${gymName} — ${refundedCredits} credits refunded (flat 2 credits fee deducted).`,
+              bookingId: booking.id,
+            },
+          })
         );
       }
 
-      const updatedWallet = await decrementCredits(tx, req.dbUserId!, 2);
+      if (pendingExtraPayout && pendingExtraPayout.visitCount > 1) {
+        postTasks.push(
+          (tx as any).gymPayout.update({
+            where: { id: pendingExtraPayout.id },
+            data: {
+              amountPaise: Math.max(0, pendingExtraPayout.amountPaise - extraVisitPayoutPaise),
+              visitCount: Math.max(0, pendingExtraPayout.visitCount - 1),
+            },
+          })
+        );
+      } else if (pendingExtraPayout && pendingExtraPayout.visitCount <= 1) {
+        postTasks.push(
+          (tx as any).gymPayout.delete({
+            where: { id: pendingExtraPayout.id },
+          })
+        );
+      }
+
+      if (postTasks.length > 0) {
+        await Promise.all(postTasks);
+      }
+    } else {
+      // Mandatory visit (0 credits booked): flat 2 credits fee charged from wallet + restore 1 visit
+      const membershipUpdatePromise = membership
+        ? (() => {
+            const totalMandatory = membership.mandatoryVisits || ((membership.cycleNumber || 1) <= 4 ? 10 : 15);
+            const nextPrimaryVisits = Math.min(totalMandatory, Math.max(0, (membership.primaryGymVisits ?? 0) + 1));
+            return tx.membership.update({
+              where: { id: membership.id },
+              data: {
+                primaryGymVisits: nextPrimaryVisits,
+                completedVisits: Math.max(0, totalMandatory - nextPrimaryVisits),
+              },
+            });
+          })()
+        : Promise.resolve(null);
+
+      const [updatedWallet] = await Promise.all([
+        decrementCredits(tx, req.dbUserId!, 2),
+        membershipUpdatePromise,
+      ]);
       newBalance = updatedWallet.balance;
 
       await tx.creditTransaction.create({
@@ -808,16 +855,6 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
           balanceAfter: updatedWallet.balance,
           description: `Cancellation fee (flat 2 credits) for mandatory visit at ${gymName}.`,
           bookingId: booking.id,
-        },
-      });
-
-      // Restore 1 primary gym mandatory visit and revert 1 completed visit on cancellation
-      const m = await tx.membership.findFirst({ where: { userId: req.dbUserId! } });
-      await tx.membership.updateMany({
-        where: { userId: req.dbUserId! },
-        data: {
-          primaryGymVisits: { increment: 1 },
-          ...(m && m.completedVisits > 0 ? { completedVisits: { decrement: 1 } } : {}),
         },
       });
     }

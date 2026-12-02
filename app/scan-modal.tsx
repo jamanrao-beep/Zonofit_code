@@ -308,7 +308,7 @@ export default function ScanModal() {
         onConfirm={confirmCancelBooking}
         onDone={() => {
           setCancelPrompt(null);
-          ackReplace(router, "/(tabs)", "Taking you home…");
+          router.replace("/(tabs)" as any);
         }}
       />
     </View>

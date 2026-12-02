@@ -3,7 +3,7 @@ import { ScrollView, Text, View, Pressable, Alert, ActivityIndicator } from "rea
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
-import { ackBack, ackPush, ackReplace, ackRoute } from "@/lib/tapAck";
+import { ackBack, ackPush, ackRoute } from "@/lib/tapAck";
 import CancelBookingSheet from "@/components/CancelBookingSheet";
 import { useBookingStore } from "@/store/useBookingStore";
 import { useCreditsStore } from "@/store/useCreditsStore";
@@ -119,9 +119,11 @@ export default function BookingHistoryScreen() {
   const mandatoryVisits = membershipInfo?.mandatoryVisits ?? 10;
   const visitsLeft = typeof visitsRemaining === "number" && visitsRemaining <= mandatoryVisits
     ? Math.max(0, visitsRemaining)
-    : (typeof membershipInfo?.mandatoryVisitsRemaining === "number" ? membershipInfo.mandatoryVisitsRemaining : mandatoryVisits);
+    : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
+        ? Math.min(mandatoryVisits, Math.max(0, membershipInfo.mandatoryVisitsRemaining))
+        : mandatoryVisits);
   const verifiedVisits = allBookings.filter((b) => b.status === "checked_in").length;
-  const completedCount = Math.max(membershipInfo?.completedVisits ?? 0, verifiedVisits, totalWorkouts ?? 0);
+  const completedCount = Math.max(mandatoryVisits - visitsLeft, verifiedVisits);
   const totalCreditsUsed = allBookings
     .filter((b) => b.status === "checked_in")
     .reduce((sum, b) => sum + b.credits, 0);
@@ -315,7 +317,7 @@ export default function BookingHistoryScreen() {
         onConfirm={confirmCancel}
         onDone={() => {
           setCancelPrompt(null);
-          ackReplace(router, "/(tabs)", "Taking you home…");
+          router.replace("/(tabs)" as any);
         }}
       />
     </SafeAreaView>

@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, Modal, Pressable, StyleSheet, Animated, Easing, ActivityIndicator } from "react-native";
+import { View, Text, Modal, Pressable, StyleSheet, Animated, ActivityIndicator } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import Reanimated, { Easing as SheetEasing, FadeIn, SlideInDown } from "react-native-reanimated";
-import { afterPaint } from "@/lib/afterPaint";
 
 interface CancelBookingSheetProps {
   visible: boolean;
@@ -18,8 +16,8 @@ interface CancelBookingSheetProps {
 
 type Phase = "ask" | "working" | "done" | "failed";
 
-const SLOW_HINT_MS = 650;
-const SUCCESS_HOLD_MS = 1600;
+const SLOW_HINT_MS = 1500;
+const SUCCESS_HOLD_MS = 700;
 
 function failureCopy(error: unknown): string {
   const message = error instanceof Error ? error.message.trim() : "";
@@ -41,10 +39,8 @@ export default function CancelBookingSheet({
   const [hint, setHint] = useState("");
   const [failure, setFailure] = useState("Your booking is still active. Please try again.");
   const [busy, setBusy] = useState(false);
-  const spin = useRef(new Animated.Value(0)).current;
   const pop = useRef(new Animated.Value(0)).current;
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const seenVisible = useRef(visible);
   const onConfirmRef = useRef(onConfirm);
   const onDoneRef = useRef(onDone);
   const onKeepRef = useRef(onKeep);
@@ -57,40 +53,21 @@ export default function CancelBookingSheet({
     timers.current = [];
   };
 
-  if (seenVisible.current !== visible) {
-    seenVisible.current = visible;
+  useEffect(() => {
+    clearTimers();
     if (visible) {
       setPhase("ask");
       setHint("");
       setFailure("Your booking is still active. Please try again.");
       setBusy(false);
     }
-  }
-
-  useEffect(() => {
-    if (visible) return;
-    clearTimers();
+    return () => clearTimers();
   }, [visible]);
-
-  useEffect(() => {
-    if (phase !== "working") return;
-    spin.setValue(0);
-    const loop = Animated.loop(
-      Animated.timing(spin, {
-        toValue: 1,
-        duration: 900,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [phase, spin]);
 
   useEffect(() => {
     if (phase !== "done") return;
     pop.setValue(0);
-    Animated.spring(pop, { toValue: 1, friction: 5, tension: 80, useNativeDriver: true }).start();
+    Animated.spring(pop, { toValue: 1, friction: 6, tension: 90, useNativeDriver: true }).start();
   }, [phase, pop]);
 
   if (!visible) return null;
@@ -114,14 +91,13 @@ export default function CancelBookingSheet({
     if (busy || phase === "working" || phase === "done") return;
     setBusy(true);
     setPhase("working");
-    setHint("Cancelling your booking... Please wait");
+    setHint("Cancelling booking…");
     clearTimers();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 
-    const showSlow = setTimeout(() => setHint("Thank you for being patient, finalizing cancellation..."), 1200);
+    const showSlow = setTimeout(() => setHint("Almost done, finalizing cancellation…"), SLOW_HINT_MS);
     timers.current.push(showSlow);
 
-    // Immediate execution on very first tap without deferral lag
     (async () => {
       try {
         await onConfirmRef.current();
@@ -143,19 +119,12 @@ export default function CancelBookingSheet({
     })();
   };
 
-  const spinRotate = spin.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
-
   return (
-    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={dismiss}>
+    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={dismiss}>
       <View style={styles.overlay}>
-        <Reanimated.View entering={FadeIn.duration(300)} style={StyleSheet.absoluteFill}>
-          <Pressable style={styles.backdrop} onPress={dismiss} />
-        </Reanimated.View>
+        <Pressable style={[StyleSheet.absoluteFill, styles.backdrop]} onPress={dismiss} />
 
-        <Reanimated.View
-          entering={SlideInDown.duration(450).easing(SheetEasing.bezier(0.2, 0.9, 0.3, 1))}
-          style={[styles.sheet, { paddingBottom: 26 + insets.bottom }]}
-        >
+        <View style={[styles.sheet, { paddingBottom: 26 + insets.bottom }]}>
           <View style={styles.grab} />
 
           {phase === "ask" ? (
@@ -180,27 +149,27 @@ export default function CancelBookingSheet({
           ) : null}
 
           {phase === "working" ? (
-            <Reanimated.View entering={FadeIn.duration(200)} style={styles.center}>
+            <View style={styles.center}>
               <View style={styles.spinnerWrap}>
                 <ActivityIndicator size="large" color="#1F7A3E" />
               </View>
               <Text style={styles.workingTitle}>Cancelling your booking</Text>
-              <Text style={styles.hint}>{hint || "Please wait while we update your booking..."}</Text>
-            </Reanimated.View>
+              <Text style={styles.hint}>{hint || "Cancelling booking…"}</Text>
+            </View>
           ) : null}
 
           {phase === "done" ? (
-            <Reanimated.View entering={FadeIn.duration(280)} style={styles.center}>
+            <View style={styles.center}>
               <Animated.View style={[styles.ok, { transform: [{ scale: pop }] }]}>
                 <Ionicons name="checkmark" size={32} color="#ffffff" />
               </Animated.View>
               <Text style={styles.workingTitle}>Booking cancelled</Text>
               <Text style={styles.hint}>{doneCopy}</Text>
-            </Reanimated.View>
+            </View>
           ) : null}
 
           {phase === "failed" ? (
-            <Reanimated.View entering={FadeIn.duration(280)} style={styles.center}>
+            <View style={styles.center}>
               <View style={styles.er}>
                 <Text style={styles.erMark}>!</Text>
               </View>
@@ -218,9 +187,9 @@ export default function CancelBookingSheet({
               >
                 <Text style={styles.keepText}>Keep booking</Text>
               </Pressable>
-            </Reanimated.View>
+            </View>
           ) : null}
-        </Reanimated.View>
+        </View>
       </View>
     </Modal>
   );

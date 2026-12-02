@@ -587,7 +587,7 @@ export default function BookingPassScreen() {
           onKeep={() => setCancelPrompt(null)}
           onDone={() => {
             setCancelPrompt(null);
-            ackReplace(router, "/(tabs)", "Taking you home…");
+            router.replace("/(tabs)" as any);
           }}
         />
       )}
