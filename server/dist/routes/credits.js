@@ -59,9 +59,8 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
     const primaryGymVisits = typeof membership?.primaryGymVisits === "number"
         ? membership.primaryGymVisits
         : mandatoryVisits;
-    const mandatoryVisitsRemaining = Math.max(0, primaryGymVisits);
-    const mandatoryVisitsUsed = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
-    const completedVisits = Math.max(0, membership?.completedVisits ?? 0, mandatoryVisitsUsed);
+    const mandatoryVisitsRemaining = Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
+    const completedVisits = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
     const pendingRenewal = (0, membershipActivate_1.parsePendingRenewal)(membership?.pendingRenewalJson);
     // Can repurchase/renew if expired OR within 3 days of expiry (and no renewal already queued)
     const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber <= maxCycles;
@@ -212,6 +211,9 @@ router.post("/create-order", auth_1.requireAuth, [
             status: "ACTIVE",
             endDate: { gt: new Date() },
         },
+        include: {
+            primaryGym: { select: { city: true, state: true, address: true } },
+        },
     });
     if (!membership) {
         res.status(400).json({
@@ -237,9 +239,9 @@ router.post("/create-order", auth_1.requireAuth, [
             select: { phone: true, email: true, name: true, address: true, city: true, state: true, pincode: true },
         });
         const { address, city, state, pincode } = req.body;
-        const customerAddress = address?.trim() || user?.address || undefined;
-        const customerCity = city?.trim() || user?.city || undefined;
-        const customerState = state?.trim() || user?.state || undefined;
+        const customerAddress = address?.trim() || user?.address || membership.primaryGym?.address || undefined;
+        const customerCity = city?.trim() || user?.city || membership.primaryGym?.city || undefined;
+        const customerState = state?.trim() || user?.state || membership.primaryGym?.state || undefined;
         const customerPincode = pincode?.trim() || user?.pincode || undefined;
         if (address?.trim() || city?.trim() || pincode?.trim()) {
             await prisma_1.default.user.update({

@@ -53,6 +53,8 @@ export declare function isPluralConfigured(): boolean;
  * Bearer token for Pine Labs. Cached until shortly before it expires.
  */
 export declare function getPluralAccessToken(): Promise<string>;
+export declare function buildPineAddress(params: CreateOrderParams, category: "billing" | "shipping"): Record<string, string>;
+export declare function buildPluralOrderPayload(params: CreateOrderParams, callbackUrl: string, failureUrl: string): Record<string, unknown>;
 /**
  * Creates a hosted-checkout order and returns the Pine Labs redirect URL.
  * Credits are not granted here.

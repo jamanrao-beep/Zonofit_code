@@ -205,7 +205,7 @@ function normalizeIndianState(state?: string, city?: string): string {
   if (city && city.trim()) {
     const c = city.trim().toLowerCase();
     if (c.includes("patna") || c.includes("bihta") || c.includes("gaya") || c.includes("muzaffarpur")) return "Bihar";
-    if (c.includes("udaipur") || c.includes("jaipur") || c.includes("jodhpur") || c.includes("kota")) return "Rajasthan";
+    if (c.includes("udaipur") || c.includes("banswara") || c.includes("jaipur") || c.includes("jodhpur") || c.includes("kota") || c.includes("ajmer") || c.includes("bhilwara")) return "Rajasthan";
     if (c.includes("bangalore") || c.includes("bengaluru") || c.includes("mysore")) return "Karnataka";
     if (c.includes("delhi") || c.includes("new delhi")) return "Delhi";
     if (c.includes("mumbai") || c.includes("pune") || c.includes("nagpur") || c.includes("thane")) return "Maharashtra";
@@ -219,7 +219,7 @@ function normalizeIndianState(state?: string, city?: string): string {
     if (c.includes("indore") || c.includes("bhopal")) return "Madhya Pradesh";
     if (c.includes("kochi") || c.includes("thiruvananthapuram")) return "Kerala";
   }
-  return "Bihar";
+  return "Rajasthan";
 }
 
 function normalizePincode(pincode?: string, city?: string): string {
@@ -237,26 +237,32 @@ function normalizePincode(pincode?: string, city?: string): string {
     if (c.includes("hyderabad")) return "500001";
     if (c.includes("banswara")) return "327001";
   }
-  return "";
+  return "313001";
 }
 
-function buildPineAddress(params: CreateOrderParams, category: "billing" | "shipping"): Record<string, string> | null {
+export function buildPineAddress(params: CreateOrderParams, category: "billing" | "shipping"): Record<string, string> {
   const rawAddress = params.customerAddress?.trim().slice(0, 100) || "";
   const rawCity = params.customerCity?.trim().slice(0, 50) || "";
-  if (!rawAddress && !rawCity) return null;
 
   const fullName = (params.customerName || "ZonoFit Member").trim().slice(0, 80) || "ZonoFit Member";
-  const city = rawCity || "India";
+  const city = rawCity || "Udaipur";
   const state = normalizeIndianState(params.customerState, city);
   const pincode = normalizePincode(params.customerPincode, city);
-  if (pincode.length !== 6) return null;
 
-  const address1 = rawAddress.length >= 3 ? rawAddress : `${city} Member Address`;
+  // Pine Labs Infinity Checkout disables "Continue to Pay" when address fields are missing or too short.
+  // ZonoFit sells digital credits/memberships, so always supply complete valid billing/shipping metadata.
+  let address1 = rawAddress;
+  if (address1.length < 10) {
+    address1 = address1
+      ? `${address1}, ${city}, ${state}`.slice(0, 100)
+      : `ZonoFit Member Access, ${city}`.slice(0, 100);
+  }
+  const address2 = `${city}, ${state}`.slice(0, 100);
 
   return {
     full_name: fullName,
     address1,
-    address2: "",
+    address2,
     address3: "",
     city,
     state,
@@ -287,8 +293,8 @@ function customerPayload(params: CreateOrderParams): Record<string, unknown> {
     first_name: first,
     last_name: last,
     customer_id: params.userId.slice(0, 50),
-    ...(billing ? { billing_address: billing } : {}),
-    ...(shipping ? { shipping_address: shipping } : {}),
+    billing_address: billing,
+    shipping_address: shipping,
   };
   if (digits.length >= 10) {
     customer.mobile_number = digits.slice(-10);
@@ -297,8 +303,31 @@ function customerPayload(params: CreateOrderParams): Record<string, unknown> {
   return customer;
 }
 
-function billingAddress(params: CreateOrderParams): Record<string, string> | null {
-  return buildPineAddress(params, "billing");
+export function buildPluralOrderPayload(
+  params: CreateOrderParams,
+  callbackUrl: string,
+  failureUrl: string
+): Record<string, unknown> {
+  const billingAddr = buildPineAddress(params, "billing");
+  const shippingAddr = buildPineAddress(params, "shipping");
+  return {
+    merchant_order_reference: params.merchantReference,
+    order_amount: {
+      value: params.amountPaise,
+      currency: "INR",
+    },
+    integration_mode: "REDIRECT",
+    pre_auth: false,
+    allowed_payment_methods: ["CARD", "UPI", "NETBANKING", "WALLET"],
+    notes: "ZonoFit",
+    callback_url: callbackUrl,
+    failure_callback_url: failureUrl,
+    purchase_details: {
+      customer: customerPayload(params),
+      billing_address: billingAddr,
+      shipping_address: shippingAddr,
+    },
+  };
 }
 
 /**
@@ -318,26 +347,7 @@ export async function createPluralOrder(params: CreateOrderParams): Promise<Plur
   const callbackUrl = params.callbackUrl || `${publicApiUrl}/api/payments/plural/callback`;
   const failureUrl = params.failureUrl || callbackUrl;
 
-  const billingAddr = buildPineAddress(params, "billing");
-  const shippingAddr = buildPineAddress(params, "shipping");
-  const payload: Record<string, unknown> = {
-    merchant_order_reference: params.merchantReference,
-    order_amount: {
-      value: params.amountPaise,
-      currency: "INR",
-    },
-    integration_mode: "REDIRECT",
-    pre_auth: false,
-    allowed_payment_methods: ["CARD", "UPI", "NETBANKING", "WALLET"],
-    notes: "ZonoFit",
-    callback_url: callbackUrl,
-    failure_callback_url: failureUrl,
-    purchase_details: {
-      customer: customerPayload(params),
-      ...(billingAddr ? { billing_address: billingAddr } : {}),
-      ...(shippingAddr ? { shipping_address: shippingAddr } : {}),
-    },
-  };
+  const payload = buildPluralOrderPayload(params, callbackUrl, failureUrl);
 
   const send = async (token: string) => fetch(`${config.baseUrl}/api/checkout/v1/orders`, {
     method: "POST",

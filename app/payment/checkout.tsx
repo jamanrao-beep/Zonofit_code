@@ -3,7 +3,9 @@ import {
   ActivityIndicator,
   AppState,
   Image,
+  KeyboardAvoidingView,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -32,11 +34,20 @@ const KEEP_IN_APP_JS = `
   if (window.__zonofitPay) return;
   window.__zonofitPay = true;
 
-  try {
-    var style = document.createElement('style');
-    style.innerHTML = 'body { padding-bottom: 90px !important; } html { scroll-behavior: smooth; }';
-    document.head.appendChild(style);
-  } catch(e) {}
+  function injectPayStyles() {
+    try {
+      var target = document.head || document.documentElement;
+      if (!target || document.getElementById('__zfPayStyle')) return;
+      var style = document.createElement('style');
+      style.id = '__zfPayStyle';
+      style.innerHTML = 'body { padding-bottom: 90px !important; } html { scroll-behavior: smooth; }';
+      target.appendChild(style);
+    } catch(e) {}
+  }
+  injectPayStyles();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', injectPayStyles);
+  }
 
   window.open = function(url) {
     if (typeof url === "string" && /^https?:/i.test(url)) {
@@ -116,6 +127,7 @@ export default function PaymentCheckoutScreen() {
   const closed = useRef(false);
   const lastExternal = useRef("");
   const waitingForUpi = useRef(false);
+  const upiPrewarmed = useRef(false);
   const pollGen = useRef(0);
   const webRef = useRef<WebView>(null);
 
@@ -278,16 +290,28 @@ export default function PaymentCheckoutScreen() {
     }
   }, [close, orderId, qrExpiresAt, qrUpiUrl]);
 
+  useEffect(() => {
+    if (orderId && !upiPrewarmed.current && !qrUpiUrl && !upiBusy) {
+      upiPrewarmed.current = true;
+      void fetchUpiIntent(false);
+    }
+  }, [fetchUpiIntent, orderId, qrUpiUrl, upiBusy]);
+
   const selectTab = useCallback(
     (tab: PayTab) => {
       setActiveTab(tab);
-      if (tab === "upi" && orderId && !qrUpiUrl && !upiBusy) {
-        void fetchUpiIntent(false).then((url) => {
-          if (url) {
-            waitingForUpi.current = true;
-            void pollPaid();
-          }
-        });
+      if (tab === "upi" && orderId) {
+        if (qrUpiUrl) {
+          waitingForUpi.current = true;
+          void pollPaid();
+        } else if (!upiBusy) {
+          void fetchUpiIntent(false).then((url) => {
+            if (url) {
+              waitingForUpi.current = true;
+              void pollPaid();
+            }
+          });
+        }
       }
     },
     [fetchUpiIntent, orderId, pollPaid, qrUpiUrl, upiBusy]
@@ -501,7 +525,10 @@ export default function PaymentCheckoutScreen() {
       ) : null}
 
       {/* Main Content Stage */}
-      <View style={styles.stage}>
+      <KeyboardAvoidingView
+        style={styles.stage}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
         {/* Tab 1: Pine Labs Hosted Checkout (Kept mounted for instant tab switching) */}
         <View style={styles.web}>
           <WebView
@@ -519,6 +546,8 @@ export default function PaymentCheckoutScreen() {
             setSupportMultipleWindows={false}
             mixedContentMode="always"
             allowsInlineMediaPlayback
+            keyboardDisplayRequiresUserAction={false}
+            automaticallyAdjustContentInsets={false}
             injectedJavaScriptBeforeContentLoaded={KEEP_IN_APP_JS}
             onShouldStartLoadWithRequest={onShouldStart}
             onNavigationStateChange={onNavigation}
@@ -766,9 +795,9 @@ export default function PaymentCheckoutScreen() {
             </ScrollView>
           </View>
         ) : null}
-      </View>
+      </KeyboardAvoidingView>
 
-      {/* Bottom Live Status Bar when returning from external UPI app on Gateway tab */}
+      {/* Bottom Live Status / Instant UPI Switcher */}
       {activeTab === "gateway" && upiNote ? (
         <View style={styles.bottomBanner}>
           <ActivityIndicator size="small" color="#FFFFFF" />
@@ -779,6 +808,18 @@ export default function PaymentCheckoutScreen() {
             <Text style={styles.bottomBannerBtnText}>Verify</Text>
           </Pressable>
         </View>
+      ) : activeTab === "gateway" && orderId ? (
+        <Pressable
+          onPress={() => selectTab("upi")}
+          style={styles.quickUpiStrip}
+          accessibilityLabel="Switch to instant UPI QR and apps"
+        >
+          <Ionicons name="qr-code-outline" size={15} color="#14582D" />
+          <Text style={styles.quickUpiStripText}>
+            Prefer 1-tap GPay / PhonePe / UPI QR?
+          </Text>
+          <Text style={styles.quickUpiStripAction}>Pay with UPI →</Text>
+        </Pressable>
       ) : null}
     </SafeAreaView>
   );
@@ -1308,6 +1349,27 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   bottomBannerBtnText: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#14582D",
+  },
+  quickUpiStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#ECFDF5",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#BBF7D0",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  quickUpiStripText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#14582D",
+  },
+  quickUpiStripAction: {
     fontSize: 12,
     fontWeight: "800",
     color: "#14582D",

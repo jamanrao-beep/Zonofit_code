@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const crypto = require("crypto");
 
 const {
+  buildPineAddress,
+  buildPluralOrderPayload,
   readPluralOrder,
   verifyPluralReturnSignature,
   verifyPluralWebhookSignature,
@@ -103,4 +105,55 @@ test("reads a processed Get Order payload and ignores an authorized one", () => 
   });
   assert.equal(authorized.status, "AUTHORIZED");
   assert.notEqual(authorized.status, "PROCESSED");
+});
+
+test("buildPineAddress always builds a valid Pine Labs address even for digital credit orders", () => {
+  const digitalOnly = buildPineAddress(
+    {
+      merchantReference: "cr_test_1",
+      amountPaise: 10000,
+      userId: "user-1",
+      customerName: "Saransh",
+    },
+    "billing"
+  );
+  assert.equal(digitalOnly.city, "Udaipur");
+  assert.equal(digitalOnly.state, "Rajasthan");
+  assert.equal(digitalOnly.pincode, "313001");
+  assert.ok(digitalOnly.address1.length >= 10);
+  assert.equal(digitalOnly.country, "INDIA");
+  assert.equal(digitalOnly.address_category, "billing");
+
+  const banswaraShort = buildPineAddress(
+    {
+      merchantReference: "cr_test_2",
+      amountPaise: 10000,
+      userId: "user-2",
+      customerName: "Aman",
+      customerAddress: "1tg",
+      customerCity: "Banswara",
+      customerPincode: "327024",
+    },
+    "shipping"
+  );
+  assert.equal(banswaraShort.city, "Banswara");
+  assert.equal(banswaraShort.state, "Rajasthan");
+  assert.equal(banswaraShort.pincode, "327024");
+  assert.ok(banswaraShort.address1.length >= 10);
+  assert.equal(banswaraShort.address_category, "shipping");
+
+  const orderPayload = buildPluralOrderPayload(
+    {
+      merchantReference: "cr_test_3",
+      amountPaise: 10000,
+      userId: "user-3",
+      customerPhone: "9876543210",
+    },
+    "https://api.zonofit.com/api/payments/plural/callback",
+    "https://api.zonofit.com/api/payments/plural/callback"
+  );
+  assert.ok(orderPayload.purchase_details.billing_address);
+  assert.ok(orderPayload.purchase_details.shipping_address);
+  assert.ok(orderPayload.purchase_details.customer.billing_address);
+  assert.ok(orderPayload.purchase_details.customer.shipping_address);
 });

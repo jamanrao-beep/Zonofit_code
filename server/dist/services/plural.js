@@ -6,6 +6,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getPluralConfig = getPluralConfig;
 exports.isPluralConfigured = isPluralConfigured;
 exports.getPluralAccessToken = getPluralAccessToken;
+exports.buildPineAddress = buildPineAddress;
+exports.buildPluralOrderPayload = buildPluralOrderPayload;
 exports.createPluralOrder = createPluralOrder;
 exports.challengeUrlForAmount = challengeUrlForAmount;
 exports.readPluralUpiChallenge = readPluralUpiChallenge;
@@ -153,7 +155,7 @@ function normalizeIndianState(state, city) {
         const c = city.trim().toLowerCase();
         if (c.includes("patna") || c.includes("bihta") || c.includes("gaya") || c.includes("muzaffarpur"))
             return "Bihar";
-        if (c.includes("udaipur") || c.includes("jaipur") || c.includes("jodhpur") || c.includes("kota"))
+        if (c.includes("udaipur") || c.includes("banswara") || c.includes("jaipur") || c.includes("jodhpur") || c.includes("kota") || c.includes("ajmer") || c.includes("bhilwara"))
             return "Rajasthan";
         if (c.includes("bangalore") || c.includes("bengaluru") || c.includes("mysore"))
             return "Karnataka";
@@ -180,7 +182,7 @@ function normalizeIndianState(state, city) {
         if (c.includes("kochi") || c.includes("thiruvananthapuram"))
             return "Kerala";
     }
-    return "Bihar";
+    return "Rajasthan";
 }
 function normalizePincode(pincode, city) {
     const digits = (pincode || "").replace(/\D/g, "");
@@ -207,24 +209,28 @@ function normalizePincode(pincode, city) {
         if (c.includes("banswara"))
             return "327001";
     }
-    return "";
+    return "313001";
 }
 function buildPineAddress(params, category) {
     const rawAddress = params.customerAddress?.trim().slice(0, 100) || "";
     const rawCity = params.customerCity?.trim().slice(0, 50) || "";
-    if (!rawAddress && !rawCity)
-        return null;
     const fullName = (params.customerName || "ZonoFit Member").trim().slice(0, 80) || "ZonoFit Member";
-    const city = rawCity || "India";
+    const city = rawCity || "Udaipur";
     const state = normalizeIndianState(params.customerState, city);
     const pincode = normalizePincode(params.customerPincode, city);
-    if (pincode.length !== 6)
-        return null;
-    const address1 = rawAddress.length >= 3 ? rawAddress : `${city} Member Address`;
+    // Pine Labs Infinity Checkout disables "Continue to Pay" when address fields are missing or too short.
+    // ZonoFit sells digital credits/memberships, so always supply complete valid billing/shipping metadata.
+    let address1 = rawAddress;
+    if (address1.length < 10) {
+        address1 = address1
+            ? `${address1}, ${city}, ${state}`.slice(0, 100)
+            : `ZonoFit Member Access, ${city}`.slice(0, 100);
+    }
+    const address2 = `${city}, ${state}`.slice(0, 100);
     return {
         full_name: fullName,
         address1,
-        address2: "",
+        address2,
         address3: "",
         city,
         state,
@@ -255,8 +261,8 @@ function customerPayload(params) {
         first_name: first,
         last_name: last,
         customer_id: params.userId.slice(0, 50),
-        ...(billing ? { billing_address: billing } : {}),
-        ...(shipping ? { shipping_address: shipping } : {}),
+        billing_address: billing,
+        shipping_address: shipping,
     };
     if (digits.length >= 10) {
         customer.mobile_number = digits.slice(-10);
@@ -264,8 +270,27 @@ function customerPayload(params) {
     }
     return customer;
 }
-function billingAddress(params) {
-    return buildPineAddress(params, "billing");
+function buildPluralOrderPayload(params, callbackUrl, failureUrl) {
+    const billingAddr = buildPineAddress(params, "billing");
+    const shippingAddr = buildPineAddress(params, "shipping");
+    return {
+        merchant_order_reference: params.merchantReference,
+        order_amount: {
+            value: params.amountPaise,
+            currency: "INR",
+        },
+        integration_mode: "REDIRECT",
+        pre_auth: false,
+        allowed_payment_methods: ["CARD", "UPI", "NETBANKING", "WALLET"],
+        notes: "ZonoFit",
+        callback_url: callbackUrl,
+        failure_callback_url: failureUrl,
+        purchase_details: {
+            customer: customerPayload(params),
+            billing_address: billingAddr,
+            shipping_address: shippingAddr,
+        },
+    };
 }
 /**
  * Creates a hosted-checkout order and returns the Pine Labs redirect URL.
@@ -282,26 +307,7 @@ async function createPluralOrder(params) {
     const publicApiUrl = (process.env.PUBLIC_API_URL || "https://api.zonofit.com").replace(/\/$/, "");
     const callbackUrl = params.callbackUrl || `${publicApiUrl}/api/payments/plural/callback`;
     const failureUrl = params.failureUrl || callbackUrl;
-    const billingAddr = buildPineAddress(params, "billing");
-    const shippingAddr = buildPineAddress(params, "shipping");
-    const payload = {
-        merchant_order_reference: params.merchantReference,
-        order_amount: {
-            value: params.amountPaise,
-            currency: "INR",
-        },
-        integration_mode: "REDIRECT",
-        pre_auth: false,
-        allowed_payment_methods: ["CARD", "UPI", "NETBANKING", "WALLET"],
-        notes: "ZonoFit",
-        callback_url: callbackUrl,
-        failure_callback_url: failureUrl,
-        purchase_details: {
-            customer: customerPayload(params),
-            ...(billingAddr ? { billing_address: billingAddr } : {}),
-            ...(shippingAddr ? { shipping_address: shippingAddr } : {}),
-        },
-    };
+    const payload = buildPluralOrderPayload(params, callbackUrl, failureUrl);
     const send = async (token) => fetch(`${config.baseUrl}/api/checkout/v1/orders`, {
         method: "POST",
         headers: {
