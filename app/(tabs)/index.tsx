@@ -106,12 +106,10 @@ export default function HomeScreen() {
   const visitsLeft = typeof visitsRemaining === "number" && visitsRemaining <= mandatoryVisits
     ? Math.max(0, visitsRemaining)
     : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
-        ? Math.max(0, membershipInfo.mandatoryVisitsRemaining)
+        ? Math.min(mandatoryVisits, Math.max(0, membershipInfo.mandatoryVisitsRemaining))
         : Math.max(0, mandatoryVisits - (bookingStatus === "Booked" && (bookedCost === 0 || bookedCost === undefined) ? 1 : 0)));
 
-  const completedVisits = typeof membershipInfo?.completedVisits === "number"
-    ? Math.max(0, membershipInfo.completedVisits)
-    : Math.max(0, totalWorkouts || 0);
+  const completedVisits = Math.max(0, mandatoryVisits - visitsLeft);
 
   const effectiveCredits = credits;
   const guestHours = getHoursRemaining();

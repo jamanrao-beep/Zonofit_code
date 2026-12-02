@@ -202,20 +202,20 @@ router.get(
                     monthlyCredits: user.membership.plan?.monthlyCredits || 0,
                     primaryGymId: user.membership.primaryGymId,
                     gymName: user.membership.primaryGym?.name || "Being Fitness",
-                    primaryGymVisits: typeof user.membership.primaryGymVisits === "number"
-                        ? user.membership.primaryGymVisits
-                        : ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15),
+                    primaryGymVisits: (() => {
+                        const cap = user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15);
+                        const raw = typeof user.membership.primaryGymVisits === "number" ? user.membership.primaryGymVisits : cap;
+                        return Math.min(cap, Math.max(0, raw));
+                    })(),
                     cycleNumber: user.membership.cycleNumber || 1,
                     maxCycles: (user.membership as any).maxCycles || 12,
                     mandatoryVisits: user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15),
-                    completedVisits: Math.max(
-                        0,
-                        user.membership.completedVisits || 0,
-                        (user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15)) -
-                          (typeof user.membership.primaryGymVisits === "number"
-                            ? user.membership.primaryGymVisits
-                            : ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15))
-                    ),
+                    completedVisits: (() => {
+                        const cap = user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15);
+                        const raw = typeof user.membership.primaryGymVisits === "number" ? user.membership.primaryGymVisits : cap;
+                        const clampedLeft = Math.min(cap, Math.max(0, raw));
+                        return Math.max(0, cap - clampedLeft);
+                    })(),
                     pendingRenewal: parsePendingRenewal((user.membership as any).pendingRenewalJson),
                 }
                 : null,

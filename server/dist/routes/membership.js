@@ -81,9 +81,8 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
     const primaryGymVisits = typeof membership.primaryGymVisits === "number"
         ? membership.primaryGymVisits
         : mandatoryVisits;
-    const mandatoryVisitsRemaining = Math.max(0, primaryGymVisits);
-    const mandatoryVisitsUsed = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
-    const completedVisits = Math.max(0, membership.completedVisits ?? 0, mandatoryVisitsUsed);
+    const mandatoryVisitsRemaining = Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
+    const completedVisits = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
     const pendingRenewal = (0, membershipActivate_1.parsePendingRenewal)(membership.pendingRenewalJson);
     // PRD Rules:
     // 1. Repurchase allowed when membership is expired OR within 3 days of expiry AND cycleNumber < 12 (and no renewal queued)

@@ -98,9 +98,8 @@ router.get(
     const primaryGymVisits = typeof membership.primaryGymVisits === "number"
       ? membership.primaryGymVisits
       : mandatoryVisits;
-    const mandatoryVisitsRemaining = Math.max(0, primaryGymVisits);
-    const mandatoryVisitsUsed = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
-    const completedVisits = Math.max(0, membership.completedVisits ?? 0, mandatoryVisitsUsed);
+    const mandatoryVisitsRemaining = Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
+    const completedVisits = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
 
     const pendingRenewal = parsePendingRenewal((membership as any).pendingRenewalJson);
 

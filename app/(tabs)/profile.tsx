@@ -321,10 +321,10 @@ export default function ProfileScreen() {
               const mandatoryVisits = membershipInfo?.mandatoryVisits ?? 10;
               const visitsLeft = typeof visitsRemaining === "number" && visitsRemaining <= mandatoryVisits
                 ? Math.max(0, visitsRemaining)
-                : (typeof membershipInfo?.mandatoryVisitsRemaining === "number" ? membershipInfo.mandatoryVisitsRemaining : mandatoryVisits);
-              const cycleCompletedVisits = typeof membershipInfo?.completedVisits === "number"
-                ? membershipInfo.completedVisits
-                : 0;
+                : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
+                    ? Math.min(mandatoryVisits, Math.max(0, membershipInfo.mandatoryVisitsRemaining))
+                    : mandatoryVisits);
+              const cycleCompletedVisits = Math.max(0, mandatoryVisits - visitsLeft);
               const totalVisitsCount = Math.max(totalWorkouts || 0, cycleCompletedVisits);
               return (
                 <View style={profileStyles.userStatsRow}>
