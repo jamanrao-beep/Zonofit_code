@@ -381,6 +381,9 @@ export default function CreateAccountScreen() {
         setPhone(savedPhone);
         setPhoneVerified(true);
         setPhoneHint("");
+      } else {
+        setPhoneVerified(false);
+        setPhoneHint("Needed for gym check-in and passes.");
       }
     } catch (error: any) {
       const message = error?.message || "Google sign-in failed.";

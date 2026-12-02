@@ -674,6 +674,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async () => {
     try {
+      const { signOutGoogleSession } = require("@/lib/googleAuth");
+      await signOutGoogleSession();
+    } catch {}
+    try {
       await SecureStore.deleteItemAsync(TOKEN_KEY);
     } catch {}
     try {

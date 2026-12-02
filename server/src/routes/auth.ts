@@ -392,8 +392,11 @@ router.post("/google", async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
-    if (!clientId) {
+    const allowedClientIds = (process.env.GOOGLE_CLIENT_ID || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean);
+    if (allowedClientIds.length === 0) {
       res.status(503).json({ error: "GoogleNotConfigured", message: "Google sign-in is not configured. Use your phone number." });
       return;
     }
@@ -403,8 +406,8 @@ router.post("/google", async (req: Request, res: Response): Promise<void> => {
       res.status(401).json({ error: "InvalidGoogleToken", message: "Google could not verify this sign-in." });
       return;
     }
-    const google = await googleRes.json() as { aud?: string; email?: string; email_verified?: string; name?: string };
-    if (google.aud !== clientId || google.email_verified !== "true" || !google.email) {
+    const google = await googleRes.json() as { aud?: string; email?: string; email_verified?: string | boolean; name?: string };
+    if (!google.aud || !allowedClientIds.includes(google.aud) || String(google.email_verified) !== "true" || !google.email) {
       res.status(401).json({ error: "InvalidGoogleToken", message: "Google could not verify this sign-in." });
       return;
     }

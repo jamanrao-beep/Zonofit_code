@@ -194,6 +194,8 @@ export default function VerifyNumberScreen() {
   const continueWithGoogle = async () => {
     if (googleBusy) return;
     setGoogleBusy(true);
+    setPhoneBad(false);
+    setPhoneHint("");
     try {
       const idToken = await requestGoogleIdToken();
       const result = await googleSignIn(idToken);

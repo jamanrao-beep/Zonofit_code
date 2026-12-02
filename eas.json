@@ -8,13 +8,15 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.zonofit.com"
+        "EXPO_PUBLIC_API_URL": "https://api.zonofit.com",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "596390632734-mnl0dnqfne1cfflknjeon26ilkrdlmqk.apps.googleusercontent.com"
       }
     },
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.zonofit.com"
+        "EXPO_PUBLIC_API_URL": "https://api.zonofit.com",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "596390632734-mnl0dnqfne1cfflknjeon26ilkrdlmqk.apps.googleusercontent.com"
       },
       "android": {
         "buildType": "apk"
@@ -23,7 +25,8 @@
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.zonofit.com"
+        "EXPO_PUBLIC_API_URL": "https://api.zonofit.com",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "596390632734-mnl0dnqfne1cfflknjeon26ilkrdlmqk.apps.googleusercontent.com"
       },
       "android": {
         "buildType": "app-bundle"

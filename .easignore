@@ -1,16 +1,63 @@
+# EAS uses this file instead of .gitignore. Keep the ignores below in sync with .gitignore.
+
+# dependencies
 node_modules/
+
+# Expo
 .expo/
-dist/
-npm-debug.*
+/dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
 *.jks
 *.p8
 *.p12
 *.key
 *.mobileprovision
-*.orig.*
-web-build/
-android/
-ios/
-zonofit-server.tar.gz
-website/
-server/
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+*.tar.gz
+
+# local env files
+.env
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+app-example
+
+# generated native folders
+/ios
+/android
+
+# The Android app does not compile these. Their .next caches were most of the 267 MB upload.
+/server
+/website
+/admin-portal
+/gym-portal
+/docs
+
+.git
+logcat.txt
+tsc-output.txt
+old_onboarding.tsx
+old_onboarding_utf8.tsx
+
+# Local notes and a video the app does not bundle
+*.docx
+*.pdf
+*.mp4

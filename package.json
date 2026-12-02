@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
+    "@react-native-google-signin/google-signin": "^17.0.0",
     "@shopify/react-native-skia": "2.6.2",
     "@tailwindcss/postcss": "^4.3.1",
     "expo": "~56.0.15",
