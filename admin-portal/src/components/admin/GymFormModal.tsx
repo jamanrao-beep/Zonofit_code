@@ -50,7 +50,6 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
   const [ownerName, setOwnerName] = useState(initialData?.ownerName || "");
   const [ownerUsername, setOwnerUsername] = useState(initialData?.owner?.portalUsername || "");
   const [ownerPassword, setOwnerPassword] = useState("");
-  const [ownerPasskey, setOwnerPasskey] = useState("");
   const [deskPin, setDeskPin] = useState(initialData?.deskPin || "");
   const [authMode, setAuthMode] = useState<"BOTH" | "PASSWORD" | "PIN">(
     initialData?.authMode === "PASSWORD" || initialData?.authMode === "PIN" ? initialData.authMode : "BOTH"
@@ -204,25 +203,43 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
       return;
     }
     const username = cleanUsername(ownerUsername);
-    const passwordSet = ownerPassword.length > 0;
-    const passkeySet = ownerPasskey.length > 0;
-    const anyCredential = ownerUsername.trim().length > 0 || passwordSet || passkeySet;
-    const needFullLogin = !isEdit || (!hasExistingLogin && anyCredential);
-    if (needFullLogin && (!username || ownerPassword.length < 8 || ownerPassword.length > 72 || ownerPasskey.length < 6 || ownerPasskey.length > 72)) {
-      setError("Set a username, a password of 8 to 72 characters, and a passkey of 6 to 72 characters. Symbols are allowed in the username. No spaces.");
+    const trimmedPin = deskPin.trim();
+    const activePassword = authMode === "PIN" ? "" : ownerPassword;
+    const activePin = authMode === "PASSWORD" ? "" : trimmedPin;
+    const passwordSet = activePassword.length > 0;
+    const pinSet = activePin.length > 0;
+    const anyCredential = ownerUsername.trim().length > 0 || passwordSet || pinSet;
+    const requireCredentials = !isEdit || (!hasExistingLogin && anyCredential);
+
+    if (requireCredentials && !username) {
+      setError("Portal Username / ID must be 3 to 64 characters with no spaces (symbols allowed).");
       return;
     }
     if (hasExistingLogin && !username) {
-      setError("Username must be 3 to 64 characters, with no spaces. Symbols are allowed. Leave the password and passkey blank to keep them.");
+      setError("Username must be 3 to 64 characters, with no spaces. Symbols are allowed.");
       return;
     }
-    if (passwordSet && (ownerPassword.length < 8 || ownerPassword.length > 72)) {
-      setError("Owner password must be 8 to 72 characters.");
+    if (passwordSet && (activePassword.length < 8 || activePassword.length > 72)) {
+      setError("Manager password must be 8 to 72 characters.");
       return;
     }
-    if (passkeySet && (ownerPasskey.length < 6 || ownerPasskey.length > 72)) {
-      setError("Owner passkey must be 6 to 72 characters.");
+    if (pinSet && (activePin.length < 4 || activePin.length > 72)) {
+      setError("Quick Desk PIN must be at least 4 characters (e.g. 4 to 6 digits).");
       return;
+    }
+    if (requireCredentials) {
+      if (authMode === "PASSWORD" && !passwordSet) {
+        setError("Manager password of 8 to 72 characters is required for Password Only mode.");
+        return;
+      }
+      if (authMode === "PIN" && !pinSet) {
+        setError("Quick Desk PIN (4 to 6 digits) is required for PIN Only mode.");
+        return;
+      }
+      if (authMode === "BOTH" && !passwordSet && !pinSet) {
+        setError("Set a Manager Password (8–72 chars), a Quick Desk PIN (4–6 digits), or both.");
+        return;
+      }
     }
 
     setSaving(true);
@@ -236,10 +253,10 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
         customGymId: customGymId.trim() || undefined,
         ownerName: ownerName.trim() || undefined,
         ownerUsername: username || undefined,
-        ownerPassword: ownerPassword || undefined,
-        ownerPasskey: deskPin.trim() || ownerPasskey || undefined,
-        ownerPin: deskPin.trim() || undefined,
-        deskPin: deskPin.trim() || undefined,
+        ownerPassword: activePassword || undefined,
+        ownerPasskey: activePin || undefined,
+        ownerPin: activePin || undefined,
+        deskPin: trimmedPin || undefined,
         authMode,
         bankDetails,
         cappingMode,
@@ -290,9 +307,15 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
         throw new Error(resJson.message || "Failed to save gym profile");
       }
 
-      const gaveLogin = !isEdit || passwordSet || passkeySet || (!hasExistingLogin && Boolean(username));
+      const gaveLogin = !isEdit || passwordSet || pinSet || (!hasExistingLogin && Boolean(username));
       if (gaveLogin) {
-        window.alert("Give the gym owner the username, password, and passkey from this form. They sign in on the gym portal with the username and either secret. No email code is sent.");
+        const secretMsg =
+          authMode === "PIN"
+            ? "Quick Desk PIN"
+            : authMode === "PASSWORD"
+              ? "password"
+              : "password or Quick Desk PIN";
+        window.alert(`Give the gym owner the username and ${secretMsg} from this form. They sign in on the gym portal with that username and secret. No email code is sent.`);
       }
       onSuccess();
       onClose();
