@@ -5,6 +5,9 @@ export declare const getSystemSettings: () => Promise<{
     creditConversionValue: number;
     initialVisitCut: number;
     cashExpiryDays: number;
+    geofenceRadiusMeters: number;
+    geofenceMaxAccuracyMeters: number;
+    geofenceDwellMinutes: number;
     referralsEnabled: boolean;
     payoutsEnabled: boolean;
     signupsEnabled: boolean;

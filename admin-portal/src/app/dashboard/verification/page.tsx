@@ -35,9 +35,16 @@ interface Gym {
   isVerified: boolean;
   isActive: boolean;
   requiresVerification?: boolean;
+  geofenceRadiusMeters?: number | null;
   _count?: {
     bookings: number;
   };
+}
+
+interface GeofenceConfig {
+  geofenceRadiusMeters: number;
+  geofenceMaxAccuracyMeters: number;
+  geofenceDwellMinutes: number;
 }
 
 interface LocationAlertItem {
@@ -89,6 +96,14 @@ export default function VerificationCheckPage() {
   const [alertPagination, setAlertPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 1 });
   const [alertCounts, setAlertCounts] = useState({ ALL: 0, FLAGGED: 0, CONTACTED: 0, RESOLVED: 0 });
   const [copiedPhoneId, setCopiedPhoneId] = useState<string | null>(null);
+  const [geofenceConfig, setGeofenceConfig] = useState<GeofenceConfig>({
+    geofenceRadiusMeters: 30,
+    geofenceMaxAccuracyMeters: 35,
+    geofenceDwellMinutes: 10,
+  });
+  const [savingGeofence, setSavingGeofence] = useState(false);
+  const [editingRadiusGymId, setEditingRadiusGymId] = useState<string | null>(null);
+  const [radiusDraft, setRadiusDraft] = useState<string>("");
 
   // ─── Gym QR Settings State ───
   const [gyms, setGyms] = useState<Gym[]>([]);
@@ -128,6 +143,19 @@ export default function VerificationCheckPage() {
       setAlerts(data.alerts || []);
       if (data.pagination) setAlertPagination(data.pagination);
       if (data.counts) setAlertCounts(data.counts);
+      if (data.geofenceConfig) {
+        setGeofenceConfig({
+          geofenceRadiusMeters: Number(data.geofenceConfig.geofenceRadiusMeters) || 30,
+          geofenceMaxAccuracyMeters:
+            data.geofenceConfig.geofenceMaxAccuracyMeters !== undefined
+              ? Number(data.geofenceConfig.geofenceMaxAccuracyMeters)
+              : 35,
+          geofenceDwellMinutes:
+            data.geofenceConfig.geofenceDwellMinutes !== undefined
+              ? Number(data.geofenceConfig.geofenceDwellMinutes)
+              : 10,
+        });
+      }
     } catch (err) {
       console.error("Failed to fetch location alerts:", err);
     } finally {
@@ -228,6 +256,74 @@ export default function VerificationCheckPage() {
     } catch (err) {
       console.error(err);
       alert("Failed to update verification setting.");
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleSaveGeofenceConfig = async () => {
+    setSavingGeofence(true);
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(geofenceConfig),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Failed to save geofence rules");
+      if (data.settings) {
+        setGeofenceConfig({
+          geofenceRadiusMeters: Number(data.settings.geofenceRadiusMeters) || 30,
+          geofenceMaxAccuracyMeters:
+            data.settings.geofenceMaxAccuracyMeters !== undefined
+              ? Number(data.settings.geofenceMaxAccuracyMeters)
+              : 35,
+          geofenceDwellMinutes:
+            data.settings.geofenceDwellMinutes !== undefined
+              ? Number(data.settings.geofenceDwellMinutes)
+              : 10,
+        });
+      }
+      showToast("Geofence settings updated.");
+    } catch (err: any) {
+      console.error(err);
+      alert(err.message || "Failed to update geofence settings.");
+    } finally {
+      setSavingGeofence(false);
+    }
+  };
+
+  const handleSaveGymRadius = async (gymId: string, rawValue: string | null) => {
+    setUpdatingId(gymId);
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const nextVal = rawValue === null || rawValue.trim() === "" ? null : parseInt(rawValue, 10);
+      const res = await fetch(`/api/admin/gyms/${gymId}/geofence`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ geofenceRadiusMeters: nextVal }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Failed to update gym radius");
+      setGyms((prev) =>
+        prev.map((g) =>
+          g.id === gymId
+            ? { ...g, geofenceRadiusMeters: data.gym?.geofenceRadiusMeters ?? null }
+            : g
+        )
+      );
+      setEditingRadiusGymId(null);
+      showToast(data.message || "Gym geofence radius updated.");
+    } catch (err: any) {
+      console.error(err);
+      alert(err.message || "Failed to update gym radius.");
     } finally {
       setUpdatingId(null);
     }
@@ -351,6 +447,118 @@ export default function VerificationCheckPage() {
             </div>
           </div>
 
+          {/* Geofence Rules Configuration */}
+          <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-sm text-gray-900">Geofence Radius &amp; Noise Filter Settings</h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Tighten proximity around each gym&apos;s coordinates to avoid false alerts from nearby malls or shops. Override individual gyms in Tab 2 or Gym Edit.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveGeofenceConfig}
+                disabled={savingGeofence}
+                className="px-4 py-2 bg-black hover:bg-gray-800 text-white rounded-xl text-xs font-bold transition-colors disabled:opacity-50 shrink-0 w-fit"
+              >
+                {savingGeofence ? "Saving..." : "Save Geofence Rules"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-800 uppercase">Default Radius (meters)</label>
+                  <span className="text-xs font-black text-emerald-700">{geofenceConfig.geofenceRadiusMeters}m</span>
+                </div>
+                <input
+                  type="number"
+                  min={10}
+                  max={200}
+                  value={geofenceConfig.geofenceRadiusMeters}
+                  onChange={(e) =>
+                    setGeofenceConfig((prev) => ({
+                      ...prev,
+                      geofenceRadiusMeters: Math.max(10, Math.min(200, Number(e.target.value) || 30)),
+                    }))
+                  }
+                  className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-black"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[20, 30, 40, 50].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setGeofenceConfig((prev) => ({ ...prev, geofenceRadiusMeters: preset }))}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                        geofenceConfig.geofenceRadiusMeters === preset
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-white text-gray-600 border-gray-200 hover:bg-gray-100"
+                      }`}
+                    >
+                      {preset}m{preset === 30 ? " (Default)" : ""}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-800 uppercase">Max GPS Drift (meters)</label>
+                  <span className="text-xs font-black text-slate-700">
+                    {geofenceConfig.geofenceMaxAccuracyMeters === 0
+                      ? "Off"
+                      : `≤ ${geofenceConfig.geofenceMaxAccuracyMeters}m`}
+                  </span>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={200}
+                  value={geofenceConfig.geofenceMaxAccuracyMeters}
+                  onChange={(e) =>
+                    setGeofenceConfig((prev) => ({
+                      ...prev,
+                      geofenceMaxAccuracyMeters: Math.max(0, Math.min(200, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-black"
+                />
+                <p className="text-[11px] text-gray-500">
+                  Drops noisy indoor/mall readings worse than this (set 0 to disable).
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-800 uppercase">Stay / Dwell Time (min)</label>
+                  <span className="text-xs font-black text-slate-700">
+                    {geofenceConfig.geofenceDwellMinutes === 0
+                      ? "Instant"
+                      : `${geofenceConfig.geofenceDwellMinutes} min`}
+                  </span>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={geofenceConfig.geofenceDwellMinutes}
+                  onChange={(e) =>
+                    setGeofenceConfig((prev) => ({
+                      ...prev,
+                      geofenceDwellMinutes: Math.max(0, Math.min(60, Number(e.target.value) || 0)),
+                    }))
+                  }
+                  className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-black"
+                />
+                <p className="text-[11px] text-gray-500">
+                  Minutes inside radius before flagging (0 = instant, 10 = ignores walk-bys).
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* Explanation Banner */}
           <div className="p-5 rounded-2xl bg-slate-900 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -360,7 +568,9 @@ export default function VerificationCheckPage() {
               <div>
                 <h3 className="font-bold text-sm text-white">How Location Verification Works</h3>
                 <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-                  When a member's mobile device enters within <strong>150 meters</strong> of any ZonoFit partner gym, the system automatically checks if they have a confirmed booking for today. If no active booking exists, a <strong>Flagged Presence Alert</strong> is logged with their phone number, so admins can immediately call the member to ensure compliance with gym credit usage.
+                  When a member&apos;s mobile device stays within <strong>{geofenceConfig.geofenceRadiusMeters} meters</strong> (or a gym&apos;s custom radius) for{" "}
+                  <strong>{geofenceConfig.geofenceDwellMinutes === 0 ? "1 high-accuracy ping" : `${geofenceConfig.geofenceDwellMinutes}+ minutes`}</strong> without an active booking for today, a{" "}
+                  <strong>Flagged Presence Alert</strong> is logged with their phone number for verification.
                 </p>
               </div>
             </div>
@@ -666,7 +876,7 @@ export default function VerificationCheckPage() {
                     <tr>
                       <th className="py-3.5 pl-6 pr-4 whitespace-nowrap">Gym Name &amp; City</th>
                       <th className="py-3.5 px-4 whitespace-nowrap">Address</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Category</th>
+                      <th className="py-3.5 px-4 whitespace-nowrap">Geofence Radius</th>
                       <th className="py-3.5 px-4 text-center whitespace-nowrap">Verification Mode</th>
                       <th className="py-3.5 pl-4 pr-6 text-right whitespace-nowrap">Toggle Action</th>
                     </tr>
@@ -691,9 +901,52 @@ export default function VerificationCheckPage() {
                           </td>
 
                           <td className="py-4 px-4">
-                            <span className="rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-semibold text-gray-700">
-                              {gym.category}
-                            </span>
+                            {editingRadiusGymId === gym.id ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="number"
+                                  min={10}
+                                  max={200}
+                                  placeholder={String(geofenceConfig.geofenceRadiusMeters)}
+                                  value={radiusDraft}
+                                  onChange={(e) => setRadiusDraft(e.target.value)}
+                                  className="w-16 px-2 py-1 text-xs font-bold border border-gray-300 rounded-lg"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={updatingId === gym.id}
+                                  onClick={() => handleSaveGymRadius(gym.id, radiusDraft)}
+                                  className="px-2 py-1 bg-black text-white text-[11px] font-bold rounded-lg"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={updatingId === gym.id}
+                                  onClick={() => handleSaveGymRadius(gym.id, null)}
+                                  className="px-2 py-1 bg-gray-100 text-gray-700 text-[11px] font-semibold rounded-lg"
+                                >
+                                  Default
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingRadiusGymId(gym.id);
+                                  setRadiusDraft(gym.geofenceRadiusMeters ? String(gym.geofenceRadiusMeters) : "");
+                                }}
+                                className={`rounded-full px-2.5 py-1 text-[11px] font-bold border transition-colors ${
+                                  gym.geofenceRadiusMeters
+                                    ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                                    : "bg-gray-100 text-gray-700 border-gray-200 hover:bg-gray-200"
+                                }`}
+                              >
+                                {gym.geofenceRadiusMeters
+                                  ? `${gym.geofenceRadiusMeters}m custom`
+                                  : `Default (${geofenceConfig.geofenceRadiusMeters}m)`}
+                              </button>
+                            )}
                           </td>
 
                           <td className="py-4 px-4 text-center">

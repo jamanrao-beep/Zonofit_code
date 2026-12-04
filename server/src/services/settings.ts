@@ -12,7 +12,10 @@ export const getSystemSettings = async () => {
         creditPurchasePrice: 10,
         creditConversionValue: 8,
         cashExpiryDays: 15,
-        initialVisitCut: 10
+        initialVisitCut: 10,
+        geofenceRadiusMeters: 30,
+        geofenceMaxAccuracyMeters: 35,
+        geofenceDwellMinutes: 10
       }
     });
   }

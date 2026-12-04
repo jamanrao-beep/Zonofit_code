@@ -135,6 +135,7 @@ export declare function activatePaidMembership(tx: Tx, userId: string, input: Me
             invoicePrefix: string | null;
             authMode: string | null;
             deskPin: string | null;
+            geofenceRadiusMeters: number | null;
         } | null;
     } & {
         id: string;
@@ -234,6 +235,7 @@ export declare function activatePaidMembership(tx: Tx, userId: string, input: Me
         invoicePrefix: string | null;
         authMode: string | null;
         deskPin: string | null;
+        geofenceRadiusMeters: number | null;
     };
     nextCycleNumber: number;
     inrWalletDeductedPaise: number;
@@ -324,6 +326,7 @@ export declare function quotePaidMembership(userId: string, input: MembershipAct
         invoicePrefix: string | null;
         authMode: string | null;
         deskPin: string | null;
+        geofenceRadiusMeters: number | null;
     };
     planId: string | null;
     gymPlanId: string | null;

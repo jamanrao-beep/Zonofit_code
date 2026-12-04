@@ -222,6 +222,22 @@ const STATEMENTS = [
    WHERE NOT EXISTS (
      SELECT 1 FROM \`creator_codes\` WHERE \`code\` IN ('AMAN10%', 'AMAN10')
    )`,
+  "ALTER TABLE `system_settings` ADD COLUMN `geofenceRadiusMeters` INTEGER NOT NULL DEFAULT 30",
+  "ALTER TABLE `system_settings` ADD COLUMN `geofenceMaxAccuracyMeters` INTEGER NOT NULL DEFAULT 35",
+  "ALTER TABLE `system_settings` ADD COLUMN `geofenceDwellMinutes` INTEGER NOT NULL DEFAULT 10",
+  "ALTER TABLE `gyms` ADD COLUMN `geofenceRadiusMeters` INTEGER NULL",
+  `CREATE TABLE IF NOT EXISTS \`geofence_dwells\` (
+    \`id\` VARCHAR(191) NOT NULL,
+    \`userId\` VARCHAR(191) NOT NULL,
+    \`gymId\` VARCHAR(191) NOT NULL,
+    \`distanceMeters\` DOUBLE NOT NULL,
+    \`firstSeenAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    \`lastSeenAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    \`pingCount\` INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`geofence_dwells_userId_gymId_key\` (\`userId\`, \`gymId\`),
+    KEY \`geofence_dwells_lastSeenAt_idx\` (\`lastSeenAt\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
 ];
 
 function safeDbMessage(err: unknown): string {

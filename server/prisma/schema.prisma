@@ -388,6 +388,7 @@ model Gym {
   // Front-Desk & Portal Authentication (* internal)
   authMode             String?   @default("BOTH") // "BOTH" | "PASSWORD" | "PIN"
   deskPin              String?   // 4-6 digit quick desk PIN
+  geofenceRadiusMeters Int?      // Optional per-gym geofence radius override (falls back to SystemSettings default 30m)
 
   locationAlerts       LocationAlert[]
 
@@ -785,11 +786,14 @@ model Notification {
 // ─────────────────────────────────────────────
 
 model SystemSettings {
-  id                    String @id @default("default")
-  creditPurchasePrice   Int    @default(10) // How much 1 credit costs (₹10)
-  creditConversionValue Int    @default(8) // How much cash 1 credit yields (₹8)
-  cashExpiryDays        Int    @default(15) // Days until converted cash expires
-  initialVisitCut       Int    @default(10) // Initial visits locked to primary gym
+  id                        String @id @default("default")
+  creditPurchasePrice       Int    @default(10) // How much 1 credit costs (₹10)
+  creditConversionValue     Int    @default(8) // How much cash 1 credit yields (₹8)
+  cashExpiryDays            Int    @default(15) // Days until converted cash expires
+  initialVisitCut           Int    @default(10) // Initial visits locked to primary gym
+  geofenceRadiusMeters      Int    @default(30) // Default partner gym geofence radius (meters)
+  geofenceMaxAccuracyMeters Int    @default(35) // Ignore GPS fixes worse than this accuracy (meters)
+  geofenceDwellMinutes      Int    @default(10) // Minutes a member must stay inside before flagging
 
   // Emergency Kill Switches
   referralsEnabled Boolean @default(true)
@@ -984,4 +988,18 @@ model RateLimit {
   resetAt DateTime @db.DateTime(3)
 
   @@map("rate_limits")
+}
+
+model GeofenceDwell {
+  id             String   @id @default(uuid())
+  userId         String
+  gymId          String
+  distanceMeters Float
+  firstSeenAt    DateTime @default(now())
+  lastSeenAt     DateTime @default(now())
+  pingCount      Int      @default(1)
+
+  @@unique([userId, gymId])
+  @@index([lastSeenAt])
+  @@map("geofence_dwells")
 }

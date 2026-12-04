@@ -18,6 +18,12 @@ import { requireAuth } from "../middleware/auth";
 import { createError } from "../middleware/errorHandler";
 import { createCreatorCode, listCreatorsForAdmin, setCreatorActive } from "../lib/creatorCodes";
 import { getSystemSettings } from "../services/settings";
+import {
+  clampDefaultGeofenceRadius,
+  clampDwellMinutes,
+  clampMaxAccuracyMeters,
+  parseGeofenceRadiusOverride,
+} from "../lib/geofence";
 
 function asInt(value: unknown, fallback: number): number {
   if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
@@ -372,6 +378,45 @@ const handleVerificationToggle = async (req: Request, res: Response) => {
 router.put("/gyms/:id/verification", requireAuth, requireAdmin, handleVerificationToggle);
 router.patch("/gyms/:id/verification", requireAuth, requireAdmin, handleVerificationToggle);
 
+// ─── PUT & PATCH /api/admin/gyms/:id/geofence ─────────────────────────────────
+const handleGeofenceRadiusUpdate = async (req: Request, res: Response) => {
+  try {
+    const gymId = req.params.id as string;
+    const nextRadius = parseGeofenceRadiusOverride(req.body?.geofenceRadiusMeters);
+
+    const gym = await prisma.gym.update({
+      where: { id: gymId },
+      data: { geofenceRadiusMeters: nextRadius },
+      select: {
+        id: true,
+        name: true,
+        city: true,
+        geofenceRadiusMeters: true,
+      },
+    });
+
+    await prisma.adminAuditLog.create({
+      data: {
+        adminId: req.dbUserId!,
+        actionType: "UPDATE_GYM_GEOFENCE",
+        targetId: gym.id,
+        details: nextRadius === null ? `Reset geofence radius to global default` : `Set geofence radius to ${nextRadius}m`,
+      },
+    });
+
+    res.json({
+      gym,
+      success: true,
+      message: nextRadius === null ? "Reset to global default geofence radius." : `Geofence radius set to ${nextRadius}m.`,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: "ServerError", message: err.message });
+  }
+};
+
+router.put("/gyms/:id/geofence", requireAuth, requireAdmin, handleGeofenceRadiusUpdate);
+router.patch("/gyms/:id/geofence", requireAuth, requireAdmin, handleGeofenceRadiusUpdate);
+
 // ─── POST /api/admin/gyms ────────────────────────────────────────────────
 router.post("/gyms", requireAuth, requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -419,6 +464,7 @@ router.post("/gyms", requireAuth, requireAdmin, async (req: Request, res: Respon
       ownerPin,
       authMode,
       existingOwnerId,
+      geofenceRadiusMeters,
     } = req.body;
 
     if (!name || !address) {
@@ -563,6 +609,7 @@ router.post("/gyms", requireAuth, requireAdmin, async (req: Request, res: Respon
             isActive: isActive !== undefined ? !!isActive : true,
             authMode: gymAuthMode,
             deskPin: loginPasskey || req.body.deskPin || null,
+            geofenceRadiusMeters: parseGeofenceRadiusOverride(geofenceRadiusMeters),
             partnerSince: new Date(),
           },
         });
@@ -696,6 +743,7 @@ router.put("/gyms/:id", requireAuth, requireAdmin, async (req: Request, res: Res
       authMode,
       deskPin,
       existingOwnerId,
+      geofenceRadiusMeters,
     } = req.body;
 
     const existingGym = await prisma.gym.findUnique({ where: { id: gymId } });
@@ -859,6 +907,10 @@ router.put("/gyms/:id", requireAuth, requireAdmin, async (req: Request, res: Res
             invoicePrefix: invoicePrefix !== undefined ? invoicePrefix : existingGym.invoicePrefix,
             authMode: authMode !== undefined ? authMode : existingGym.authMode,
             deskPin: deskPin !== undefined ? deskPin : (nextPasskey || existingGym.deskPin),
+            geofenceRadiusMeters:
+              geofenceRadiusMeters !== undefined
+                ? parseGeofenceRadiusOverride(geofenceRadiusMeters)
+                : existingGym.geofenceRadiusMeters,
 
             lat: latVal,
             lng: lngVal,
@@ -1373,42 +1425,71 @@ router.get("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
 // ─── PUT /api/admin/settings ─────────────────────────────────────────────────
 router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Response) => {
   try {
+    const existing = await getSystemSettings();
     const {
-      creditPurchasePrice, creditConversionValue, cashExpiryDays, initialVisitCut,
-      referralsEnabled, payoutsEnabled, signupsEnabled, couponsEnabled
+      creditPurchasePrice,
+      creditConversionValue,
+      cashExpiryDays,
+      initialVisitCut,
+      geofenceRadiusMeters,
+      geofenceMaxAccuracyMeters,
+      geofenceDwellMinutes,
+      referralsEnabled,
+      payoutsEnabled,
+      signupsEnabled,
+      couponsEnabled,
     } = req.body;
+
+    const nextRadius =
+      geofenceRadiusMeters !== undefined
+        ? clampDefaultGeofenceRadius(geofenceRadiusMeters)
+        : clampDefaultGeofenceRadius(existing.geofenceRadiusMeters);
+    const nextMaxAccuracy =
+      geofenceMaxAccuracyMeters !== undefined
+        ? clampMaxAccuracyMeters(geofenceMaxAccuracyMeters)
+        : clampMaxAccuracyMeters(existing.geofenceMaxAccuracyMeters);
+    const nextDwell =
+      geofenceDwellMinutes !== undefined
+        ? clampDwellMinutes(geofenceDwellMinutes)
+        : clampDwellMinutes(existing.geofenceDwellMinutes);
 
     const settings = await prisma.systemSettings.upsert({
       where: { id: "default" },
       update: {
-        creditPurchasePrice,
-        creditConversionValue,
-        cashExpiryDays,
-        initialVisitCut,
-        referralsEnabled,
-        payoutsEnabled,
-        signupsEnabled,
-        couponsEnabled
+        ...(creditPurchasePrice !== undefined ? { creditPurchasePrice: Number(creditPurchasePrice) } : {}),
+        ...(creditConversionValue !== undefined ? { creditConversionValue: Number(creditConversionValue) } : {}),
+        ...(cashExpiryDays !== undefined ? { cashExpiryDays: Number(cashExpiryDays) } : {}),
+        ...(initialVisitCut !== undefined ? { initialVisitCut: Number(initialVisitCut) } : {}),
+        geofenceRadiusMeters: nextRadius,
+        geofenceMaxAccuracyMeters: nextMaxAccuracy,
+        geofenceDwellMinutes: nextDwell,
+        ...(referralsEnabled !== undefined ? { referralsEnabled: Boolean(referralsEnabled) } : {}),
+        ...(payoutsEnabled !== undefined ? { payoutsEnabled: Boolean(payoutsEnabled) } : {}),
+        ...(signupsEnabled !== undefined ? { signupsEnabled: Boolean(signupsEnabled) } : {}),
+        ...(couponsEnabled !== undefined ? { couponsEnabled: Boolean(couponsEnabled) } : {}),
       },
       create: {
         id: "default",
-        creditPurchasePrice: creditPurchasePrice || 10,
-        creditConversionValue: creditConversionValue || 8,
-        cashExpiryDays: cashExpiryDays || 15,
-        initialVisitCut: initialVisitCut !== undefined ? initialVisitCut : 10,
-        referralsEnabled: referralsEnabled !== undefined ? referralsEnabled : true,
-        payoutsEnabled: payoutsEnabled !== undefined ? payoutsEnabled : true,
-        signupsEnabled: signupsEnabled !== undefined ? signupsEnabled : true,
-        couponsEnabled: couponsEnabled !== undefined ? couponsEnabled : true
-      }
+        creditPurchasePrice: creditPurchasePrice ?? existing.creditPurchasePrice ?? 10,
+        creditConversionValue: creditConversionValue ?? existing.creditConversionValue ?? 8,
+        cashExpiryDays: cashExpiryDays ?? existing.cashExpiryDays ?? 15,
+        initialVisitCut: initialVisitCut ?? existing.initialVisitCut ?? 10,
+        geofenceRadiusMeters: nextRadius,
+        geofenceMaxAccuracyMeters: nextMaxAccuracy,
+        geofenceDwellMinutes: nextDwell,
+        referralsEnabled: referralsEnabled !== undefined ? Boolean(referralsEnabled) : true,
+        payoutsEnabled: payoutsEnabled !== undefined ? Boolean(payoutsEnabled) : true,
+        signupsEnabled: signupsEnabled !== undefined ? Boolean(signupsEnabled) : true,
+        couponsEnabled: couponsEnabled !== undefined ? Boolean(couponsEnabled) : true,
+      },
     });
 
     await prisma.adminAuditLog.create({
       data: {
         adminId: req.dbUserId!,
         actionType: "UPDATE_SETTINGS",
-        details: "Updated system settings (including Kill Switches)"
-      }
+        details: `Updated system settings (geofence: ${nextRadius}m, maxAcc: ${nextMaxAccuracy}m, dwell: ${nextDwell}m)`,
+      },
     });
 
     res.json({ message: "Settings updated successfully", settings });
@@ -1519,6 +1600,7 @@ router.get("/location-alerts", requireAuth, requireAdmin, async (req: Request, r
               city: true,
               address: true,
               contactPhone: true,
+              geofenceRadiusMeters: true,
             }
           }
         },
@@ -1533,6 +1615,7 @@ router.get("/location-alerts", requireAuth, requireAdmin, async (req: Request, r
       }),
     ]);
 
+    const sysSettings = await getSystemSettings();
     const totalPages = Math.ceil(total / limit) || 1;
     const counts = countsByStatus.reduce((acc, curr) => {
       acc[curr.status] = curr._count._all;
@@ -1541,6 +1624,11 @@ router.get("/location-alerts", requireAuth, requireAdmin, async (req: Request, r
 
     res.json({
       alerts,
+      geofenceConfig: {
+        geofenceRadiusMeters: clampDefaultGeofenceRadius(sysSettings.geofenceRadiusMeters),
+        geofenceMaxAccuracyMeters: clampMaxAccuracyMeters(sysSettings.geofenceMaxAccuracyMeters),
+        geofenceDwellMinutes: clampDwellMinutes(sysSettings.geofenceDwellMinutes),
+      },
       pagination: { page, limit, total, totalPages },
       counts: {
         ALL: Object.values(counts).reduce((a, b) => a + b, 0),

@@ -2,12 +2,12 @@ import * as Location from "expo-location";
 import { apiFetch } from "./api";
 
 let lastPingTime = 0;
-const MIN_PING_INTERVAL_MS = 10 * 60 * 1000; // ping at most once every 10 minutes
+const MIN_PING_INTERVAL_MS = 5 * 60 * 1000; // ping at most once every 5 minutes
 
 /**
- * Pings the server with current device GPS coordinates (if permission is granted).
+ * Pings the server with high-accuracy GPS coordinates (if permission is granted).
  * Enables the server to verify physical presence against partner gyms,
- * detect unbooked visits, and surface them in the Admin Verification center.
+ * filter noisy indoor drift, and require dwell before flagging unbooked visits.
  */
 export async function pingLocationProximity(): Promise<void> {
   const now = Date.now();
@@ -22,7 +22,7 @@ export async function pingLocationProximity(): Promise<void> {
     }
 
     const loc = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
+      accuracy: Location.Accuracy.High,
     });
 
     if (loc?.coords) {
@@ -32,6 +32,7 @@ export async function pingLocationProximity(): Promise<void> {
         body: JSON.stringify({
           lat: loc.coords.latitude,
           lng: loc.coords.longitude,
+          ...(typeof loc.coords.accuracy === "number" ? { accuracyMeters: loc.coords.accuracy } : {}),
         }),
       });
     }

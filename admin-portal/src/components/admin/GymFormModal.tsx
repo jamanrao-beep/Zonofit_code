@@ -48,6 +48,9 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
   // Internal Admin Fields (* star marked)
   const [customGymId, setCustomGymId] = useState(initialData?.customGymId || "");
   const [ownerName, setOwnerName] = useState(initialData?.ownerName || "");
+  const [geofenceRadiusMeters, setGeofenceRadiusMeters] = useState(
+    initialData?.geofenceRadiusMeters ? String(initialData.geofenceRadiusMeters) : ""
+  );
   const [ownerUsername, setOwnerUsername] = useState(initialData?.owner?.portalUsername || "");
   const [ownerPassword, setOwnerPassword] = useState("");
   const [deskPin, setDeskPin] = useState(initialData?.deskPin || "");
@@ -312,6 +315,7 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
         // Internal Admin (* star)
         customGymId: customGymId.trim() || undefined,
         ownerName: ownerName.trim() || undefined,
+        geofenceRadiusMeters: geofenceRadiusMeters.trim() ? Number(geofenceRadiusMeters) : null,
         existingOwnerId: linkingExisting ? existingOwnerId.trim() : undefined,
         ownerUsername: linkingExisting ? undefined : (username || undefined),
         ownerPassword: linkingExisting ? undefined : (activePassword || undefined),
@@ -469,6 +473,27 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
                   onChange={(e) => setOwnerName(e.target.value)}
                   className="w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
+              </div>
+
+              {/* * Custom Geofence Radius */}
+              <div className="md:col-span-2">
+                <label className="block text-xs font-bold text-slate-300 uppercase mb-1.5">
+                  * Geofence Radius Override (Meters)
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    type="number"
+                    min={10}
+                    max={200}
+                    placeholder="Default (30m)"
+                    value={geofenceRadiusMeters}
+                    onChange={(e) => setGeofenceRadiusMeters(e.target.value)}
+                    className="w-44 px-4 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white text-sm font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                  <span className="text-[11px] text-slate-400">
+                    Leave blank to use the global default (30m). Set 20–50m for tight standalone or mall gyms.
+                  </span>
+                </div>
               </div>
               {/* Branch Account Ownership Mode */}
               <div className="md:col-span-2 bg-slate-800/60 p-3.5 rounded-xl border border-slate-700/60 space-y-3">

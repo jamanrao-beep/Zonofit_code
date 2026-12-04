@@ -154,6 +154,42 @@ export default function AdminSettingsPage() {
               className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
             />
           </div>
+          <div>
+            <label className="block text-sm font-bold text-black mb-2">Default Geofence Radius (Meters)</label>
+            <input
+              type="number"
+              min={10}
+              max={200}
+              name="geofenceRadiusMeters"
+              value={settings?.geofenceRadiusMeters ?? 30}
+              onChange={handleChange}
+              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-black mb-2">Max GPS Accuracy Error (Meters)</label>
+            <input
+              type="number"
+              min={0}
+              max={200}
+              name="geofenceMaxAccuracyMeters"
+              value={settings?.geofenceMaxAccuracyMeters ?? 35}
+              onChange={handleChange}
+              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-black mb-2">Geofence Dwell Time (Minutes)</label>
+            <input
+              type="number"
+              min={0}
+              max={60}
+              name="geofenceDwellMinutes"
+              value={settings?.geofenceDwellMinutes ?? 10}
+              onChange={handleChange}
+              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+            />
+          </div>
         </div>
       </div>
     </div>
