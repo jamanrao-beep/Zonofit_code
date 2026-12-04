@@ -140,8 +140,7 @@ router.post("/staff", auth_1.requireAuth, [(0, express_validator_1.body)("passCo
                 throw (0, errorHandler_1.createError)("No confirmed visit matches that code. Use the desk code on the member pass, such as ZF-4F2A9C.", 404, "BookingNotFound");
             let checkIn = booking.checkIn;
             if (!checkIn) {
-                const end = new Date(booking.visitDate);
-                end.setHours(23, 59, 59, 999);
+                const end = (0, bookingTime_1.kolkataDayBounds)(booking.visitDate).end;
                 checkIn = await tx.checkIn.create({
                     data: {
                         bookingId: booking.id,

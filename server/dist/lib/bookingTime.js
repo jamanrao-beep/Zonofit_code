@@ -3,12 +3,47 @@
  * Helper functions for booking times, slot expirations, and desk codes.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.kolkataDateKey = kolkataDateKey;
+exports.kolkataDayBounds = kolkataDayBounds;
+exports.kolkataWeekdayShort = kolkataWeekdayShort;
 exports.deskCodeFromBookingId = deskCodeFromBookingId;
 exports.typedDeskCode = typedDeskCode;
 exports.getSlotEndTimeString = getSlotEndTimeString;
 exports.isBookingSlotPast = isBookingSlotPast;
 exports.parseSlotTimeRange = parseSlotTimeRange;
 exports.checkBookingCheckInEligibility = checkBookingCheckInEligibility;
+const IST_TIME_ZONE = "Asia/Kolkata";
+/** Returns calendar date YYYY-MM-DD in Asia/Kolkata for a Date/ISO input. */
+function kolkataDateKey(input = new Date()) {
+    if (typeof input === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.trim())) {
+        return input.trim();
+    }
+    const date = typeof input === "string" ? new Date(input) : input;
+    const safe = isNaN(date.getTime()) ? new Date() : date;
+    return new Intl.DateTimeFormat("en-CA", {
+        timeZone: IST_TIME_ZONE,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(safe);
+}
+/** Returns start, noon, and end instants in Asia/Kolkata for a given date or YYYY-MM-DD key. */
+function kolkataDayBounds(input = new Date()) {
+    const dateKey = kolkataDateKey(input);
+    return {
+        dateKey,
+        start: new Date(`${dateKey}T00:00:00+05:30`),
+        noon: new Date(`${dateKey}T12:00:00+05:30`),
+        end: new Date(`${dateKey}T23:59:59.999+05:30`),
+    };
+}
+/** Returns weekday label ("Sun", "Mon", ..., "Sat") in Asia/Kolkata. */
+function kolkataWeekdayShort(input) {
+    const date = typeof input === "string" ? new Date(input) : input;
+    if (isNaN(date.getTime()))
+        return "";
+    return new Intl.DateTimeFormat("en-US", { timeZone: IST_TIME_ZONE, weekday: "short" }).format(date);
+}
 /**
  * Returns formatted desk code ZF-XXXXXX from the booking ID.
  */

@@ -1,6 +1,17 @@
 /**
  * Helper functions for booking times, slot expirations, and desk codes.
  */
+/** Returns calendar date YYYY-MM-DD in Asia/Kolkata for a Date/ISO input. */
+export declare function kolkataDateKey(input?: Date | string): string;
+/** Returns start, noon, and end instants in Asia/Kolkata for a given date or YYYY-MM-DD key. */
+export declare function kolkataDayBounds(input?: Date | string): {
+    dateKey: string;
+    start: Date;
+    noon: Date;
+    end: Date;
+};
+/** Returns weekday label ("Sun", "Mon", ..., "Sat") in Asia/Kolkata. */
+export declare function kolkataWeekdayShort(input: Date | string): string;
 /**
  * Returns formatted desk code ZF-XXXXXX from the booking ID.
  */

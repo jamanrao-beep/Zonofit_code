@@ -23,6 +23,7 @@ import {
   isBookingSlotPast,
   getSlotEndTimeString,
   checkBookingCheckInEligibility,
+  kolkataDayBounds,
 } from "../lib/bookingTime";
 
 async function gymIdsForStaff(userId: string, systemRole?: string): Promise<string[]> {
@@ -161,8 +162,7 @@ router.post(
 
         let checkIn = booking.checkIn;
         if (!checkIn) {
-          const end = new Date(booking.visitDate);
-          end.setHours(23, 59, 59, 999);
+          const end = kolkataDayBounds(booking.visitDate).end;
           checkIn = await tx.checkIn.create({
             data: {
               bookingId: booking.id,
