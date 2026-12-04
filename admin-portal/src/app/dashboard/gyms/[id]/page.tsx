@@ -422,8 +422,8 @@ function AppProfilePreview({ gym }: { gym: any }) {
           </div>
           <div>
             <p className="text-xs font-bold uppercase text-gray-500">Hours</p>
-            <p className="mt-1 text-gray-800">Weekdays: {gym.weekdayHours || "Not set"}</p>
-            <p className="text-gray-800">Weekends: {gym.weekendHours || "Not set"}</p>
+            <p className="mt-1 text-gray-800">Mon – Sat: {gym.weekdayHours || "Not set"}</p>
+            <p className="text-gray-800">Sunday: {gym.weekendHours || "Not set"}</p>
           </div>
         </div>
         <div>

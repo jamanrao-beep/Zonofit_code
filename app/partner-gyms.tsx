@@ -49,6 +49,7 @@ function minutesFromClock(raw: string): number | null {
 /** null means the gym has no hours the admin saved, so it is not marked closed. */
 function isOpenDuring(range: string | undefined, now: Date): boolean | null {
   if (!range?.trim()) return null;
+  if (/closed/i.test(range) && !/\d/.test(range)) return false;
   const parts = range.split(/\s*(?:-|–|to)\s*/i).map((part) => part.trim()).filter(Boolean);
   if (parts.length < 2) return null;
   const start = minutesFromClock(parts[0]);
@@ -60,7 +61,7 @@ function isOpenDuring(range: string | undefined, now: Date): boolean | null {
   return mins >= start || mins < end;
 }
 
-const GYMS_PER_PAGE = 5;
+const GYMS_PER_PAGE = 15;
 
 export default function PartnerGymsScreen() {
   const router = useRouter();
@@ -152,7 +153,7 @@ export default function PartnerGymsScreen() {
     async function loadGyms() {
       setIsLoading(true);
       try {
-        const data = await apiFetch("/api/gyms", token ? { token } : undefined);
+        const data = await apiFetch("/api/gyms?limit=50", token ? { token } : undefined);
         const gymsData = data?.gyms || [];
         if (isMounted) {
           const formattedGyms: Gym[] = gymsData.map((g: any) => {
@@ -381,7 +382,7 @@ export default function PartnerGymsScreen() {
 
     if (filterOpenNow) {
       const now = new Date();
-      const weekend = now.getDay() === 0 || now.getDay() === 6;
+      const weekend = now.getDay() === 0; // Only Sunday is weekend.
       result = result.filter((g) => {
         const hours = weekend ? (g.weekendHours || g.weekdayHours) : (g.weekdayHours || g.weekendHours);
         return isOpenDuring(hours, now) !== false;
