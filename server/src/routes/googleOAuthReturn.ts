@@ -20,7 +20,11 @@ const PAGE = `<!DOCTYPE html>
       msg.textContent = "Google did not return an account. Close this page and try again.";
       link.style.display = "none";
     } else {
-      var next = "zonofit://oauth/google" + hash;
+      var hashParams = new URLSearchParams(hash.charAt(0) === "#" ? hash.slice(1) : hash);
+      var requestedReturn = hashParams.get("state") || "";
+      var allowed = /^zonofit:\\/\\/oauth\\/google$/.test(requestedReturn) || /^exp:\\/\\/[a-zA-Z0-9.:-]+(?:\\/--)?\\/oauth\\/google$/.test(requestedReturn);
+      var baseReturn = allowed ? requestedReturn : "zonofit://oauth/google";
+      var next = baseReturn + hash;
       link.href = next;
       window.location.replace(next);
     }

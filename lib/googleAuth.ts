@@ -46,13 +46,15 @@ function makeNonce(): string {
 async function requestIdTokenViaBrowser(clientId: string): Promise<string> {
   const redirectUri = "https://api.zonofit.com/oauth/google";
   const appReturnUri = Linking.createURL("oauth/google");
+  const nonce = makeNonce();
   const authUrl =
     "https://accounts.google.com/o/oauth2/v2/auth?" +
     `client_id=${encodeURIComponent(clientId)}` +
     `&redirect_uri=${encodeURIComponent(redirectUri)}` +
     "&response_type=id_token" +
     `&scope=${encodeURIComponent("openid email profile")}` +
-    `&nonce=${encodeURIComponent(makeNonce())}` +
+    `&nonce=${encodeURIComponent(nonce)}` +
+    `&state=${encodeURIComponent(appReturnUri)}` +
     "&prompt=select_account";
 
   const result = await WebBrowser.openAuthSessionAsync(authUrl, appReturnUri);
@@ -150,13 +152,13 @@ export async function requestGoogleIdToken(): Promise<string> {
       if (error.code === statusCodes.IN_PROGRESS) {
         throw new Error("Google sign-in is already open. Please finish or cancel it first.");
       }
-      if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
-        throw new Error("Google Play Services is unavailable on this device. Use your mobile number.");
-      }
-      if (String(error.code) === "10" || /DEVELOPER_ERROR/i.test(String(error.message || ""))) {
-        throw new Error(
-          "Google sign-in is waiting on Android app fingerprint setup. Please use your mobile number for now."
-        );
+      if (
+        error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE ||
+        String(error.code) === "10" ||
+        /DEVELOPER_ERROR/i.test(String(error.message || ""))
+      ) {
+        // Fallback to HTTPS browser OAuth flow when Play Services or APK SHA-1 fingerprint isn't matched yet.
+        return requestIdTokenViaBrowser(clientId);
       }
     }
     throw error;

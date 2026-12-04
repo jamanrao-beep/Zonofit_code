@@ -406,7 +406,7 @@ router.post("/google", async (req: Request, res: Response): Promise<void> => {
       res.status(401).json({ error: "InvalidGoogleToken", message: "Google could not verify this sign-in." });
       return;
     }
-    const google = await googleRes.json() as { aud?: string; email?: string; email_verified?: string | boolean; name?: string };
+    const google = await googleRes.json() as { aud?: string; email?: string; email_verified?: string | boolean; name?: string; picture?: string };
     if (!google.aud || !allowedClientIds.includes(google.aud) || String(google.email_verified) !== "true" || !google.email) {
       res.status(401).json({ error: "InvalidGoogleToken", message: "Google could not verify this sign-in." });
       return;
@@ -414,6 +414,7 @@ router.post("/google", async (req: Request, res: Response): Promise<void> => {
 
     const email = google.email.trim().toLowerCase();
     const name = google.name || email.split("@")[0] || "Google User";
+    const googlePicture = typeof google.picture === "string" && google.picture.startsWith("https://") ? google.picture : null;
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
     
@@ -443,13 +444,18 @@ router.post("/google", async (req: Request, res: Response): Promise<void> => {
     const uniqueReferralCode = await generateUniqueReferralCode();
 
     //  Use upsert so clicking Google twice doesn't crash
+    const existingAvatarBlank = existingUser && (!existingUser.avatarUrl || existingUser.avatarUrl.includes("api.dicebear.com"));
+    const existingNamePlaceholder = existingUser && (!existingUser.name || existingUser.name === "Google User" || existingUser.name === "ZonoFit Member");
     const user = await prisma.user.upsert({
       where: { email },
-      update: {},
+      update: {
+        ...(existingAvatarBlank && googlePicture ? { avatarUrl: googlePicture } : {}),
+        ...(existingNamePlaceholder && google.name ? { name } : {}),
+      },
       create: {
         email,
         name,
-        avatarUrl: `https://api.dicebear.com/7.x/adventurer/svg?seed=${name}`,
+        avatarUrl: googlePicture || `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(name)}`,
         referralCode: uniqueReferralCode,
         referredByUserId,
         wallet: {

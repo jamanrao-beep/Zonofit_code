@@ -370,6 +370,7 @@ router.post("/google", async (req, res) => {
         }
         const email = google.email.trim().toLowerCase();
         const name = google.name || email.split("@")[0] || "Google User";
+        const googlePicture = typeof google.picture === "string" && google.picture.startsWith("https://") ? google.picture : null;
         const existingUser = await prisma_1.default.user.findUnique({ where: { email } });
         if (existingUser && existingUser.isSuspended) {
             res.status(403).json({ error: "AccountSuspended", message: "Your account has been suspended by an administrator." });
@@ -394,13 +395,18 @@ router.post("/google", async (req, res) => {
         }
         const uniqueReferralCode = await (0, referral_1.generateUniqueReferralCode)();
         //  Use upsert so clicking Google twice doesn't crash
+        const existingAvatarBlank = existingUser && (!existingUser.avatarUrl || existingUser.avatarUrl.includes("api.dicebear.com"));
+        const existingNamePlaceholder = existingUser && (!existingUser.name || existingUser.name === "Google User" || existingUser.name === "ZonoFit Member");
         const user = await prisma_1.default.user.upsert({
             where: { email },
-            update: {},
+            update: {
+                ...(existingAvatarBlank && googlePicture ? { avatarUrl: googlePicture } : {}),
+                ...(existingNamePlaceholder && google.name ? { name } : {}),
+            },
             create: {
                 email,
                 name,
-                avatarUrl: `https://api.dicebear.com/7.x/adventurer/svg?seed=${name}`,
+                avatarUrl: googlePicture || `https://api.dicebear.com/7.x/adventurer/svg?seed=${encodeURIComponent(name)}`,
                 referralCode: uniqueReferralCode,
                 referredByUserId,
                 wallet: {
