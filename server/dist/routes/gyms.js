@@ -7,6 +7,7 @@ const client_1 = require("@prisma/client");
 const express_1 = require("express");
 const express_validator_1 = require("express-validator");
 const prisma_1 = __importDefault(require("../lib/prisma"));
+const uploads_1 = require("../lib/uploads");
 const gymCommercial_1 = require("../lib/gymCommercial");
 const bookingTime_1 = require("../lib/bookingTime");
 const auth_1 = require("../middleware/auth");
@@ -98,7 +99,7 @@ router.get("/", auth_1.optionalAuth, [
         OFFSET ${skip}
       `;
         res.json({
-            gyms: gyms.map((g) => ({
+            gyms: gyms.map((g) => (0, uploads_1.withHdGymMedia)({
                 ...g,
                 facilities: typeof g.facilities === "string" ? JSON.parse(g.facilities) : (g.facilities ?? []),
                 imageUrls: typeof (g.imageUrls ?? g.image_urls) === "string" ? JSON.parse(g.imageUrls ?? g.image_urls) : (g.imageUrls ?? g.image_urls ?? []),
@@ -155,7 +156,7 @@ router.get("/", auth_1.optionalAuth, [
         }),
         prisma_1.default.gym.count({ where }),
     ]);
-    res.json({ gyms, pagination: { page: pageNum, limit: limitNum, total } });
+    res.json({ gyms: gyms.map((g) => (0, uploads_1.withHdGymMedia)(g)), pagination: { page: pageNum, limit: limitNum, total } });
 });
 // ─── GET /api/gyms/near-primary ───────────────────────────────────────────────
 /**
@@ -238,7 +239,7 @@ router.get("/favorites", auth_1.requireAuth, async (req, res) => {
             orderBy: { createdAt: "desc" }
         });
         res.json({
-            savedGyms: savedGyms.map(sg => ({ ...sg.gym, savedAt: sg.createdAt })),
+            savedGyms: savedGyms.map(sg => (0, uploads_1.withHdGymMedia)({ ...sg.gym, savedAt: sg.createdAt })),
             favoriteGymIds: savedGyms.map(sg => sg.gym.id)
         });
     }
@@ -331,12 +332,14 @@ router.get("/:id", auth_1.optionalAuth, async (req, res, next) => {
     });
     const { cappingMode, maxDailyVisits, maxSlotVisits, slotsJson, ...publicGym } = gym;
     const slots = (0, gymCommercial_1.publicBookingSlots)(slotsJson);
+    const daySchedules = (0, gymCommercial_1.publicBookingSchedule)(slotsJson, gym.weekendHours);
     const availableSlots = cappingMode === "PER_SLOT"
         ? (maxSlotVisits ?? gym.totalSlots)
         : Math.max(0, (maxDailyVisits ?? gym.totalSlots) - bookedToday);
     res.json({
-        ...publicGym,
+        ...(0, uploads_1.withHdGymMedia)(publicGym),
         slots,
+        daySchedules,
         availableSlots,
     });
 });
@@ -405,6 +408,7 @@ async function gymsOwnedBy(userId, systemRole) {
             maxDailyVisits: true,
             maxSlotVisits: true,
             slotsJson: true,
+            weekendHours: true,
             requiresVerification: true,
         },
         orderBy: { name: "asc" },
@@ -424,6 +428,7 @@ async function gymsOwnedBy(userId, systemRole) {
                 maxDailyVisits: true,
                 maxSlotVisits: true,
                 slotsJson: true,
+                weekendHours: true,
                 requiresVerification: true,
             },
             orderBy: { name: "asc" },
@@ -437,6 +442,16 @@ async function gymsOwnedBy(userId, systemRole) {
         return fallbackGyms;
     }
     return owned;
+}
+function selectRequestedBranches(gyms, requestedId) {
+    const clean = typeof requestedId === "string" ? requestedId.trim() : "";
+    if (clean && clean !== "all") {
+        const matched = gyms.filter((gym) => gym.id === clean);
+        if (matched.length > 0) {
+            return { branches: matched, selectedGymId: clean };
+        }
+    }
+    return { branches: gyms, selectedGymId: gyms.length === 1 ? gyms[0].id : "all" };
 }
 // ─── GET /api/gyms/slots ──────────────────────────────────────────────────────
 router.get("/slots", auth_1.requireAuth, async (req, res) => {
@@ -453,8 +468,44 @@ router.get("/slots", auth_1.requireAuth, async (req, res) => {
                 cappingMode: gym.cappingMode === "PER_SLOT" ? "PER_SLOT" : "DAILY_TOTAL",
                 maxDailyVisits: gym.maxDailyVisits,
                 maxSlotVisits: gym.maxSlotVisits,
+                weekendHours: gym.weekendHours,
                 slots: (0, gymCommercial_1.readStoredSlots)(gym.slotsJson),
+                schedule: (0, gymCommercial_1.readStoredSchedule)(gym.slotsJson),
+                daySchedules: (0, gymCommercial_1.publicBookingSchedule)(gym.slotsJson, gym.weekendHours),
             })),
+        });
+    }
+    catch (err) {
+        res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
+// ─── PUT /api/gyms/slots/day ──────────────────────────────────────────────────
+router.put("/slots/day", auth_1.requireAuth, async (req, res) => {
+    try {
+        const gymId = typeof req.body?.gymId === "string" ? req.body.gymId : "";
+        const dayKey = req.body?.dayKey;
+        const closed = req.body?.closed;
+        if (!gymId || !(0, gymCommercial_1.isDayKey)(dayKey) || typeof closed !== "boolean") {
+            res.status(400).json({ error: "InvalidSlots", message: "Choose a branch, day, and whether it is open or closed." });
+            return;
+        }
+        const gyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
+        const gym = gyms.find((row) => row.id === gymId);
+        if (!gym) {
+            res.status(403).json({ error: "Forbidden", message: "That gym is not on this login." });
+            return;
+        }
+        const updated = (0, gymCommercial_1.setStoredDayClosed)(gym.slotsJson, dayKey, closed);
+        await prisma_1.default.gym.update({
+            where: { id: gym.id },
+            data: { slotsJson: updated.slotsJson },
+        });
+        res.json({
+            dayKey,
+            closed: updated.closed,
+            schedule: (0, gymCommercial_1.readStoredSchedule)(updated.slotsJson),
+            daySchedules: (0, gymCommercial_1.publicBookingSchedule)(updated.slotsJson, gym.weekendHours),
+            message: updated.closed ? "Marked closed for that day." : "Opened for bookings on that day.",
         });
     }
     catch (err) {
@@ -466,7 +517,9 @@ router.patch("/slots/:slotId", auth_1.requireAuth, async (req, res) => {
     try {
         const slotId = req.params.slotId;
         const gymId = typeof req.body?.gymId === "string" ? req.body.gymId : "";
-        if (typeof req.body?.isEnabled !== "boolean" || !gymId) {
+        const rawDayKey = typeof req.body?.dayKey === "string" ? req.body.dayKey : "default";
+        const dayKey = rawDayKey === "default" ? "default" : ((0, gymCommercial_1.isDayKey)(rawDayKey) ? rawDayKey : null);
+        if (typeof req.body?.isEnabled !== "boolean" || !gymId || !dayKey) {
             res.status(400).json({ error: "InvalidSlots", message: "Choose a gym and say whether the slot is open." });
             return;
         }
@@ -476,7 +529,7 @@ router.patch("/slots/:slotId", auth_1.requireAuth, async (req, res) => {
             res.status(403).json({ error: "Forbidden", message: "That gym is not on this login." });
             return;
         }
-        const updated = (0, gymCommercial_1.setStoredSlotEnabled)(gym.slotsJson, slotId, req.body.isEnabled);
+        const updated = (0, gymCommercial_1.setStoredSlotEnabled)(gym.slotsJson, slotId, req.body.isEnabled, dayKey);
         if (!updated.ok) {
             res.status(404).json({ error: "SlotNotFound", message: updated.message });
             return;
@@ -487,6 +540,8 @@ router.patch("/slots/:slotId", auth_1.requireAuth, async (req, res) => {
         });
         res.json({
             slot: updated.slot,
+            schedule: (0, gymCommercial_1.readStoredSchedule)(updated.slotsJson),
+            daySchedules: (0, gymCommercial_1.publicBookingSchedule)(updated.slotsJson, gym.weekendHours),
             message: updated.slot.isEnabled
                 ? "Slot is open for booking."
                 : "Slot is closed. Bookings already made stay.",
@@ -530,7 +585,8 @@ router.get("/today-visitors", auth_1.requireAuth, async (req, res) => {
             isToday: targetDay.isToday,
             offset: targetDay.offset,
             gyms: gyms.map((gym) => {
-                const slots = (0, gymCommercial_1.readStoredSlots)(gym.slotsJson);
+                const dayInfo = (0, gymCommercial_1.slotsForDay)(gym.slotsJson, targetDay.start, gym.weekendHours);
+                const slots = dayInfo.slots;
                 const mine = bookings.filter((booking) => booking.gymId === gym.id);
                 const used = new Set();
                 const mapVisitor = (booking) => {
@@ -627,41 +683,56 @@ function formatKolkata(value, options) {
 router.get("/analytics/dashboard", auth_1.requireAuth, async (req, res) => {
     try {
         // Get all gyms owned by this user
-        const gyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
-        if (gyms.length === 0) {
+        const allGyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
+        if (allGyms.length === 0) {
             res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
             return;
         }
+        const { branches: gyms, selectedGymId } = selectRequestedBranches(allGyms, req.query.gymId);
         const gymIds = gyms.map(g => g.id);
-        const todayStart = new Date();
-        todayStart.setHours(0, 0, 0, 0);
-        const todayEnd = new Date();
-        todayEnd.setHours(23, 59, 59, 999);
-        const monthStart = new Date();
-        monthStart.setDate(1);
-        monthStart.setHours(0, 0, 0, 0);
-        // Check-ins Today
-        const todayCheckins = await prisma_1.default.booking.findMany({
-            where: {
-                gymId: { in: gymIds },
-                visitDate: { gte: todayStart, lte: todayEnd },
-                status: { in: ["CHECKED_IN", "COMPLETED"] }
-            },
-            include: { gym: { select: { creditCost: true } } }
-        });
+        const allGymIds = allGyms.map(g => g.id);
+        const { dateKey: todayKey, start: todayStart, end: todayEnd } = (0, bookingTime_1.kolkataDayBounds)();
+        const monthStart = new Date(`${todayKey.slice(0, 7)}-01T00:00:00+05:30`);
+        // Fetch check-ins across all branches once so we can serve both selected KPIs and branch breakdown.
+        const [allTodayCheckins, allMonthBookings] = await Promise.all([
+            prisma_1.default.booking.findMany({
+                where: {
+                    gymId: { in: allGymIds },
+                    visitDate: { gte: todayStart, lte: todayEnd },
+                    status: { in: ["CHECKED_IN", "COMPLETED"] }
+                },
+                select: { gymId: true, gym: { select: { creditCost: true } } }
+            }),
+            prisma_1.default.booking.findMany({
+                where: {
+                    gymId: { in: allGymIds },
+                    visitDate: { gte: monthStart, lte: todayEnd },
+                    status: { in: ["CHECKED_IN", "COMPLETED"] }
+                },
+                select: { gymId: true, gym: { select: { creditCost: true } } }
+            }),
+        ]);
+        const selectedIdSet = new Set(gymIds);
+        const todayCheckins = allTodayCheckins.filter((b) => selectedIdSet.has(b.gymId));
+        const monthBookings = allMonthBookings.filter((b) => selectedIdSet.has(b.gymId));
         const usersToday = todayCheckins.length;
         const creditsToday = todayCheckins.reduce((sum, b) => sum + (b.gym?.creditCost || 0), 0);
-        // Sales This Month
-        const monthBookings = await prisma_1.default.booking.findMany({
-            where: {
-                gymId: { in: gymIds },
-                visitDate: { gte: monthStart, lte: todayEnd },
-                status: { in: ["CHECKED_IN", "COMPLETED"] }
-            },
-            include: { gym: { select: { creditCost: true } } }
-        });
         const monthCredits = monthBookings.reduce((sum, b) => sum + (b.gym?.creditCost || 0), 0);
         const salesThisMonth = monthCredits * 10; // Estimated INR
+        const branchBreakdown = allGyms.map((branch) => {
+            const bToday = allTodayCheckins.filter((b) => b.gymId === branch.id);
+            const bMonth = allMonthBookings.filter((b) => b.gymId === branch.id);
+            const bCreditsToday = bToday.reduce((sum, b) => sum + (b.gym?.creditCost || 0), 0);
+            const bCreditsMonth = bMonth.reduce((sum, b) => sum + (b.gym?.creditCost || 0), 0);
+            return {
+                id: branch.id,
+                name: branch.name,
+                visitsToday: bToday.length,
+                creditsToday: bCreditsToday,
+                visitsThisMonth: bMonth.length,
+                salesThisMonth: bCreditsMonth * 10,
+            };
+        });
         // Recent Check-ins. The visit hour is timeSlot. The clock time is staff confirmation, in India time.
         // Auto-correct any unverified bookings marked as completed to NO_SHOW
         await prisma_1.default.booking.updateMany({
@@ -682,6 +753,7 @@ router.get("/analytics/dashboard", auth_1.requireAuth, async (req, res) => {
             orderBy: { updatedAt: "desc" },
             take: 20,
             include: {
+                gym: { select: { name: true } },
                 checkIn: { select: { verifiedAt: true } },
                 user: { select: { name: true, membership: { select: { plan: { select: { name: true } } } } } },
             },
@@ -699,6 +771,7 @@ router.get("/analytics/dashboard", auth_1.requireAuth, async (req, res) => {
             orderBy: { visitDate: "desc" },
             take: 30,
             include: {
+                gym: { select: { name: true } },
                 checkIn: { select: { verifiedAt: true, status: true } },
                 user: { select: { name: true, membership: { select: { plan: { select: { name: true } } } } } },
             },
@@ -710,6 +783,7 @@ router.get("/analytics/dashboard", auth_1.requireAuth, async (req, res) => {
             bookingId: c.id,
             deskCode: (0, bookingTime_1.deskCodeFromBookingId)(c.id),
             name: c.user?.name || "Member",
+            gymName: c.gym?.name || "",
             slot: (c.timeSlot || "").trim() || "Time not set",
             visitDay: formatKolkata(c.visitDate, { weekday: "short", day: "numeric", month: "short" }),
             status: "MISSED",
@@ -724,32 +798,30 @@ router.get("/analytics/dashboard", auth_1.requireAuth, async (req, res) => {
             },
             orderBy: { visitDate: "asc" },
             take: 30,
-            include: { user: { select: { name: true } } },
+            include: { gym: { select: { name: true } }, user: { select: { name: true } } },
         });
         const upcomingBookings = upcomingRows
             .filter((booking) => !(0, bookingTime_1.isBookingSlotPast)(booking.visitDate, booking.timeSlot))
             .slice(0, 5);
-        // Weekly Attendance Chart (Last 7 days)
-        const weekStart = new Date();
-        weekStart.setDate(weekStart.getDate() - 6);
-        weekStart.setHours(0, 0, 0, 0);
+        // Weekly Attendance Chart (Last 7 days in Asia/Kolkata)
+        const weekStart = visitorDayBounds(-6).start;
+        const weekEnd = todayEnd;
         const weekBookings = await prisma_1.default.booking.findMany({
             where: {
                 gymId: { in: gymIds },
-                visitDate: { gte: weekStart, lte: todayEnd },
+                visitDate: { gte: weekStart, lte: weekEnd },
                 status: { in: ["CHECKED_IN", "COMPLETED"] }
             },
             select: { visitDate: true }
         });
-        const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
         const attendanceMap = {};
-        for (let i = 0; i < 7; i++) {
-            const d = new Date(weekStart);
-            d.setDate(d.getDate() + i);
-            attendanceMap[dayNames[d.getDay()]] = 0;
+        for (let offset = -6; offset <= 0; offset++) {
+            const dayBounds = visitorDayBounds(offset);
+            const dayLabel = (0, bookingTime_1.kolkataWeekdayShort)(dayBounds.start);
+            attendanceMap[dayLabel] = 0;
         }
-        weekBookings.forEach(b => {
-            const dayStr = dayNames[b.visitDate.getDay()];
+        weekBookings.forEach((b) => {
+            const dayStr = (0, bookingTime_1.kolkataWeekdayShort)(b.visitDate);
             if (attendanceMap[dayStr] !== undefined) {
                 attendanceMap[dayStr]++;
             }
@@ -760,6 +832,9 @@ router.get("/analytics/dashboard", auth_1.requireAuth, async (req, res) => {
         }));
         res.json({
             gymId: gymIds[0] || null,
+            selectedGymId,
+            branches: allGyms.map((g) => ({ id: g.id, name: g.name })),
+            branchBreakdown,
             usersToday,
             creditsToday,
             salesThisMonth,
@@ -771,6 +846,7 @@ router.get("/analytics/dashboard", auth_1.requireAuth, async (req, res) => {
                 bookingId: c.id,
                 deskCode: (0, bookingTime_1.deskCodeFromBookingId)(c.id),
                 name: c.user?.name || "Member",
+                gymName: c.gym?.name || "",
                 slot: (c.timeSlot || "").trim() || "Time not set",
                 visitDay: formatKolkata(c.visitDate, { weekday: "short", day: "numeric", month: "short" }),
                 checkedInAt: formatKolkata(c.checkIn?.verifiedAt, { hour: "numeric", minute: "2-digit", hour12: true }),
@@ -780,6 +856,7 @@ router.get("/analytics/dashboard", auth_1.requireAuth, async (req, res) => {
             missedVisits,
             upcomingBookings: upcomingBookings.map((b) => ({
                 name: b.user?.name || "Member",
+                gymName: b.gym?.name || "",
                 slot: (b.timeSlot || "").trim() || "Time not set",
                 when: formatKolkata(b.visitDate, { weekday: "short", day: "numeric", month: "short" }),
                 status: b.status,
@@ -1076,17 +1153,58 @@ router.post("/offers", auth_1.requireAuth, async (req, res) => {
         res.status(500).json({ error: "ServerError", message: err.message });
     }
 });
-// ─── PUT /api/gyms/profile ──────────────────────────────────────────────────
-router.put("/profile", auth_1.requireAuth, async (req, res) => {
+// ─── GET /api/gyms/profile ───────────────────────────────────────────────────
+router.get("/profile", auth_1.requireAuth, async (req, res) => {
     try {
-        const { name, description, contactPhone, openingTime, closingTime, facilities } = req.body;
-        const gyms = await prisma_1.default.gym.findMany({ where: { ownerId: req.dbUserId, isActive: true }, select: { id: true } });
+        const gyms = await prisma_1.default.gym.findMany({
+            where: { ownerId: req.dbUserId, isActive: true },
+            select: {
+                id: true,
+                customGymId: true,
+                name: true,
+                description: true,
+                address: true,
+                city: true,
+                landmark: true,
+                contactPhone: true,
+                openingTime: true,
+                closingTime: true,
+                weekdayHours: true,
+                weekendHours: true,
+                facilities: true,
+                monthlyPrice: true,
+                creditCost: true,
+                logoUrl: true,
+                exteriorImageUrl: true,
+                imageUrls: true,
+            },
+            orderBy: { name: "asc" },
+        });
         if (gyms.length === 0) {
             res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
             return;
         }
+        const normalized = gyms.map((g) => (0, uploads_1.withHdGymMedia)(g));
+        const requestedId = typeof req.query.gymId === "string" ? req.query.gymId.trim() : "";
+        const activeGym = (requestedId && normalized.find((g) => g.id === requestedId)) || normalized[0];
+        res.json({ gym: activeGym, branches: normalized });
+    }
+    catch (err) {
+        res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
+// ─── PUT /api/gyms/profile ──────────────────────────────────────────────────
+router.put("/profile", auth_1.requireAuth, async (req, res) => {
+    try {
+        const { gymId: requestedGymId, name, description, contactPhone, openingTime, closingTime, facilities } = req.body;
+        const gyms = await prisma_1.default.gym.findMany({ where: { ownerId: req.dbUserId, isActive: true }, select: { id: true }, orderBy: { name: "asc" } });
+        if (gyms.length === 0) {
+            res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
+            return;
+        }
+        const target = (typeof requestedGymId === "string" && gyms.find((g) => g.id === requestedGymId)) || gyms[0];
         const updated = await prisma_1.default.gym.update({
-            where: { id: gyms[0].id },
+            where: { id: target.id },
             data: {
                 name, description, contactPhone, openingTime, closingTime, facilities
             }
@@ -1100,15 +1218,14 @@ router.put("/profile", auth_1.requireAuth, async (req, res) => {
 // ─── GET /api/gyms/analytics/performance ──────────────────────────────────────
 router.get("/analytics/performance", auth_1.requireAuth, async (req, res) => {
     try {
-        const gyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
-        if (gyms.length === 0) {
+        const allGyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
+        if (allGyms.length === 0) {
             res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
             return;
         }
+        const { branches: gyms } = selectRequestedBranches(allGyms, req.query.gymId);
         const gymIds = gyms.map((g) => g.id);
-        const weekStart = new Date();
-        weekStart.setDate(weekStart.getDate() - 6);
-        weekStart.setHours(0, 0, 0, 0);
+        const weekStart = visitorDayBounds(-6).start;
         const bookings = await prisma_1.default.booking.findMany({
             where: {
                 gymId: { in: gymIds },
@@ -1117,18 +1234,15 @@ router.get("/analytics/performance", auth_1.requireAuth, async (req, res) => {
             },
             select: { userId: true, visitDate: true },
         });
-        const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
         const days = [];
-        for (let i = 0; i < 7; i++) {
-            const d = new Date(weekStart);
-            d.setDate(d.getDate() + i);
-            days.push({ key: dayNames[d.getDay()] });
+        for (let offset = -6; offset <= 0; offset++) {
+            days.push({ key: (0, bookingTime_1.kolkataWeekdayShort)(visitorDayBounds(offset).start) });
         }
         const usersByDay = new Map();
         for (const day of days)
             usersByDay.set(day.key, new Set());
         for (const booking of bookings) {
-            usersByDay.get(dayNames[booking.visitDate.getDay()])?.add(booking.userId);
+            usersByDay.get((0, bookingTime_1.kolkataWeekdayShort)(booking.visitDate))?.add(booking.userId);
         }
         const weekUserIds = [...new Set(bookings.map((booking) => booking.userId))];
         const priorVisitors = weekUserIds.length === 0

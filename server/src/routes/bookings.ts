@@ -3,11 +3,11 @@ import { body, validationResult } from "express-validator";
 import { v4 as uuidv4 } from "uuid";
 import prisma from "../lib/prisma";
 import { bookingDiscountCredits, isCancellationTooLate } from "../lib/couponMath";
-import { bookingMatchesSlot, currentSlotWindow, readStoredSlots, slotKey, visitPayoutInr } from "../lib/gymCommercial";
+import { bookingMatchesSlot, currentSlotWindow, readStoredSlots, slotKey, slotsForDay, visitPayoutInr } from "../lib/gymCommercial";
 import { decrementCredits } from "../lib/wallet";
 import { requireAuth } from "../middleware/auth";
 import { sendPushNotification } from "../services/notifications";
-import { isBookingSlotPast } from "../lib/bookingTime";
+import { isBookingSlotPast, kolkataDateKey, kolkataDayBounds } from "../lib/bookingTime";
 import { createError } from "../middleware/errorHandler";
 import { cancellationChargePreview } from "../lib/taxDocuments";
 import { settleReferralVisitIfNeeded } from "../lib/referralRewards";
@@ -63,11 +63,11 @@ router.post(
       couponCode?: string;
     };
 
-    const visitDateObj = new Date(visitDate);
-    const visitDateStart = new Date(visitDateObj);
-    visitDateStart.setHours(0, 0, 0, 0);
-    const visitDateEnd = new Date(visitDateObj);
-    visitDateEnd.setHours(23, 59, 59, 999);
+    const {
+      noon: visitDateObj,
+      start: visitDateStart,
+      end: visitDateEnd,
+    } = kolkataDayBounds(visitDate);
 
     const result = await prisma.$transaction(async (tx) => {
       // 1. Get gym and credit cost (supports UUID, customGymId, name, or fallback)
@@ -85,6 +85,7 @@ router.post(
               maxDailyVisits: true,
               maxSlotVisits: true,
               slotsJson: true,
+              weekendHours: true,
             },
           })
         : null) || (await tx.gym.findFirst({
@@ -102,6 +103,7 @@ router.post(
               maxDailyVisits: true,
               maxSlotVisits: true,
               slotsJson: true,
+              weekendHours: true,
             },
           })) || (await tx.gym.findFirst({
             where: { isActive: true },
@@ -115,10 +117,21 @@ router.post(
               maxDailyVisits: true,
               maxSlotVisits: true,
               slotsJson: true,
+              weekendHours: true,
             },
           }));
 
       if (!gym) throw createError("Gym not found or unavailable.", 404, "GymNotFound");
+      const daySchedule = slotsForDay(gym.slotsJson, visitDateObj, gym.weekendHours);
+      if (daySchedule.closed) {
+        throw createError("This gym is closed on the selected day. Please choose another date.", 400, "GymClosed");
+      }
+      if (daySchedule.slots.length > 0) {
+        const matchedSlot = daySchedule.slots.find((slot) => bookingMatchesSlot(timeSlot, slot));
+        if (!matchedSlot || !matchedSlot.isEnabled) {
+          throw createError("This time slot is not available on the selected day.", 400, "SlotClosed");
+        }
+      }
       const storedTimeSlot = currentSlotWindow(timeSlot, gym.slotsJson);
 
       await rolloverPendingRenewalIfDue(req.dbUserId!).catch(() => {});
@@ -365,7 +378,6 @@ router.post(
       // In prod: hash the passCode before storing
       // The QR shown in the app encodes: bookingId + passCode + timestamp
       const checkInExpiresAt = new Date(visitDateEnd);
-      checkInExpiresAt.setHours(23, 59, 59, 999); // Valid for the entire visit day
 
       await tx.checkIn.create({
         data: {
@@ -557,10 +569,7 @@ router.get(
   "/today",
   requireAuth,
   async (req: Request, res: Response): Promise<void> => {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
+    const { start: todayStart, end: todayEnd } = kolkataDayBounds();
 
     // Auto-complete passed bookings for today
     try {
@@ -714,8 +723,9 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
       );
     }
 
-    // Calculate the exact workout time
-    let workoutTime = new Date(booking.visitDate);
+    // Calculate the exact workout time in Asia/Kolkata
+    const bookingDateKey = kolkataDateKey(booking.visitDate);
+    let workoutTime = new Date(`${bookingDateKey}T12:00:00+05:30`);
     try {
       const slotPart = (booking.timeSlot || "").split('-')[0].trim();
       const timeParts = slotPart.match(/(\d+):(\d+)\s*(AM|PM)?/i);
@@ -725,7 +735,9 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
         const meridian = timeParts[3]?.toUpperCase();
         if (meridian === "PM" && h < 12) h += 12;
         if (meridian === "AM" && h === 12) h = 0;
-        workoutTime.setHours(h, m, 0, 0);
+        workoutTime = new Date(
+          `${bookingDateKey}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+05:30`
+        );
       }
     } catch {}
 

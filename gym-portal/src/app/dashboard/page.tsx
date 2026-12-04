@@ -10,11 +10,26 @@ type RecentCheckin = {
   bookingId: string;
   deskCode: string;
   name: string;
+  gymName?: string;
   slot: string;
   visitDay: string;
   checkedInAt: string;
   status: string;
   plan: string;
+};
+
+type BranchOption = {
+  id: string;
+  name: string;
+};
+
+type BranchBreakdownRow = {
+  id: string;
+  name: string;
+  visitsToday: number;
+  creditsToday: number;
+  visitsThisMonth: number;
+  salesThisMonth: number;
 };
 
 type MissedVisit = {
@@ -38,6 +53,7 @@ type CheckInFeedback = {
 
 export default function GymDashboardPage() {
   const [data, setData] = useState<any>(null);
+  const [selectedGymId, setSelectedGymId] = useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [passCode, setPassCode] = useState("");
   const [feedback, setFeedback] = useState<CheckInFeedback | null>(null);
@@ -78,10 +94,12 @@ export default function GymDashboardPage() {
     }, 280);
   };
 
-  const fetchDashboard = async () => {
+  const fetchDashboard = async (branchId?: string) => {
     try {
       const token = localStorage.getItem("zonofit_portal_token");
-      const res = await fetch("/api/gyms/analytics/dashboard", {
+      const activeBranch = branchId ?? selectedGymId;
+      const qs = activeBranch && activeBranch !== "all" ? `?gymId=${encodeURIComponent(activeBranch)}` : "";
+      const res = await fetch(`/api/gyms/analytics/dashboard${qs}`, {
         headers: {
           "Authorization": `Bearer ${token}`
         }
@@ -93,6 +111,15 @@ export default function GymDashboardPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const switchBranch = (branchId: string) => {
+    setSelectedGymId(branchId);
+    try {
+      localStorage.setItem("zonofit_active_branch", branchId);
+    } catch {}
+    setLoading(true);
+    void fetchDashboard(branchId);
   };
 
   const confirmVisit = async (event: FormEvent) => {
@@ -176,8 +203,14 @@ export default function GymDashboardPage() {
   };
 
   useEffect(() => {
-    fetchDashboard();
+    let saved = "all";
+    try {
+      saved = localStorage.getItem("zonofit_active_branch") || "all";
+    } catch {}
+    setSelectedGymId(saved);
+    fetchDashboard(saved);
     setOverlayReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -215,13 +248,42 @@ export default function GymDashboardPage() {
   return (
     <GymGuard>
       <div className="flex-1 w-full relative">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-8 gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4">
           <div>
             <h1 className="text-3xl md:text-4xl font-bold text-gray-900 mb-2">Partner Analytics</h1>
             <p className="text-gray-500 text-sm">
               Welcome to the ZonoFit Gym Partner Dashboard. Track your daily attendance, members, and revenue.
             </p>
           </div>
+          {Array.isArray(data?.branches) && data.branches.length > 1 ? (
+            <div className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-gray-200 shadow-xs">
+              <button
+                type="button"
+                onClick={() => switchBranch("all")}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                  selectedGymId === "all" || !selectedGymId
+                    ? "bg-emerald-700 text-white"
+                    : "text-gray-600 hover:bg-gray-100"
+                }`}
+              >
+                All Branches ({data.branches.length})
+              </button>
+              {(data.branches as BranchOption[]).map((branch) => (
+                <button
+                  key={branch.id}
+                  type="button"
+                  onClick={() => switchBranch(branch.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                    selectedGymId === branch.id
+                      ? "bg-emerald-700 text-white"
+                      : "text-gray-600 hover:bg-gray-100"
+                  }`}
+                >
+                  {branch.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <form onSubmit={confirmVisit} className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm mb-8">
@@ -329,6 +391,53 @@ export default function GymDashboardPage() {
               </div>
             </div>
 
+            {/* Branch Classification Breakdown (when partner owns 2+ branches) */}
+            {Array.isArray(data?.branchBreakdown) && data.branchBreakdown.length > 1 ? (
+              <div className="mb-8">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 mb-3">
+                  Branch Classification ({data.branchBreakdown.length} Branches)
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {(data.branchBreakdown as BranchBreakdownRow[]).map((branch) => {
+                    const active = selectedGymId === branch.id;
+                    return (
+                      <button
+                        key={branch.id}
+                        type="button"
+                        onClick={() => switchBranch(active ? "all" : branch.id)}
+                        className={`text-left rounded-2xl border p-4 transition-all cursor-pointer ${
+                          active
+                            ? "bg-emerald-50/70 border-emerald-500 shadow-sm"
+                            : "bg-white border-gray-100 hover:border-emerald-200 shadow-xs"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="font-bold text-sm text-gray-900 truncate">{branch.name}</span>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">
+                            {active ? "Selected" : "View"}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-xs">
+                          <div>
+                            <div className="text-gray-400 text-[10px] font-semibold">Today</div>
+                            <div className="font-black text-gray-900 text-base">{branch.visitsToday}</div>
+                          </div>
+                          <div>
+                            <div className="text-gray-400 text-[10px] font-semibold">Credits</div>
+                            <div className="font-black text-gray-900 text-base">{branch.creditsToday}</div>
+                          </div>
+                          <div>
+                            <div className="text-gray-400 text-[10px] font-semibold">Month</div>
+                            <div className="font-black text-emerald-700 text-base">₹{branch.salesThisMonth}</div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               {/* Main Chart Section */}
               <div className="lg:col-span-2 bg-white p-8 rounded-3xl border border-gray-100 shadow-sm">
@@ -374,6 +483,9 @@ export default function GymDashboardPage() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <div className="font-bold text-gray-900 text-sm truncate transition-all duration-300 group-hover:text-base">{user.name}</div>
+                            {user.gymName && Array.isArray(data?.branches) && data.branches.length > 1 ? (
+                              <div className="text-[11px] font-semibold text-emerald-700 truncate">{user.gymName}</div>
+                            ) : null}
                             <div className="text-xs font-semibold text-gray-700 mt-1">{user.slot}</div>
                             <div className="text-[11px] text-gray-500 mt-0.5">
                               {user.visitDay}

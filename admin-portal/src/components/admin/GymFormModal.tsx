@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, Plus, Trash2, Shield, Eye, Building2, MapPin, Clock, DollarSign, Layers, Image as ImageIcon } from "lucide-react";
 
 interface GymFormModalProps {
@@ -54,6 +54,9 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
   const [authMode, setAuthMode] = useState<"BOTH" | "PASSWORD" | "PIN">(
     initialData?.authMode === "PASSWORD" || initialData?.authMode === "PIN" ? initialData.authMode : "BOTH"
   );
+  const [loginLinkMode, setLoginLinkMode] = useState<"new" | "existing">("new");
+  const [existingOwnerId, setExistingOwnerId] = useState<string>(initialData?.ownerId || initialData?.owner?.id || "");
+  const [existingOwners, setExistingOwners] = useState<Array<{ id: string; portalUsername: string; name: string; branches: string[] }>>([]);
   const hasExistingLogin = Boolean(initialData?.owner?.portalUsername);
   const storedBank = (() => {
     const raw = initialData?.bankDetails || initialData?.bankDetailsJson;
@@ -113,17 +116,64 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
     initialData?.facilities || ["Strength Training", "Cardio", "Locker Room", "Air Conditioning"]
   );
 
-  // Slots
+  // Slots & per-day overrides
   const [slots, setSlots] = useState<any[]>(() => {
     const raw = initialData?.slotsJson;
     if (!raw) return DEFAULT_SLOTS;
     try {
       const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_SLOTS;
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (parsed && typeof parsed === "object" && Array.isArray(parsed.default) && parsed.default.length > 0) {
+        return parsed.default;
+      }
+      return DEFAULT_SLOTS;
     } catch {
       return DEFAULT_SLOTS;
     }
   });
+  const [dayOverrides, setDayOverrides] = useState<Record<string, { closed?: boolean; slots?: any[] }>>(() => {
+    const raw = initialData?.slotsJson;
+    if (!raw) return {};
+    try {
+      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.days && typeof parsed.days === "object") {
+        return parsed.days;
+      }
+    } catch {}
+    return {};
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    const token = localStorage.getItem("zonofit_portal_token");
+    if (!token) return;
+    fetch("/api/admin/gyms", { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.gyms)) return;
+        const map = new Map<string, { id: string; portalUsername: string; name: string; branches: string[] }>();
+        for (const g of data.gyms) {
+          if (!g?.owner?.id) continue;
+          const prev = map.get(g.owner.id);
+          if (prev) {
+            prev.branches.push(g.name);
+          } else {
+            map.set(g.owner.id, {
+              id: g.owner.id,
+              portalUsername: g.owner.portalUsername || "",
+              name: g.owner.name || g.ownerName || g.name,
+              branches: [g.name],
+            });
+          }
+        }
+        setExistingOwners(Array.from(map.values()));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   // Images
   const [logoUrl, setLogoUrl] = useState(initialData?.logoUrl || "");
@@ -202,6 +252,7 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
       setError("Full Address is required");
       return;
     }
+    const linkingExisting = loginLinkMode === "existing";
     const username = cleanUsername(ownerUsername);
     const trimmedPin = deskPin.trim();
     const activePassword = authMode === "PIN" ? "" : ownerPassword;
@@ -209,38 +260,47 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
     const passwordSet = activePassword.length > 0;
     const pinSet = activePin.length > 0;
     const anyCredential = ownerUsername.trim().length > 0 || passwordSet || pinSet;
-    const requireCredentials = !isEdit || (!hasExistingLogin && anyCredential);
+    const requireCredentials = !linkingExisting && (!isEdit || (!hasExistingLogin && anyCredential));
 
-    if (requireCredentials && !username) {
-      setError("Portal Username / ID must be 3 to 64 characters with no spaces (symbols allowed).");
+    if (linkingExisting && !existingOwnerId.trim()) {
+      setError("Select an existing partner gym login to link this branch.");
       return;
     }
-    if (hasExistingLogin && !username) {
-      setError("Username must be 3 to 64 characters, with no spaces. Symbols are allowed.");
-      return;
-    }
-    if (passwordSet && (activePassword.length < 8 || activePassword.length > 72)) {
-      setError("Manager password must be 8 to 72 characters.");
-      return;
-    }
-    if (pinSet && (activePin.length < 4 || activePin.length > 72)) {
-      setError("Quick Desk PIN must be at least 4 characters (e.g. 4 to 6 digits).");
-      return;
-    }
-    if (requireCredentials) {
-      if (authMode === "PASSWORD" && !passwordSet) {
-        setError("Manager password of 8 to 72 characters is required for Password Only mode.");
+    if (!linkingExisting) {
+      if (requireCredentials && !username) {
+        setError("Portal Username / ID must be 3 to 64 characters with no spaces (symbols allowed).");
         return;
       }
-      if (authMode === "PIN" && !pinSet) {
-        setError("Quick Desk PIN (4 to 6 digits) is required for PIN Only mode.");
+      if (hasExistingLogin && !username) {
+        setError("Username must be 3 to 64 characters, with no spaces. Symbols are allowed.");
         return;
       }
-      if (authMode === "BOTH" && !passwordSet && !pinSet) {
-        setError("Set a Manager Password (8–72 chars), a Quick Desk PIN (4–6 digits), or both.");
+      if (passwordSet && (activePassword.length < 8 || activePassword.length > 72)) {
+        setError("Manager password must be 8 to 72 characters.");
         return;
+      }
+      if (pinSet && (activePin.length < 4 || activePin.length > 72)) {
+        setError("Quick Desk PIN must be at least 4 characters (e.g. 4 to 6 digits).");
+        return;
+      }
+      if (requireCredentials) {
+        if (authMode === "PASSWORD" && !passwordSet) {
+          setError("Manager password of 8 to 72 characters is required for Password Only mode.");
+          return;
+        }
+        if (authMode === "PIN" && !pinSet) {
+          setError("Quick Desk PIN (4 to 6 digits) is required for PIN Only mode.");
+          return;
+        }
+        if (authMode === "BOTH" && !passwordSet && !pinSet) {
+          setError("Set a Manager Password (8–72 chars), a Quick Desk PIN (4–6 digits), or both.");
+          return;
+        }
       }
     }
+
+    const hasDayOverrides = Object.values(dayOverrides).some((d) => d && (d.closed || Array.isArray(d.slots)));
+    const slotsPayload = hasDayOverrides ? { default: slots, days: dayOverrides } : slots;
 
     setSaving(true);
     try {
@@ -252,11 +312,12 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
         // Internal Admin (* star)
         customGymId: customGymId.trim() || undefined,
         ownerName: ownerName.trim() || undefined,
-        ownerUsername: username || undefined,
-        ownerPassword: activePassword || undefined,
-        ownerPasskey: activePin || undefined,
-        ownerPin: activePin || undefined,
-        deskPin: trimmedPin || undefined,
+        existingOwnerId: linkingExisting ? existingOwnerId.trim() : undefined,
+        ownerUsername: linkingExisting ? undefined : (username || undefined),
+        ownerPassword: linkingExisting ? undefined : (activePassword || undefined),
+        ownerPasskey: linkingExisting ? undefined : (activePin || undefined),
+        ownerPin: linkingExisting ? undefined : (activePin || undefined),
+        deskPin: linkingExisting ? undefined : (trimmedPin || undefined),
         authMode,
         bankDetails,
         cappingMode,
@@ -285,7 +346,7 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
         weekdayHours: weekdayHours.trim(),
         weekendHours: weekendHours.trim(),
         facilities,
-        slots,
+        slots: slotsPayload,
         logoUrl: logoUrl.trim() || null,
         exteriorImageUrl: exteriorImageUrl.trim() || null,
         interiorImageUrls: interiorImageUrls.map(u => u.trim()).filter(Boolean),
@@ -307,15 +368,19 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
         throw new Error(resJson.message || "Failed to save gym profile");
       }
 
-      const gaveLogin = !isEdit || passwordSet || pinSet || (!hasExistingLogin && Boolean(username));
-      if (gaveLogin) {
-        const secretMsg =
-          authMode === "PIN"
-            ? "Quick Desk PIN"
-            : authMode === "PASSWORD"
-              ? "password"
-              : "password or Quick Desk PIN";
-        window.alert(`Give the gym owner the username and ${secretMsg} from this form. They sign in on the gym portal with that username and secret. No email code is sent.`);
+      if (linkingExisting) {
+        window.alert(resJson.message || "Branch linked to existing partner login. Both branches now appear under that partner dashboard.");
+      } else {
+        const gaveLogin = !isEdit || passwordSet || pinSet || (!hasExistingLogin && Boolean(username));
+        if (gaveLogin) {
+          const secretMsg =
+            authMode === "PIN"
+              ? "Quick Desk PIN"
+              : authMode === "PASSWORD"
+                ? "password"
+                : "password or Quick Desk PIN";
+          window.alert(`Give the gym owner the username and ${secretMsg} from this form. They sign in on the gym portal with that username and secret. No email code is sent.`);
+        }
       }
       onSuccess();
       onClose();
@@ -405,6 +470,62 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
                   className="w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+              {/* Branch Account Ownership Mode */}
+              <div className="md:col-span-2 bg-slate-800/60 p-3.5 rounded-xl border border-slate-700/60 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-200 uppercase">
+                      * Partner Login Account (Single vs Multi-Branch)
+                    </label>
+                    <span className="text-[11px] text-slate-400">
+                      Create a standalone login or link this branch to an existing partner so they share one dashboard.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-700 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setLoginLinkMode("new")}
+                      className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${
+                        loginLinkMode === "new" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {hasExistingLogin ? "Current / Edit Login" : "New Partner Login"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLoginLinkMode("existing")}
+                      className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${
+                        loginLinkMode === "existing" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      Link Existing Branch Owner
+                    </button>
+                  </div>
+                </div>
+
+                {loginLinkMode === "existing" && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-emerald-300 uppercase mb-1">
+                      Select Existing Partner Login
+                    </label>
+                    <select
+                      value={existingOwnerId}
+                      onChange={(e) => setExistingOwnerId(e.target.value)}
+                      className="w-full px-4 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      <option value="">Choose an existing partner account...</option>
+                      {existingOwners.map((owner) => (
+                        <option key={owner.id} value={owner.id}>
+                          {owner.portalUsername || owner.name} — {owner.branches.join(", ")}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {loginLinkMode === "new" && (
+                <>
               {/* Login Method / Auth Mode Selection */}
               <div className="md:col-span-2 bg-slate-800/60 p-3.5 rounded-xl border border-slate-700/60">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -500,6 +621,8 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
                     className="w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono tracking-widest"
                   />
                 </div>
+              )}
+                </>
               )}
             </div>
             <p className="text-[11px] text-slate-400 -mt-2">
@@ -934,7 +1057,7 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">
-                  Weekday Hours (Mon - Fri)
+                  Weekday Hours (Mon - Sat)
                 </label>
                 <input
                   type="text"
@@ -947,7 +1070,7 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">
-                  Weekend Hours (Sat - Sun)
+                  Weekend Hours (Sun)
                 </label>
                 <input
                   type="text"
@@ -1004,6 +1127,53 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
                 >
                   <Plus size={14} /> Add Slot
                 </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 bg-white p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] font-bold uppercase text-gray-600 mr-1">Weekly Closed / Off Days:</span>
+                {([
+                  { key: "mon", label: "Mon" },
+                  { key: "tue", label: "Tue" },
+                  { key: "wed", label: "Wed" },
+                  { key: "thu", label: "Thu" },
+                  { key: "fri", label: "Fri" },
+                  { key: "sat", label: "Sat" },
+                  { key: "sun", label: "Sun" },
+                ] as const).map((d) => {
+                  const isClosed = Boolean(dayOverrides[d.key]?.closed);
+                  return (
+                    <button
+                      key={d.key}
+                      type="button"
+                      onClick={() =>
+                        setDayOverrides((prev) => {
+                          const curr = prev[d.key];
+                          if (curr?.closed) {
+                            const next = { ...prev };
+                            if (Array.isArray(curr.slots)) {
+                              next[d.key] = { closed: false, slots: curr.slots };
+                            } else {
+                              delete next[d.key];
+                            }
+                            return next;
+                          }
+                          return {
+                            ...prev,
+                            [d.key]: { ...(curr ?? {}), closed: true },
+                          };
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                        isClosed
+                          ? "bg-red-600 text-white border-red-600"
+                          : "bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100"
+                      }`}
+                    >
+                      {d.label} {isClosed ? "(Off)" : ""}
+                    </button>
+                  );
+                })}
+                <span className="text-[11px] text-gray-500 ml-auto">Click &ldquo;Slots&rdquo; in the gym list to set per-day custom slot times.</span>
               </div>
 
               <div className="space-y-2">

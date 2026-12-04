@@ -59,12 +59,20 @@ const KNOW = [
   { icon: "shirt-outline" as const, title: "Gym etiquette", body: "Clean footwear and gym attire." },
 ];
 
+type DayKey = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
+
 interface DayChip {
   id: string;
   day: string;
+  dayKey: DayKey;
   dateNum: number;
   month: string;
   iso: string;
+}
+
+interface DaySchedule {
+  closed: boolean;
+  slots: { startTime?: string; endTime?: string }[];
 }
 
 interface SlotView {
@@ -75,18 +83,25 @@ interface SlotView {
   minutes: number;
 }
 
+const WEEKDAY_KEYS: DayKey[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
 function buildDates(): DayChip[] {
   const list: DayChip[] = [];
   const now = new Date();
   for (let i = 0; i < 7; i += 1) {
-    const d = new Date(now);
-    d.setDate(now.getDate() + i);
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, 12, 0, 0, 0);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const id = `${yyyy}-${mm}-${dd}`;
     list.push({
-      id: d.toISOString().split("T")[0],
+      id,
       day: d.toLocaleDateString("en-US", { weekday: "short" }),
+      dayKey: WEEKDAY_KEYS[d.getDay()],
       dateNum: d.getDate(),
       month: d.toLocaleDateString("en-US", { month: "short" }),
-      iso: d.toISOString(),
+      // Anchor at noon IST so UTC conversion never shifts the booked calendar day backward or forward.
+      iso: `${id}T12:00:00+05:30`,
     });
   }
   return list;
@@ -165,7 +180,8 @@ export default function BookingModal({
   const insets = useSafeAreaInsets();
   const [dates, setDates] = useState<DayChip[]>(() => buildDates());
   const [selectedDateId, setSelectedDateId] = useState(dates[0]?.id || "");
-  const [slotSource, setSlotSource] = useState<string[]>(TIME_SLOTS);
+  const [defaultSlotSource, setDefaultSlotSource] = useState<string[]>(TIME_SLOTS);
+  const [daySchedules, setDaySchedules] = useState<Partial<Record<DayKey, DaySchedule>> | null>(null);
   const [selectedTime, setSelectedTime] = useState("");
   const [internalLoading, setInternalLoading] = useState(false);
   const patient = usePatientHint(internalLoading);
@@ -183,12 +199,18 @@ export default function BookingModal({
   useEffect(() => {
     if (!visible || !gym?.id) return;
     let cancelled = false;
-    setSlotSource(TIME_SLOTS);
+    setDefaultSlotSource(TIME_SLOTS);
+    setDaySchedules(null);
     apiFetch(`/api/gyms/${encodeURIComponent(gym.id)}`, { silent: true })
-      .then((data: { slots?: { startTime?: string; endTime?: string }[] }) => {
-        if (cancelled || !Array.isArray(data?.slots)) return;
-        const labels = data.slots.map((slot) => slotChoiceLabel(slot)).filter((label) => label.length > 0);
-        if (labels.length > 0) setSlotSource(labels);
+      .then((data: { slots?: { startTime?: string; endTime?: string }[]; daySchedules?: Partial<Record<DayKey, DaySchedule>> }) => {
+        if (cancelled) return;
+        if (Array.isArray(data?.slots)) {
+          const labels = data.slots.map((slot) => slotChoiceLabel(slot)).filter((label) => label.length > 0);
+          if (labels.length > 0) setDefaultSlotSource(labels);
+        }
+        if (data?.daySchedules && typeof data.daySchedules === "object") {
+          setDaySchedules(data.daySchedules);
+        }
       })
       .catch(() => {});
     return () => {
@@ -203,6 +225,18 @@ export default function BookingModal({
     const now = new Date();
     return start <= now.getHours() * 60 + now.getMinutes();
   };
+
+  const selectedDay = dates.find((day) => day.id === selectedDateId);
+  const activeDaySchedule = selectedDay && daySchedules ? daySchedules[selectedDay.dayKey] : undefined;
+  const isClosedDay = Boolean(activeDaySchedule?.closed);
+
+  const slotSource = useMemo(() => {
+    if (isClosedDay) return [];
+    if (activeDaySchedule && Array.isArray(activeDaySchedule.slots)) {
+      return activeDaySchedule.slots.map((slot) => slotChoiceLabel(slot)).filter((label) => label.length > 0);
+    }
+    return defaultSlotSource;
+  }, [isClosedDay, activeDaySchedule, defaultSlotSource]);
 
   const slots = useMemo(() => slotSource.map(viewSlot), [slotSource]);
   const morning = slots.filter((slot) => slot.minutes < 12 * 60);
@@ -231,13 +265,13 @@ export default function BookingModal({
   const visitsLeft = Math.max(0, Math.min(visitsRemaining, visitTotal));
   const hasInsufficientCredits = isCashVenue ? cashBalance < cashCost : !isMandatoryVisit && availableCredits < creditCost;
   const selected = slots.find((slot) => slot.label === selectedTime) || null;
-  const selectedPassed = !selected || isTimeSlotPassed(selected.label, selectedDateId);
-  const selectedDay = dates.find((day) => day.id === selectedDateId);
+  const selectedPassed = isClosedDay || !selected || isTimeSlotPassed(selected.label, selectedDateId);
   const busy = loading || internalLoading;
   const creditsAfter = Math.max(0, availableCredits - creditCost);
   const cashAfter = Math.max(0, cashBalance - cashCost);
 
   const subtitle = (() => {
+    if (isClosedDay) return "Gym closed on this day";
     if (!selected || selectedPassed || !selectedDay) return "Pick a time";
     const range = selected.endLabel ? `${selected.clock} ${selected.period} – ${selected.endLabel}` : `${selected.clock} ${selected.period}`.trim();
     const when = `${selectedDay.day} ${selectedDay.dateNum} ${selectedDay.month} · ${range}`;
@@ -245,11 +279,13 @@ export default function BookingModal({
     return `${when} · ${creditsAfter} credits left`;
   })();
 
-  const buttonLabel = isMandatoryVisit
-    ? "Confirm visit"
-    : isCashVenue
-      ? `Book with ₹${cashCost}`
-      : `Book with ${creditCost} credits`;
+  const buttonLabel = isClosedDay
+    ? "Closed on this day"
+    : isMandatoryVisit
+      ? "Confirm visit"
+      : isCashVenue
+        ? `Book with ₹${cashCost}`
+        : `Book with ${creditCost} credits`;
 
   const cutoff = selected && !selectedPassed ? cancelCutoff(selected) : null;
   const comesBack = isMandatoryVisit ? "visit comes" : isCashVenue ? "booking comes" : "credits come";
@@ -392,22 +428,41 @@ export default function BookingModal({
             >
               {dates.map((day) => {
                 const on = selectedDateId === day.id;
+                const dayOff = Boolean(daySchedules?.[day.dayKey]?.closed);
                 return (
-                  <Pressable key={day.id} onPress={() => setSelectedDateId(day.id)} style={[styles.date, on && styles.dateOn]}>
+                  <Pressable key={day.id} onPress={() => setSelectedDateId(day.id)} style={[styles.date, on && styles.dateOn, dayOff && !on && styles.dateClosedChip]}>
                     <Text style={[styles.dateSmall, on && styles.dateOnText]}>{day.day}</Text>
                     <Text style={[styles.dateNum, on && styles.dateOnText]}>{day.dateNum}</Text>
-                    <Text style={[styles.dateSmall, on && styles.dateOnMuted]}>{day.month}</Text>
+                    <Text style={[styles.dateSmall, on && styles.dateOnMuted]}>{dayOff ? "Off" : day.month}</Text>
                   </Pressable>
                 );
               })}
             </ScrollView>
 
             <Text style={styles.sec}>Time</Text>
-            {renderGroup("Morning", "sunny-outline", morning)}
-            {renderGroup("Evening", "moon-outline", evening)}
-            {morning.length + evening.length > 0 && morning.concat(evening).every((slot) => isTimeSlotPassed(slot.label, selectedDateId)) ? (
-              <Text style={styles.passedNote}>Today's slots have passed. Pick another day.</Text>
-            ) : null}
+            {isClosedDay ? (
+              <View style={styles.closedBox}>
+                <View style={styles.closedIconWrap}>
+                  <Ionicons name="moon-outline" size={22} color={AMBER} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.closedTitle}>Closed on {selectedDay?.day || "this day"}</Text>
+                  <Text style={styles.closedBody}>
+                    This gym has a weekly off on {selectedDay?.day || "this day"}. Pick another day above to book your workout.
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <>
+                {renderGroup("Morning", "sunny-outline", morning)}
+                {renderGroup("Evening", "moon-outline", evening)}
+                {morning.length + evening.length === 0 ? (
+                  <Text style={styles.passedNote}>No slots available on this day. Pick another day.</Text>
+                ) : morning.concat(evening).every((slot) => isTimeSlotPassed(slot.label, selectedDateId)) ? (
+                  <Text style={styles.passedNote}>Today's slots have passed. Pick another day.</Text>
+                ) : null}
+              </>
+            )}
 
             <View style={styles.free}>
               <Ionicons name="shield-checkmark-outline" size={20} color={AMBER} />
@@ -577,6 +632,27 @@ const styles = StyleSheet.create({
   dateNum: { fontSize: 22, letterSpacing: -0.5, color: INK, fontWeight: "700", marginVertical: 2 },
   dateOnText: { color: "#ffffff" },
   dateOnMuted: { color: "#ffffff", opacity: 0.8 },
+  dateClosedChip: { opacity: 0.65, backgroundColor: "#F9FAFB" },
+  closedBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    backgroundColor: ATINT,
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  closedIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  closedTitle: { fontSize: 15, fontWeight: "700", color: INK, marginBottom: 4 },
+  closedBody: { fontSize: 13, color: AMBER, lineHeight: 19 },
   group: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10, marginTop: 6 },
   groupText: { color: MUTE, fontSize: 13, fontWeight: "600" },
   slotRow: { flexDirection: "row", gap: 10, marginBottom: 10 },

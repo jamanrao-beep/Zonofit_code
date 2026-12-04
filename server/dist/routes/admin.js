@@ -358,10 +358,22 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
         // * star internal
         customGymId, ownerName, bankDetails, cappingMode, maxDailyVisits, maxSlotVisits, payoutModel, payoutCommissionRate, payoutFixedPerVisit, paymentCycle, isGstRegistered, gstNumber, invoicePrefix, 
         // public / user facing
-        name, description, address, city, state, landmark, googleMapsUrl, contactPhone, monthlyPrice, weekdayHours, weekendHours, facilities, slots, logoUrl, exteriorImageUrl, interiorImageUrls, lat, lng, isVerified, requiresVerification, isActive, ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode, } = req.body;
+        name, description, address, city, state, landmark, googleMapsUrl, contactPhone, monthlyPrice, weekdayHours, weekendHours, facilities, slots, logoUrl, exteriorImageUrl, interiorImageUrls, lat, lng, isVerified, requiresVerification, isActive, ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode, existingOwnerId, } = req.body;
         if (!name || !address) {
             res.status(400).json({ error: "ValidationError", message: "Gym Name and Full Address are required." });
             return;
+        }
+        const linkOwnerId = typeof existingOwnerId === "string" && existingOwnerId.trim() ? existingOwnerId.trim() : null;
+        let linkedOwnerRow = null;
+        if (linkOwnerId) {
+            linkedOwnerRow = await prisma_1.default.user.findUnique({
+                where: { id: linkOwnerId },
+                select: { id: true, portalUsername: true, name: true },
+            });
+            if (!linkedOwnerRow) {
+                res.status(404).json({ error: "NotFound", message: "Selected partner login account was not found." });
+                return;
+            }
         }
         const creds = (0, gymOwner_1.readOwnerCredentials)({ ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode });
         if (!creds.ok) {
@@ -369,24 +381,26 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
             return;
         }
         const { username: loginUsername, password: loginPassword, passkey: loginPasskey, authMode: gymAuthMode } = creds.value;
-        if (!loginUsername) {
-            res.status(400).json({
-                error: "OwnerLoginRequired",
-                message: "Set a portal username or Gym ID for partner login.",
-            });
-            return;
-        }
-        if (gymAuthMode === "PASSWORD" && !loginPassword) {
-            res.status(400).json({ error: "OwnerLoginRequired", message: "Password of 8 to 72 characters is required for password login mode." });
-            return;
-        }
-        if (gymAuthMode === "PIN" && !loginPasskey) {
-            res.status(400).json({ error: "OwnerLoginRequired", message: "A 4 to 6 digit desk PIN is required for PIN login mode." });
-            return;
-        }
-        if (gymAuthMode === "BOTH" && !loginPassword && !loginPasskey) {
-            res.status(400).json({ error: "OwnerLoginRequired", message: "Provide at least a password or a desk PIN (or both)." });
-            return;
+        if (!linkedOwnerRow) {
+            if (!loginUsername) {
+                res.status(400).json({
+                    error: "OwnerLoginRequired",
+                    message: "Set a portal username or Gym ID for partner login.",
+                });
+                return;
+            }
+            if (gymAuthMode === "PASSWORD" && !loginPassword) {
+                res.status(400).json({ error: "OwnerLoginRequired", message: "Password of 8 to 72 characters is required for password login mode." });
+                return;
+            }
+            if (gymAuthMode === "PIN" && !loginPasskey) {
+                res.status(400).json({ error: "OwnerLoginRequired", message: "A 4 to 6 digit desk PIN is required for PIN login mode." });
+                return;
+            }
+            if (gymAuthMode === "BOTH" && !loginPassword && !loginPasskey) {
+                res.status(400).json({ error: "OwnerLoginRequired", message: "Provide at least a password or a desk PIN (or both)." });
+                return;
+            }
         }
         const priceM = asInt(monthlyPrice, 3000);
         // Derive credit cost using PRD v2.0 Formula: U = M / 25, 1 Credit = ₹10
@@ -419,12 +433,14 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
         let owner;
         try {
             const created = await prisma_1.default.$transaction(async (tx) => {
-                const gymOwner = await (0, gymOwner_1.createGymOwner)(tx, {
-                    username: loginUsername,
-                    password: loginPassword,
-                    passkey: loginPasskey,
-                    name: ownerDisplayName,
-                });
+                const gymOwner = linkedOwnerRow
+                    ? linkedOwnerRow
+                    : await (0, gymOwner_1.createGymOwner)(tx, {
+                        username: loginUsername,
+                        password: loginPassword,
+                        passkey: loginPasskey,
+                        name: ownerDisplayName,
+                    });
                 const createdGym = await tx.gym.create({
                     data: {
                         customGymId: finalCustomId,
@@ -450,10 +466,10 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
                         ownerId: gymOwner.id,
                         ownerName: ownerDisplayName,
                         bankDetailsJson: bankDetails ? (typeof bankDetails === "string" ? bankDetails : JSON.stringify(bankDetails)) : null,
-                        logoUrl: logoUrl || null,
-                        exteriorImageUrl: exteriorImageUrl || null,
-                        interiorImageUrls: interiorList,
-                        imageUrls: [exteriorImageUrl, logoUrl, ...interiorList].filter(Boolean),
+                        logoUrl: (0, uploads_1.normalizeMediaUrl)(logoUrl),
+                        exteriorImageUrl: (0, uploads_1.normalizeMediaUrl)(exteriorImageUrl),
+                        interiorImageUrls: (0, uploads_1.normalizeMediaList)(interiorList),
+                        imageUrls: (0, uploads_1.normalizeMediaList)([exteriorImageUrl, logoUrl, ...interiorList]),
                         payoutModel: finalPayoutModel,
                         payoutCommissionRate: finalCommRate,
                         payoutFixedPerVisit: finalFixedPayout,
@@ -508,7 +524,9 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
         res.status(201).json({
             gym,
             owner: { id: owner.id, name: owner.name, portalUsername: owner.portalUsername },
-            message: "Gym created. Give the owner the username, password, and passkey you set. They sign in on the gym portal with the username and either secret. No email code is sent.",
+            message: linkedOwnerRow
+                ? `Branch created and linked to partner login (${owner.portalUsername || owner.name}).`
+                : "Gym created. Give the owner the username and secret you set. They sign in on the gym portal with it.",
         });
     }
     catch (err) {
@@ -520,7 +538,8 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
 router.put("/gyms/:id/slots", auth_1.requireAuth, requireAdmin, async (req, res) => {
     try {
         const gymId = req.params.id;
-        const storedSlots = (0, gymCommercial_1.slotsPayloadToJson)(req.body?.slots);
+        const rawSchedule = req.body?.schedule !== undefined ? req.body.schedule : req.body?.slots;
+        const storedSlots = (0, gymCommercial_1.slotsPayloadToJson)(rawSchedule);
         if (!storedSlots.ok) {
             res.status(400).json({ error: "InvalidSlots", message: storedSlots.message });
             return;
@@ -554,11 +573,19 @@ router.put("/gyms/:id/slots", auth_1.requireAuth, requireAdmin, async (req, res)
 router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
     try {
         const gymId = req.params.id;
-        const { customGymId, ownerName, bankDetails, cappingMode, maxDailyVisits, maxSlotVisits, payoutModel, payoutCommissionRate, payoutFixedPerVisit, paymentCycle, isGstRegistered, gstNumber, invoicePrefix, name, description, address, city, state, landmark, googleMapsUrl, contactPhone, monthlyPrice, weekdayHours, weekendHours, facilities, slots, logoUrl, exteriorImageUrl, interiorImageUrls, lat, lng, isVerified, requiresVerification, isActive, ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode, deskPin, } = req.body;
+        const { customGymId, ownerName, bankDetails, cappingMode, maxDailyVisits, maxSlotVisits, payoutModel, payoutCommissionRate, payoutFixedPerVisit, paymentCycle, isGstRegistered, gstNumber, invoicePrefix, name, description, address, city, state, landmark, googleMapsUrl, contactPhone, monthlyPrice, weekdayHours, weekendHours, facilities, slots, logoUrl, exteriorImageUrl, interiorImageUrls, lat, lng, isVerified, requiresVerification, isActive, ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode, deskPin, existingOwnerId, } = req.body;
         const existingGym = await prisma_1.default.gym.findUnique({ where: { id: gymId } });
         if (!existingGym) {
             res.status(404).json({ error: "NotFound", message: "Gym not found" });
             return;
+        }
+        const linkOwnerId = typeof existingOwnerId === "string" && existingOwnerId.trim() ? existingOwnerId.trim() : null;
+        if (linkOwnerId) {
+            const targetOwner = await prisma_1.default.user.findUnique({ where: { id: linkOwnerId }, select: { id: true } });
+            if (!targetOwner) {
+                res.status(404).json({ error: "NotFound", message: "Selected partner login account was not found." });
+                return;
+            }
         }
         const priceM = monthlyPrice !== undefined ? asInt(monthlyPrice, existingGym.monthlyPrice ?? 3000) : existingGym.monthlyPrice;
         const derivedCreditCost = priceM ? Math.max(1, Math.round(priceM / 25 / 10)) : existingGym.creditCost;
@@ -570,7 +597,7 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
         const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT" ? asFloat(payoutFixedPerVisit, existingGym.payoutFixedPerVisit ?? Math.round(((priceM || 3000) / 30) * 0.8)) : null;
         const latVal = lat !== undefined ? parseFloat(lat) : existingGym.lat;
         const lngVal = lng !== undefined ? parseFloat(lng) : existingGym.lng;
-        let ownerId = existingGym.ownerId;
+        let ownerId = linkOwnerId || existingGym.ownerId;
         const creds = (0, gymOwner_1.readOwnerCredentials)({ ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode: authMode || existingGym.authMode });
         if (!creds.ok) {
             res.status(400).json({ error: "OwnerLoginRequired", message: creds.message });
@@ -615,7 +642,10 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
         try {
             gym = await prisma_1.default.$transaction(async (tx) => {
                 const nextName = typeof ownerName === "string" && ownerName.trim() ? ownerName.trim() : undefined;
-                if (!ownerId && nextUsername && (nextPassword || nextPasskey)) {
+                if (linkOwnerId) {
+                    ownerId = linkOwnerId;
+                }
+                else if (!ownerId && nextUsername && (nextPassword || nextPasskey)) {
                     const createdOwner = await (0, gymOwner_1.createGymOwner)(tx, {
                         username: nextUsername,
                         password: nextPassword,
@@ -664,14 +694,14 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
                         contactEmail: existingGym.contactEmail,
                         ownerName: ownerName !== undefined ? ownerName : existingGym.ownerName,
                         bankDetailsJson: bankDetails !== undefined ? (typeof bankDetails === "string" ? bankDetails : JSON.stringify(bankDetails)) : existingGym.bankDetailsJson,
-                        logoUrl: logoUrl !== undefined ? logoUrl : existingGym.logoUrl,
-                        exteriorImageUrl: exteriorImageUrl !== undefined ? exteriorImageUrl : existingGym.exteriorImageUrl,
-                        interiorImageUrls: interiorImageUrls !== undefined ? (Array.isArray(interiorImageUrls) ? interiorImageUrls : [interiorImageUrls]) : (existingGym.interiorImageUrls ?? []),
-                        imageUrls: [
-                            exteriorImageUrl || existingGym.exteriorImageUrl,
-                            logoUrl || existingGym.logoUrl,
+                        logoUrl: logoUrl !== undefined ? (0, uploads_1.normalizeMediaUrl)(logoUrl) : (0, uploads_1.normalizeMediaUrl)(existingGym.logoUrl),
+                        exteriorImageUrl: exteriorImageUrl !== undefined ? (0, uploads_1.normalizeMediaUrl)(exteriorImageUrl) : (0, uploads_1.normalizeMediaUrl)(existingGym.exteriorImageUrl),
+                        interiorImageUrls: interiorImageUrls !== undefined ? (0, uploads_1.normalizeMediaList)(interiorImageUrls) : (0, uploads_1.normalizeMediaList)(existingGym.interiorImageUrls),
+                        imageUrls: (0, uploads_1.normalizeMediaList)([
+                            exteriorImageUrl !== undefined ? exteriorImageUrl : existingGym.exteriorImageUrl,
+                            logoUrl !== undefined ? logoUrl : existingGym.logoUrl,
                             ...(Array.isArray(interiorImageUrls) ? interiorImageUrls : (Array.isArray(existingGym.interiorImageUrls) ? existingGym.interiorImageUrls : []))
-                        ].filter(Boolean),
+                        ]),
                         payoutModel: finalPayoutModel,
                         payoutCommissionRate: finalCommRate,
                         payoutFixedPerVisit: finalFixedPayout,
