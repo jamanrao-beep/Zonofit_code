@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, Image, Pressable, Dimensions, StatusBar, StyleSheet, Alert, Linking, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, Image, Pressable, Dimensions, StatusBar, StyleSheet, Alert, Linking, ActivityIndicator, Modal } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -94,6 +94,8 @@ export default function GymDetailScreen() {
   const [loaded, setLoaded] = useState(false);
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [showConfirmedModal, setShowConfirmedModal] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const lightboxScrollRef = useRef<ScrollView>(null);
   const [openingNext, setOpeningNext] = useState(false);
   const openingNextLock = useRef(false);
 
@@ -143,8 +145,8 @@ export default function GymDetailScreen() {
   const visitCredits = typeof live?.creditCost === "number" ? live.creditCost : 0;
   const reviewCount = live?.totalRatings || 0;
   const hours = [
-    live?.weekdayHours?.trim() ? { label: "Weekdays", value: live.weekdayHours.trim() } : null,
-    live?.weekendHours?.trim() ? { label: "Weekends", value: live.weekendHours.trim() } : null,
+    live?.weekdayHours?.trim() ? { label: "Mon – Sat", value: live.weekdayHours.trim() } : null,
+    live?.weekendHours?.trim() ? { label: "Sunday", value: live.weekendHours.trim() } : null,
   ].filter((row): row is { label: string; value: string } => Boolean(row));
   if (hours.length === 0 && live?.openingTime && live?.closingTime) {
     hours.push({ label: "Hours", value: `${live.openingTime} – ${live.closingTime}` });
@@ -302,8 +304,16 @@ export default function GymDetailScreen() {
               }}
               scrollEventThrottle={16}
             >
-              {photos.map((img) => (
-                <Image key={img} source={{ uri: img }} style={{ width, height: 260 }} resizeMode="cover" />
+              {photos.map((img, idx) => (
+                <Pressable
+                  key={img}
+                  onPress={() => {
+                    setActiveImage(idx);
+                    setLightboxOpen(true);
+                  }}
+                >
+                  <Image source={{ uri: img }} style={{ width, height: 260 }} resizeMode="cover" />
+                </Pressable>
               ))}
             </ScrollView>
           ) : (
@@ -475,8 +485,16 @@ export default function GymDetailScreen() {
             <View style={{ marginBottom: 24 }}>
               <Text style={{ fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 12 }}>Photos</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-                {photos.map((photo) => (
-                  <Image key={photo} source={{ uri: photo }} style={{ width: 132, height: 88, borderRadius: 14, backgroundColor: '#E7F3EA' }} />
+                {photos.map((photo, idx) => (
+                  <Pressable
+                    key={photo}
+                    onPress={() => {
+                      setActiveImage(idx);
+                      setLightboxOpen(true);
+                    }}
+                  >
+                    <Image source={{ uri: photo }} style={{ width: 132, height: 88, borderRadius: 14, backgroundColor: '#E7F3EA' }} />
+                  </Pressable>
                 ))}
               </ScrollView>
             </View>
@@ -673,6 +691,74 @@ export default function GymDetailScreen() {
         availableCredits={credits}
         cashBalance={cashBalance}
       />
+
+      <Modal
+        visible={lightboxOpen && photos.length > 0}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLightboxOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: '#000000' }}>
+          <View
+            style={{
+              position: 'absolute',
+              top: Math.max(insets.top, 16),
+              left: 16,
+              right: 16,
+              zIndex: 20,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <View style={{ backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                {Math.min(activeImage + 1, photos.length)} / {photos.length}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setLightboxOpen(false)}
+              hitSlop={10}
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: 'rgba(255,255,255,0.16)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="close" size={22} color="#FFFFFF" />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            ref={lightboxScrollRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onLayout={() => {
+              if (activeImage > 0) {
+                lightboxScrollRef.current?.scrollTo({ x: activeImage * width, animated: false });
+              }
+            }}
+            onMomentumScrollEnd={(e) => {
+              const nextIdx = Math.round(e.nativeEvent.contentOffset.x / width);
+              setActiveImage(nextIdx);
+            }}
+          >
+            {photos.map((photo) => (
+              <View key={`full-${photo}`} style={{ width, flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 }}>
+                <Image
+                  source={{ uri: photo }}
+                  style={{ width: width - 16, height: '82%' }}
+                  resizeMode="contain"
+                />
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </Modal>
 
       {confirmedBookingData && live && (
         <BookingConfirmedModal

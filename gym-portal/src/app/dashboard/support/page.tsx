@@ -71,8 +71,8 @@ export default function SupportPage() {
             </div>
             <h3 className="font-bold text-gray-900 text-base mb-1">Call Support</h3>
             <p className="text-sm text-gray-500 mb-2">Mon-Sat, 9am - 8pm</p>
-            <a href="tel:+919876543210" className="text-emerald-700 font-bold hover:underline text-base">
-              +91 98765 43210
+            <a href="tel:+919694979694" className="text-emerald-700 font-bold hover:underline text-base">
+              +91 96949 79694
             </a>
           </div>
           

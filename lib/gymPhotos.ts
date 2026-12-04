@@ -1,9 +1,15 @@
 /** Image links an admin saved for a gym. The app does not invent photos. */
 
+const GOOGLE_PHOTO_SIZE_RE = /(https?:\/\/[^/\s]*(?:googleusercontent\.com|ggpht\.com)\/[^\s?#=]+)=[whs]\d+[^\s/?#]*$/i;
+
 export function httpUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+  if (!trimmed) return null;
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)) return trimmed;
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  const googleMatch = trimmed.match(GOOGLE_PHOTO_SIZE_RE);
+  return googleMatch ? `${googleMatch[1]}=w1200` : trimmed;
 }
 
 export function stringList(value: unknown): string[] {

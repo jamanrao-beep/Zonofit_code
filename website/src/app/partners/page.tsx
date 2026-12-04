@@ -1,41 +1,75 @@
 "use client";
 
-import { Dumbbell, MapPin, Star, Activity, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Dumbbell, MapPin, Activity, Plus, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import Image from "next/image";
 import { GYM_URL } from "@/lib/urls";
 
-export default function PartnersPage() {
-  const gyms = [
-    {
-      name: "Iron Paradise Elite",
-      type: "Strength & Conditioning",
-      location: "Downtown",
-      rating: 4.9,
-      image: "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?q=80&w=2070&auto=format&fit=crop"
-    },
-    {
-      name: "Zenith Yoga Studio",
-      type: "Yoga & Pilates",
-      location: "Westside",
-      rating: 4.8,
-      image: "https://images.unsplash.com/photo-1545205597-3d9d02c29597?q=80&w=2070&auto=format&fit=crop"
-    },
-    {
-      name: "Velocity CrossFit",
-      type: "CrossFit",
-      location: "North District",
-      rating: 4.9,
-      image: "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?q=80&w=2070&auto=format&fit=crop"
-    },
-    {
-      name: "AquaFit Center",
-      type: "Swimming & Spa",
-      location: "South End",
-      rating: 4.7,
-      image: "https://images.unsplash.com/photo-1576013551627-0cc20b96c2a7?q=80&w=2070&auto=format&fit=crop"
-    }
+type NetworkGym = {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  landmark?: string | null;
+  category?: string;
+  facilities?: string[];
+  imageUrls?: string[];
+  exteriorImageUrl?: string | null;
+  logoUrl?: string | null;
+  creditCost?: number;
+};
+
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "https://api.zonofit.com").replace(/\/$/, "");
+const GOOGLE_PHOTO_SIZE_RE = /(https?:\/\/[^/\s]*(?:googleusercontent\.com|ggpht\.com)\/[^\s?#=]+)=[whs]\d+[^\s/?#]*$/i;
+
+function hdImageUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("data:image/")) return trimmed;
+  if (trimmed.startsWith("/uploads/")) return `${API_BASE}${trimmed}`;
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  const match = trimmed.match(GOOGLE_PHOTO_SIZE_RE);
+  return match ? `${match[1]}=w1200` : trimmed;
+}
+
+function primaryGymPhoto(gym: NetworkGym): string | null {
+  const candidates: unknown[] = [
+    gym.exteriorImageUrl,
+    ...(Array.isArray(gym.imageUrls) ? gym.imageUrls : []),
+    gym.logoUrl,
   ];
+  for (const item of candidates) {
+    const clean = hdImageUrl(item);
+    if (clean) return clean;
+  }
+  return null;
+}
+
+export default function PartnersPage() {
+  const [gyms, setGyms] = useState<NetworkGym[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_BASE}/api/gyms?city=Udaipur&limit=50`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
+      .then((data) => {
+        if (!active) return;
+        const list = Array.isArray(data?.gyms) ? data.gyms : [];
+        setGyms(list.filter((g: NetworkGym) => !/test arena/i.test(g.name)));
+      })
+      .catch(() => {
+        if (active) setGyms([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="relative min-h-[calc(100vh-80px)] overflow-hidden flex flex-col pt-24 pb-20">
@@ -44,49 +78,81 @@ export default function PartnersPage() {
       <div className="absolute bottom-[-20%] left-[-10%] w-[50%] h-[50%] rounded-full bg-blue-100/40 blur-[120px] pointer-events-none" />
 
       <div className="max-w-7xl mx-auto w-full px-6 relative z-10">
-        
+
         {/* Header */}
         <div className="text-center max-w-3xl mx-auto mb-16">
           <h1 className="text-4xl md:text-6xl font-bold text-black mb-6 tracking-tight">
-            The best gyms in town, <br />
+            Partner gyms in Udaipur, <br />
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-emerald-400">
-              all in one place.
+              all in one network.
             </span>
           </h1>
           <p className="text-lg text-gray-600">
-            From powerlifting to pilates, ZonoFit gives you access to a curated network of premium fitness partners.
+            Discover verified partner gyms added to ZonoFit with real photos, facilities, and digital check-in access.
           </p>
         </div>
 
         {/* Network Grid */}
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-20">
-          {gyms.map((gym, idx) => (
-            <div key={idx} className="glass rounded-3xl overflow-hidden border border-black/5 hover:-translate-y-2 transition-transform duration-300">
-              <div className="h-48 relative">
-                {/* Fallback to gray background if image fails to load during dev */}
-                <div className="absolute inset-0 bg-gray-200" /> 
-                <Image 
-                  src={gym.image} 
-                  alt={gym.name}
-                  fill
-                  className="object-cover relative z-10"
-                />
-                <div className="absolute top-3 right-3 z-20 bg-white/90 backdrop-blur-md px-2 py-1 rounded-lg flex items-center gap-1 text-sm font-bold text-black">
-                  <Star size={14} className="text-yellow-500 fill-yellow-500" />
-                  {gym.rating}
+        {loading ? (
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-20">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="glass rounded-3xl overflow-hidden border border-black/5 animate-pulse">
+                <div className="h-48 bg-emerald-100/60" />
+                <div className="p-5 space-y-2.5">
+                  <div className="h-5 w-3/4 bg-gray-200 rounded" />
+                  <div className="h-4 w-1/2 bg-gray-100 rounded" />
                 </div>
               </div>
-              <div className="p-5">
-                <h3 className="text-lg font-bold text-black mb-1">{gym.name}</h3>
-                <p className="text-sm text-emerald-600 font-medium mb-3">{gym.type}</p>
-                <div className="flex items-center gap-1 text-sm text-gray-500">
-                  <MapPin size={14} />
-                  {gym.location}
+            ))}
+          </div>
+        ) : (
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-20">
+            {gyms.map((gym) => {
+              const photo = brokenIds[gym.id] ? null : primaryGymPhoto(gym);
+              const area = gym.landmark?.trim() || gym.address?.split(",").slice(0, 2).join(", ") || gym.city;
+              const tags = Array.isArray(gym.facilities) ? gym.facilities.slice(0, 3) : [];
+              return (
+                <div key={gym.id} className="glass rounded-3xl overflow-hidden border border-black/5 hover:-translate-y-1.5 transition-transform duration-300 flex flex-col">
+                  <div className="h-52 relative bg-gradient-to-br from-emerald-800 to-emerald-950 flex items-center justify-center overflow-hidden">
+                    {photo ? (
+                      <img
+                        src={photo}
+                        alt={gym.name}
+                        loading="lazy"
+                        onError={() => setBrokenIds((prev) => ({ ...prev, [gym.id]: true }))}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Dumbbell size={44} className="text-emerald-300/80" />
+                    )}
+                    <div className="absolute top-3 left-3 z-20 bg-white/95 backdrop-blur-md px-2.5 py-1 rounded-full flex items-center gap-1 text-xs font-bold text-emerald-800 shadow-sm">
+                      <ShieldCheck size={13} className="text-emerald-700" />
+                      Partner Gym
+                    </div>
+                  </div>
+                  <div className="p-5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <h3 className="text-lg font-bold text-black mb-1 line-clamp-1">{gym.name}</h3>
+                      <div className="flex items-start gap-1 text-xs text-gray-500 mb-3">
+                        <MapPin size={13} className="shrink-0 mt-0.5 text-emerald-700" />
+                        <span className="line-clamp-2">{area}</span>
+                      </div>
+                    </div>
+                    {tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {tags.map((tag) => (
+                          <span key={tag} className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-100">
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Call to Action for Gym Owners */}
         <div className="glass rounded-3xl p-10 border border-emerald-500/20 bg-emerald-50/50 flex flex-col md:flex-row items-center justify-between gap-8">

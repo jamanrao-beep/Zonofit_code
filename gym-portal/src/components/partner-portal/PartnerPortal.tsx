@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/useAuthStore";
 import { COPY, type Lang } from "./copy";
-import { PARTNER_GYMS, SHOW_SAMPLE_GYMS } from "./network";
+import { PARTNER_GYMS, SHOW_SAMPLE_GYMS, pickGymImage, type PartnerGym } from "./network";
 import "./partner-portal.css";
 
 const ART = [
@@ -52,6 +52,8 @@ export function PartnerPortal({ fontClass }: { fontClass: string }) {
   const [opening, setOpening] = useState(false);
   const [bubbleOn, setBubbleOn] = useState(true);
   const [marqueePause, setMarqueePause] = useState(false);
+  const [liveGyms, setLiveGyms] = useState<PartnerGym[]>(PARTNER_GYMS);
+  const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({});
   const mascotRef = useRef<HTMLDivElement>(null);
   const pupilRef = useRef<SVGGElement>(null);
 
@@ -61,9 +63,49 @@ export function PartnerPortal({ fontClass }: { fontClass: string }) {
   const secretValid = secret.length >= secretMin && secret.length <= 72;
   const ready = usernameValid && secretValid;
   const charge = (usernameValid ? 50 : 0) + (secretValid ? 50 : 0);
-  const cards = useMemo(() => [...PARTNER_GYMS, ...PARTNER_GYMS], []);
+  const cards = useMemo(() => [...liveGyms, ...liveGyms], [liveGyms]);
   const quoteWords = t("q_text").split(" ");
   const quoteHits = new Set(t("q_hl").split("|"));
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/gyms?city=Udaipur&limit=50", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
+      .then((data) => {
+        if (!active) return;
+        const rows = Array.isArray(data?.gyms) ? data.gyms : [];
+        const mapped: PartnerGym[] = rows
+          .filter((g: any) => g && g.name && !/test arena/i.test(String(g.name)))
+          .map((g: any) => {
+            const areaRaw =
+              (typeof g.landmark === "string" && g.landmark.trim()) ||
+              (typeof g.address === "string" ? g.address.split(",").slice(0, 2).join(", ").trim() : "") ||
+              "Udaipur";
+            const allFacilities = Array.isArray(g.facilities)
+              ? g.facilities.filter((f: unknown): f is string => typeof f === "string" && f.trim().length > 0)
+              : [];
+            return {
+              id: g.id,
+              name: g.name,
+              area: areaRaw.replace(/,?\s*Udaipur.*$/i, "").trim() || areaRaw,
+              city: g.city || "Udaipur",
+              image: pickGymImage(g),
+              facilities: allFacilities.slice(0, 4),
+              equipment: [],
+              real: true,
+            };
+          });
+        if (mapped.length > 0) {
+          setLiveGyms(mapped);
+        }
+      })
+      .catch(() => {
+        // Keep seeded Udaipur partner gym list when offline or during build.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -383,27 +425,44 @@ export function PartnerPortal({ fontClass }: { fontClass: string }) {
             onTouchEnd={() => window.setTimeout(() => setMarqueePause(false), 1500)}
           >
             <div className="mqt">
-              {cards.map((gym, index) => (
-                <article className="gp" key={`${gym.name}-${index}`}>
-                  <div className="ph" style={{ background: ART[index % ART.length] }}>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" width="70" height="70">
-                      <path d="M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12" />
-                    </svg>
-                    <span className="pt">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" /></svg>
-                      {t("partner")}
-                    </span>
-                    {!gym.real && SHOW_SAMPLE_GYMS ? <span className="sm">{t("sample")}</span> : null}
-                  </div>
-                  <div className="bd">
-                    <b>{gym.name}</b>
-                    <small>{gym.area}, Udaipur</small>
-                    <div className="ch">
-                      {[...gym.facilities, ...gym.equipment].map((tag) => <span key={tag}>{tag}</span>)}
+              {cards.map((gym, index) => {
+                const photoKey = gym.id || gym.name;
+                const photoUrl = brokenPhotos[photoKey] ? null : gym.image;
+                return (
+                  <article className="gp" key={`${photoKey}-${index}`}>
+                    <div className="ph" style={{ background: ART[index % ART.length] }}>
+                      {photoUrl ? (
+                        <>
+                          <img
+                            src={photoUrl}
+                            alt={gym.name}
+                            className="ph-img"
+                            loading="lazy"
+                            onError={() => setBrokenPhotos((prev) => ({ ...prev, [photoKey]: true }))}
+                          />
+                          <div className="ph-scrim" />
+                        </>
+                      ) : (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" width="70" height="70">
+                          <path d="M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12" />
+                        </svg>
+                      )}
+                      <span className="pt">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" /></svg>
+                        {t("partner")}
+                      </span>
+                      {!gym.real && SHOW_SAMPLE_GYMS ? <span className="sm">{t("sample")}</span> : null}
                     </div>
-                  </div>
-                </article>
-              ))}
+                    <div className="bd">
+                      <b>{gym.name}</b>
+                      <small>{gym.area}, {gym.city || "Udaipur"}</small>
+                      <div className="ch">
+                        {[...gym.facilities, ...gym.equipment].map((tag) => <span key={tag}>{tag}</span>)}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
         </div>

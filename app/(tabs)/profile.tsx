@@ -147,7 +147,7 @@ export default function ProfileScreen() {
       mediaTypes: ["images"],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.5,
+      quality: 0.9,
     });
 
     if (!result.canceled && result.assets[0]) {
