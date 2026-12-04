@@ -1,40 +1,61 @@
 "use client";
 
 import GymGuard from "@/components/GymGuard";
+import BranchSwitcher, { BranchItem, readSavedBranch, saveActiveBranch } from "@/components/BranchSwitcher";
 import { useEffect, useState } from "react";
 
 export default function MembersPage() {
   const [members, setMembers] = useState<any[]>([]);
+  const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const [loading, setLoading] = useState(true);
 
+  const fetchMembers = async (branchId: string) => {
+    setLoading(true);
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const qs = branchId && branchId !== "all" ? `?gymId=${encodeURIComponent(branchId)}` : "";
+      const res = await fetch(`/api/gyms/analytics/members${qs}`, {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.members) setMembers(data.members);
+      if (Array.isArray(data.branches)) setBranches(data.branches);
+      if (typeof data.selectedGymId === "string") setSelectedBranchId(data.selectedGymId);
+    } catch (err) {
+      console.error("Failed to fetch members", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchMembers = async () => {
-      try {
-        const token = localStorage.getItem("zonofit_portal_token");
-        const res = await fetch("/api/gyms/analytics/members", {
-          headers: { "Authorization": `Bearer ${token}` }
-        });
-        const data = await res.json();
-        if (data.members) {
-          setMembers(data.members);
-        }
-      } catch (err) {
-        console.error("Failed to fetch members", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchMembers();
+    const initialBranch = readSavedBranch();
+    setSelectedBranchId(initialBranch);
+    fetchMembers(initialBranch);
   }, []);
+
+  const handleSelectBranch = (branchId: string) => {
+    setSelectedBranchId(branchId);
+    saveActiveBranch(branchId);
+    fetchMembers(branchId);
+  };
 
   return (
     <GymGuard>
       <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-6 md:py-10 min-w-0">
-        <div className="mb-6 sm:mb-8">
-          <h1 className="text-2xl sm:text-3xl font-bold text-black mb-1.5">Members</h1>
-          <p className="text-sm text-gray-600">
-            View and manage users acquired through the ZonoFit network.
-          </p>
+        <div className="mb-6 sm:mb-8 space-y-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-black mb-1.5">Members</h1>
+            <p className="text-sm text-gray-600">
+              View and manage users acquired through the ZonoFit network.
+            </p>
+          </div>
+          <BranchSwitcher
+            branches={branches}
+            selectedBranchId={selectedBranchId}
+            onSelect={handleSelectBranch}
+          />
         </div>
 
         {/* Mobile Member Cards */}

@@ -1,23 +1,30 @@
 "use client";
 
 import GymGuard from "@/components/GymGuard";
+import BranchSwitcher, { BranchItem, readSavedBranch, saveActiveBranch } from "@/components/BranchSwitcher";
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import InvoiceActions from "@/components/InvoiceActions";
 
 export default function PayoutsPage() {
   const [data, setData] = useState<any>(null);
+  const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [requesting, setRequesting] = useState(false);
 
-  const fetchPayouts = async () => {
+  const fetchPayouts = async (branchId = selectedBranchId) => {
+    setLoading(true);
     try {
       const token = localStorage.getItem("zonofit_portal_token");
-      const res = await fetch("/api/gyms/analytics/payouts", {
+      const qs = branchId && branchId !== "all" ? `?gymId=${encodeURIComponent(branchId)}` : "";
+      const res = await fetch(`/api/gyms/analytics/payouts${qs}`, {
         headers: { "Authorization": `Bearer ${token}` }
       });
       const result = await res.json();
       setData(result);
+      if (Array.isArray(result.branches)) setBranches(result.branches);
+      if (typeof result.selectedGymId === "string") setSelectedBranchId(result.selectedGymId);
     } catch (err) {
       console.error("Failed to fetch payouts", err);
     } finally {
@@ -26,8 +33,16 @@ export default function PayoutsPage() {
   };
 
   useEffect(() => {
-    fetchPayouts();
+    const initialBranch = readSavedBranch();
+    setSelectedBranchId(initialBranch);
+    fetchPayouts(initialBranch);
   }, []);
+
+  const handleSelectBranch = (branchId: string) => {
+    setSelectedBranchId(branchId);
+    saveActiveBranch(branchId);
+    fetchPayouts(branchId);
+  };
 
   const handleRequestPayout = async () => {
     const available = data?.pendingPayout || data?.earningsThisMonth || 0;
@@ -83,6 +98,14 @@ export default function PayoutsPage() {
           >
             <Plus size={18} /> {requesting ? "Requesting..." : "Request Payout"}
           </button>
+        </div>
+
+        <div className="mb-6">
+          <BranchSwitcher
+            branches={branches}
+            selectedBranchId={selectedBranchId}
+            onSelect={handleSelectBranch}
+          />
         </div>
 
         {/* Overview Cards */}

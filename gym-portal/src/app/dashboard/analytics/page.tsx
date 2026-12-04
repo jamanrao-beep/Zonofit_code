@@ -1,39 +1,60 @@
 "use client";
 
 import GymGuard from "@/components/GymGuard";
+import BranchSwitcher, { BranchItem, readSavedBranch, saveActiveBranch } from "@/components/BranchSwitcher";
 import { useEffect, useState } from "react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 export default function AnalyticsPage() {
   const [data, setData] = useState<any[]>([]);
+  const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const [loading, setLoading] = useState(true);
 
+  const fetchAnalytics = async (branchId: string) => {
+    setLoading(true);
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const qs = branchId && branchId !== "all" ? `?gymId=${encodeURIComponent(branchId)}` : "";
+      const res = await fetch(`/api/gyms/analytics/performance${qs}`, {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      const result = await res.json();
+      if (result.chartData) setData(result.chartData);
+      if (Array.isArray(result.branches)) setBranches(result.branches);
+      if (typeof result.selectedGymId === "string") setSelectedBranchId(result.selectedGymId);
+    } catch (err) {
+      console.error("Failed to fetch analytics", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchAnalytics = async () => {
-      try {
-        const token = localStorage.getItem("zonofit_portal_token");
-        const res = await fetch("/api/gyms/analytics/performance", {
-          headers: { "Authorization": `Bearer ${token}` }
-        });
-        const result = await res.json();
-        if (result.chartData) setData(result.chartData);
-      } catch (err) {
-        console.error("Failed to fetch analytics", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchAnalytics();
+    const initialBranch = readSavedBranch();
+    setSelectedBranchId(initialBranch);
+    fetchAnalytics(initialBranch);
   }, []);
+
+  const handleSelectBranch = (branchId: string) => {
+    setSelectedBranchId(branchId);
+    saveActiveBranch(branchId);
+    fetchAnalytics(branchId);
+  };
 
   return (
     <GymGuard>
       <div className="max-w-6xl mx-auto w-full px-6 py-10">
-        <div className="mb-8">
+        <div className="mb-6">
           <h1 className="text-3xl font-bold text-black mb-2">Performance Analytics</h1>
-          <p className="text-gray-600">
+          <p className="text-gray-600 mb-4">
             Deep dive into your conversion rates and member growth.
           </p>
+          <BranchSwitcher
+            branches={branches}
+            selectedBranchId={selectedBranchId}
+            onSelect={handleSelectBranch}
+          />
         </div>
 
         {loading ? (

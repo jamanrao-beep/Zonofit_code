@@ -392,11 +392,8 @@ router.get(
       return;
     }
 
-    // Count today's confirmed/checked-in bookings to derive available slots
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
+    // Count IST today's confirmed/checked-in bookings to derive available slots
+    const { start: todayStart, end: todayEnd } = kolkataDayBounds();
 
     const bookedToday = await prisma.booking.count({
       where: {
@@ -409,9 +406,12 @@ router.get(
     const { cappingMode, maxDailyVisits, maxSlotVisits, slotsJson, ...publicGym } = gym;
     const slots = publicBookingSlots(slotsJson);
     const daySchedules = publicBookingSchedule(slotsJson, gym.weekendHours);
-    const availableSlots = cappingMode === "PER_SLOT"
-      ? (maxSlotVisits ?? gym.totalSlots)
-      : Math.max(0, (maxDailyVisits ?? gym.totalSlots) - bookedToday);
+    const todaySchedule = slotsForDay(slotsJson, todayStart, gym.weekendHours);
+    const availableSlots = todaySchedule.closed
+      ? 0
+      : cappingMode === "PER_SLOT"
+        ? (maxSlotVisits ?? gym.totalSlots)
+        : Math.max(0, (maxDailyVisits ?? gym.totalSlots) - bookedToday);
     res.json({
       ...withHdGymMedia(publicGym),
       slots,
@@ -653,11 +653,12 @@ router.patch("/slots/:slotId", requireAuth, async (req: Request, res: Response):
 // ─── GET /api/gyms/today-visitors ─────────────────────────────────────────────
 router.get("/today-visitors", requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const gyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
-    if (gyms.length === 0) {
+    const allGyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
+    if (allGyms.length === 0) {
       res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
       return;
     }
+    const { branches: gyms, selectedGymId } = selectRequestedBranches(allGyms, req.query.gymId);
     const offset = typeof req.query.offset === "string" ? req.query.offset : 0;
     const targetDay = visitorDayBounds(offset);
     const bookings = await prisma.booking.findMany({
@@ -684,6 +685,8 @@ router.get("/today-visitors", requireAuth, async (req: Request, res: Response): 
       dateKey: targetDay.dateKey,
       isToday: targetDay.isToday,
       offset: targetDay.offset,
+      selectedGymId,
+      branches: allGyms.map((g) => ({ id: g.id, name: g.name })),
       gyms: gyms.map((gym) => {
         const dayInfo = slotsForDay(gym.slotsJson, targetDay.start, gym.weekendHours);
         const slots = dayInfo.slots;
@@ -745,6 +748,7 @@ router.get("/today-visitors", requireAuth, async (req: Request, res: Response): 
         return {
           id: gym.id,
           name: gym.name,
+          closedToday: dayInfo.closed,
           cappingMode: gym.cappingMode === "PER_SLOT" ? "PER_SLOT" : "DAILY_TOTAL",
           maxDailyVisits: gym.maxDailyVisits,
           maxSlotVisits: gym.maxSlotVisits,
@@ -1002,11 +1006,12 @@ router.get(
   requireAuth,
   async (req: Request, res: Response): Promise<void> => {
     try {
-      const gyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
-      if (gyms.length === 0) {
+      const allGyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
+      if (allGyms.length === 0) {
         res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
         return;
       }
+      const { branches: gyms, selectedGymId } = selectRequestedBranches(allGyms, req.query.gymId);
       const gymIds = gyms.map((g) => g.id);
 
       // Fetch members whose primary gym or gymPlan matches this gym (strictly excluding admins and gym owners)
@@ -1179,7 +1184,11 @@ router.get(
           };
         });
 
-      res.json({ members });
+      res.json({
+        members,
+        selectedGymId,
+        branches: allGyms.map((g) => ({ id: g.id, name: g.name })),
+      });
     } catch (err: any) {
       res.status(500).json({ error: "ServerError", message: err.message });
     }
@@ -1192,17 +1201,17 @@ router.get(
   requireAuth,
   async (req: Request, res: Response): Promise<void> => {
     try {
-      const gyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
-      if (gyms.length === 0) {
+      const allGyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
+      if (allGyms.length === 0) {
         res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
         return;
       }
+      const { branches: gyms, selectedGymId } = selectRequestedBranches(allGyms, req.query.gymId);
       const gymIds = gyms.map((g) => g.id);
 
-      // Total earnings this month
-      const monthStart = new Date();
-      monthStart.setDate(1);
-      monthStart.setHours(0,0,0,0);
+      // Total earnings this month (IST calendar month)
+      const { dateKey: todayKey } = kolkataDayBounds();
+      const monthStart = new Date(`${todayKey.slice(0, 7)}-01T00:00:00+05:30`);
       
       const monthBookings = await prisma.booking.findMany({
         where: {
@@ -1250,6 +1259,8 @@ router.get(
       const pendingPayout = Math.max(0, Math.round((totalEarnedPaise - alreadyDrawnPaise) / 100));
 
       res.json({
+        selectedGymId,
+        branches: allGyms.map((g) => ({ id: g.id, name: g.name })),
         pendingPayout,
         earningsThisMonth,
         visitsThisMonth,
@@ -1411,7 +1422,7 @@ router.get(
         res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
         return;
       }
-      const { branches: gyms } = selectRequestedBranches(allGyms, req.query.gymId);
+      const { branches: gyms, selectedGymId } = selectRequestedBranches(allGyms, req.query.gymId);
       const gymIds = gyms.map((g) => g.id);
 
       const weekStart = visitorDayBounds(-6).start;
@@ -1464,7 +1475,11 @@ router.get(
         return { name: day.key, newMembers: firstTime, retention };
       });
 
-      res.json({ chartData });
+      res.json({
+        chartData,
+        selectedGymId,
+        branches: allGyms.map((g) => ({ id: g.id, name: g.name })),
+      });
     } catch (err: any) {
       res.status(500).json({ error: "ServerError", message: err.message });
     }

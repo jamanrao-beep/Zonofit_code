@@ -678,7 +678,7 @@ export default function PartnerGymsScreen() {
           </View>
         ) : (
           <View>
-            {/* RENDER THE 5 GYMS FOR CURRENT PAGE */}
+            {/* RENDER GYMS FOR CURRENT PAGE */}
             {paginatedGyms.map((gym) => {
               return (
                 <Pressable
@@ -1074,7 +1074,7 @@ const styles = StyleSheet.create({
   },
   gymImageWrap: {
     width: "100%",
-    height: 175,
+    aspectRatio: 16 / 10,
     position: "relative",
     backgroundColor: "#E2E8F0",
   },

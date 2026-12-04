@@ -1,6 +1,7 @@
 "use client";
 
 import GymGuard from "@/components/GymGuard";
+import BranchSwitcher, { BranchItem, readSavedBranch, saveActiveBranch } from "@/components/BranchSwitcher";
 import SlotEnquiry from "@/components/SlotEnquiry";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -26,6 +27,7 @@ type SlotVisitors = {
 type GymToday = {
   id: string;
   name: string;
+  closedToday?: boolean;
   cappingMode: "DAILY_TOTAL" | "PER_SLOT";
   maxDailyVisits: number | null;
   maxSlotVisits: number | null;
@@ -131,17 +133,20 @@ export default function TodayVisitorsPage() {
   const [isToday, setIsToday] = useState(true);
   const [dateLabel, setDateLabel] = useState("");
   const [gyms, setGyms] = useState<GymToday[]>([]);
+  const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  const load = async (offset = selectedOffset) => {
+  const load = async (offset = selectedOffset, branchId = selectedBranchId) => {
     setLoading(true);
     setError("");
     try {
       const token = localStorage.getItem("zonofit_portal_token");
-      const res = await fetch(`/api/gyms/today-visitors?offset=${offset}`, {
+      const branchQs = branchId && branchId !== "all" ? `&gymId=${encodeURIComponent(branchId)}` : "";
+      const res = await fetch(`/api/gyms/today-visitors?offset=${offset}${branchQs}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
@@ -157,6 +162,12 @@ export default function TodayVisitorsPage() {
       setDateLabel(typeof data.date === "string" ? data.date : "");
       setIsToday(data.isToday ?? (offset === 0));
       setGyms(Array.isArray(data.gyms) ? data.gyms : []);
+      if (Array.isArray(data.branches)) {
+        setBranches(data.branches);
+      }
+      if (typeof data.selectedGymId === "string") {
+        setSelectedBranchId(data.selectedGymId);
+      }
     } catch {
       setError("Could not reach the server.");
     } finally {
@@ -166,11 +177,19 @@ export default function TodayVisitorsPage() {
 
   const handleSelectOffset = (offset: number) => {
     setSelectedOffset(offset);
-    load(offset);
+    load(offset, selectedBranchId);
+  };
+
+  const handleSelectBranch = (branchId: string) => {
+    setSelectedBranchId(branchId);
+    saveActiveBranch(branchId);
+    load(selectedOffset, branchId);
   };
 
   useEffect(() => {
-    load(0);
+    const initialBranch = readSavedBranch();
+    setSelectedBranchId(initialBranch);
+    load(0, initialBranch);
   }, []);
 
   const handleConfirm = async (bookingId: string) => {
@@ -282,6 +301,12 @@ export default function TodayVisitorsPage() {
           </div>
         </div>
 
+        <BranchSwitcher
+          branches={branches}
+          selectedBranchId={selectedBranchId}
+          onSelect={handleSelectBranch}
+        />
+
         {feedback ? (
           <p
             className={`rounded-2xl border px-4 py-3 text-sm font-semibold ${
@@ -338,7 +363,11 @@ export default function TodayVisitorsPage() {
                 </div>
               </div>
 
-              {gym.slots.length === 0 && gym.otherTimes.length === 0 ? (
+              {gym.closedToday ? (
+                <p className="rounded-3xl border border-amber-100 bg-amber-50/70 px-4 py-5 text-sm font-medium text-amber-900">
+                  {gym.name} is marked Closed / Off on {dateLabel || "this day"}.
+                </p>
+              ) : gym.slots.length === 0 && gym.otherTimes.length === 0 ? (
                 <p className="rounded-3xl border border-gray-100 bg-white px-4 py-6 text-sm text-gray-600">
                   {selectedOffset === -1
                     ? "No visits were booked yesterday."

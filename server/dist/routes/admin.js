@@ -375,13 +375,20 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
                 return;
             }
         }
-        const creds = (0, gymOwner_1.readOwnerCredentials)({ ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode });
-        if (!creds.ok) {
-            res.status(400).json({ error: "OwnerLoginRequired", message: creds.message });
-            return;
-        }
-        const { username: loginUsername, password: loginPassword, passkey: loginPasskey, authMode: gymAuthMode } = creds.value;
+        let loginUsername = null;
+        let loginPassword = null;
+        let loginPasskey = null;
+        let gymAuthMode = "BOTH";
         if (!linkedOwnerRow) {
+            const creds = (0, gymOwner_1.readOwnerCredentials)({ ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode });
+            if (!creds.ok) {
+                res.status(400).json({ error: "OwnerLoginRequired", message: creds.message });
+                return;
+            }
+            loginUsername = creds.value.username;
+            loginPassword = creds.value.password;
+            loginPasskey = creds.value.passkey;
+            gymAuthMode = creds.value.authMode;
             if (!loginUsername) {
                 res.status(400).json({
                     error: "OwnerLoginRequired",
@@ -598,34 +605,44 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
         const latVal = lat !== undefined ? parseFloat(lat) : existingGym.lat;
         const lngVal = lng !== undefined ? parseFloat(lng) : existingGym.lng;
         let ownerId = linkOwnerId || existingGym.ownerId;
-        const creds = (0, gymOwner_1.readOwnerCredentials)({ ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode: authMode || existingGym.authMode });
-        if (!creds.ok) {
-            res.status(400).json({ error: "OwnerLoginRequired", message: creds.message });
-            return;
-        }
-        const { username: nextUsername, password: nextPassword, passkey: nextPasskey, authMode: gymAuthMode } = creds.value;
-        const anyCredential = creds.value.usernameProvided || creds.value.passwordProvided || creds.value.passkeyProvided;
-        const ownerRow = ownerId
-            ? await prisma_1.default.user.findUnique({
-                where: { id: ownerId },
-                select: { id: true, portalUsername: true, passwordHash: true, passkeyHash: true },
-            })
-            : null;
-        if (ownerId && !ownerRow) {
-            res.status(404).json({ error: "NotFound", message: "This gym's owner account is missing." });
-            return;
-        }
-        const hasLogin = Boolean(ownerRow?.portalUsername && (ownerRow.passwordHash || ownerRow.passkeyHash));
-        if (!hasLogin && anyCredential && !nextUsername) {
-            res.status(400).json({
-                error: "OwnerLoginRequired",
-                message: "Set a portal username or Gym ID for partner login.",
-            });
-            return;
-        }
-        if (nextUsername && await (0, gymOwner_1.portalUsernameTaken)(prisma_1.default, nextUsername, ownerId ?? undefined)) {
-            res.status(409).json({ error: "AccountExists", message: "That username is already used." });
-            return;
+        let nextUsername = null;
+        let nextPassword = null;
+        let nextPasskey = null;
+        let hasLogin = Boolean(linkOwnerId);
+        let gymAuthMode = existingGym.authMode === "PASSWORD" || existingGym.authMode === "PIN" ? existingGym.authMode : "BOTH";
+        if (!linkOwnerId) {
+            const creds = (0, gymOwner_1.readOwnerCredentials)({ ownerUsername, ownerPassword, ownerPasskey, ownerPin, authMode: authMode || existingGym.authMode });
+            if (!creds.ok) {
+                res.status(400).json({ error: "OwnerLoginRequired", message: creds.message });
+                return;
+            }
+            nextUsername = creds.value.username;
+            nextPassword = creds.value.password;
+            nextPasskey = creds.value.passkey;
+            gymAuthMode = creds.value.authMode;
+            const anyCredential = creds.value.usernameProvided || creds.value.passwordProvided || creds.value.passkeyProvided;
+            const ownerRow = ownerId
+                ? await prisma_1.default.user.findUnique({
+                    where: { id: ownerId },
+                    select: { id: true, portalUsername: true, passwordHash: true, passkeyHash: true },
+                })
+                : null;
+            if (ownerId && !ownerRow) {
+                res.status(404).json({ error: "NotFound", message: "This gym's owner account is missing." });
+                return;
+            }
+            hasLogin = Boolean(ownerRow?.portalUsername && (ownerRow.passwordHash || ownerRow.passkeyHash));
+            if (!hasLogin && anyCredential && !nextUsername) {
+                res.status(400).json({
+                    error: "OwnerLoginRequired",
+                    message: "Set a portal username or Gym ID for partner login.",
+                });
+                return;
+            }
+            if (nextUsername && await (0, gymOwner_1.portalUsernameTaken)(prisma_1.default, nextUsername, ownerId ?? undefined)) {
+                res.status(409).json({ error: "AccountExists", message: "That username is already used." });
+                return;
+            }
         }
         let nextSlotsJson = existingGym.slotsJson;
         if (slots !== undefined) {
