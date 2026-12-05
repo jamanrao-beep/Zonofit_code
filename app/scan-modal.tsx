@@ -140,7 +140,12 @@ export default function ScanModal() {
               try {
                 const now = new Date();
                 const dateStr = now.toISOString();
-                const timeStr = now.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+                const timeStr = new Intl.DateTimeFormat("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                  hour: "numeric",
+                  minute: "2-digit",
+                  hour12: true,
+                }).format(now);
                 
                 // 1. Create the booking
                 let successBooking = false;
