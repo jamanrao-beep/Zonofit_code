@@ -174,11 +174,18 @@ router.post("/", auth_1.requireAuth, [
         if (isUdaipurGym && membership.primaryGymId && membership.primaryGymId !== gym.id) {
             throw (0, errorHandler_1.createError)("Local visits in Udaipur are restricted to your designated Primary Gym. Network credits can only be used in other partner cities (e.g. Delhi NCR, Mumbai, Jaipur) when traveling.", 403, "RestrictedCityGym");
         }
-        const wallet = await tx.creditWallet.findUnique({
+        let wallet = await tx.creditWallet.findUnique({
             where: { userId: req.dbUserId },
         });
         if (!wallet) {
-            throw (0, errorHandler_1.createError)("Credit wallet not found.", 404, "WalletNotFound");
+            wallet = await tx.creditWallet.create({
+                data: {
+                    userId: req.dbUserId,
+                    balance: 0,
+                    nonConvertibleCashBalanceInPaise: 0,
+                    convertibleCashBalanceInPaise: 0,
+                },
+            });
         }
         if (!isPrimaryVisit && wallet.balance < finalCreditCost) {
             throw (0, errorHandler_1.createError)(`Insufficient credits. You need ${finalCreditCost} credits to book this visit, but you have ${wallet.balance}.`, 400, "InsufficientCredits");

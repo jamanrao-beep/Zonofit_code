@@ -208,11 +208,18 @@ router.post(
         );
       }
 
-      const wallet = await tx.creditWallet.findUnique({
+      let wallet = await tx.creditWallet.findUnique({
         where: { userId: req.dbUserId! },
       });
       if (!wallet) {
-        throw createError("Credit wallet not found.", 404, "WalletNotFound");
+        wallet = await tx.creditWallet.create({
+          data: {
+            userId: req.dbUserId!,
+            balance: 0,
+            nonConvertibleCashBalanceInPaise: 0,
+            convertibleCashBalanceInPaise: 0,
+          },
+        });
       }
       if (!isPrimaryVisit && wallet.balance < finalCreditCost) {
         throw createError(
