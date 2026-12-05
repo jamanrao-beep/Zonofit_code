@@ -362,11 +362,22 @@ router.post(
           data: { status: "CONFIRMED" },
         });
 
-        // Revert user stats
+        // Revert user stats. Streak moves once per India day, so undo it only
+        // when this was the last verified visit today.
         if (booking.user) {
-          const newWorkouts = Math.max(0, (booking.user.totalWorkouts || 1) - 1);
-          const newHours = Math.max(0, (booking.user.trainingHours || 1) - 1);
-          const newStreak = Math.max(0, (booking.user.streak || 1) - 1);
+          const otherVerifiedToday = await tx.checkIn.count({
+            where: {
+              status: "VERIFIED",
+              verifiedAt: { gte: startOfTodayInKolkata() },
+              bookingId: { not: booking.id },
+              booking: { userId: booking.userId },
+            },
+          });
+          const newWorkouts = Math.max(0, (booking.user.totalWorkouts || 0) - 1);
+          const newHours = Math.max(0, (booking.user.trainingHours || 0) - 1);
+          const newStreak = otherVerifiedToday > 0
+            ? Math.max(0, booking.user.streak || 0)
+            : Math.max(0, (booking.user.streak || 0) - 1);
 
           await tx.user.update({
             where: { id: booking.user.id },

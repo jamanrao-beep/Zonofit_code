@@ -194,6 +194,9 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
                 monthlyCredits: user.membership.plan?.monthlyCredits || 0,
                 primaryGymId: user.membership.primaryGymId,
                 gymName: user.membership.primaryGym?.name || "Being Fitness",
+                creditCost: typeof user.membership.primaryGym?.creditCost === "number"
+                    ? user.membership.primaryGym.creditCost
+                    : null,
                 primaryGymVisits: (() => {
                     const cap = user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15);
                     const raw = typeof user.membership.primaryGymVisits === "number" ? user.membership.primaryGymVisits : cap;

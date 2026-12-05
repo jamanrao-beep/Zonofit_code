@@ -5,12 +5,15 @@ exports.marketplaceDiscountPaise = marketplaceDiscountPaise;
 exports.isCancellationTooLate = isCancellationTooLate;
 /** Gym-visit coupon value, in credits. Null means this coupon type cannot be used here. */
 function bookingDiscountCredits(discountType, discountValue, creditCost) {
+    const safeCost = Math.max(0, creditCost);
+    if (discountValue <= 0)
+        return 0;
     if (discountType === "PERCENTAGE")
-        return Math.floor(creditCost * (discountValue / 100));
+        return Math.max(0, Math.floor(safeCost * (discountValue / 100)));
     if (discountType === "CREDITS")
-        return discountValue;
+        return Math.max(0, Math.floor(discountValue));
     if (discountType === "FIXED_AMOUNT" || discountType === "RUPEES")
-        return Math.floor(discountValue / 10);
+        return Math.max(0, Math.floor(discountValue / 10));
     return null;
 }
 /**
@@ -20,10 +23,13 @@ function bookingDiscountCredits(discountType, discountValue, creditCost) {
 function marketplaceDiscountPaise(discountType, discountValue, totalPaise) {
     if (discountType === "CREDITS")
         return "credits-only";
+    const safeTotal = Math.max(0, totalPaise);
+    if (discountValue <= 0)
+        return 0;
     if (discountType === "PERCENTAGE")
-        return Math.floor(totalPaise * (discountValue / 100));
+        return Math.max(0, Math.floor(safeTotal * (discountValue / 100)));
     if (discountType === "FIXED_AMOUNT" || discountType === "RUPEES")
-        return discountValue * 100;
+        return Math.max(0, Math.round(discountValue * 100));
     return "unsupported";
 }
 /** True when the visit is under 2 hours away. Exactly 2 hours is still cancellable. */

@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { formatInrFromPaise, invoiceNumber, invoiceToPdf } = require("../dist/lib/invoicePdf.js");
+const { formatInrFromPaise, financialYearCode, invoiceNumber, invoiceToPdf, issuedOn } = require("../dist/lib/invoicePdf.js");
 
 test("invoice numbers stay short record ids", () => {
   assert.equal(invoiceNumber("PAY", "abc-def-12345678extra"), "ZF-PAY-ABCDEF12");
@@ -37,4 +37,13 @@ test("payment invoice pdf is a record and not a tax invoice", () => {
   assert.equal(text.includes("Aman \\(Udaipur\\)"), true);
   assert.equal(text.includes("Tax Invoice"), false);
   assert.equal(text.includes("GSTIN"), false);
+});
+
+test("invoice dates use India time, including across the financial-year boundary", () => {
+  // 31 Mar 2026 18:45 UTC is 1 Apr 2026 00:15 IST. The financial year has started in India.
+  const boundary = new Date("2026-03-31T18:45:00.000Z");
+  assert.equal(financialYearCode(boundary), "2627");
+  const label = issuedOn(boundary);
+  assert.equal(label.includes("1 Apr 2026"), true);
+  assert.equal(label.toLowerCase().includes("12:15"), true);
 });

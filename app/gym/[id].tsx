@@ -243,12 +243,13 @@ export default function GymDetailScreen() {
     if (success) {
       const remainingCredits = useCreditsStore.getState().credits;
       const updatedVisitsRemaining = useUserStore.getState().visitsRemaining;
+      const charged = useBookingStore.getState().bookedCost;
       setConfirmedBookingData({
         timeSlot: slotTime,
         dateIso: dateToUse,
-        isMandatoryVisit,
+        isMandatoryVisit: charged === 0,
         mandatoryVisitsLeft: updatedVisitsRemaining,
-        creditsDeducted: effectiveCost,
+        creditsDeducted: charged,
         remainingCredits,
       });
       setShowBookingModal(false);
@@ -256,7 +257,8 @@ export default function GymDetailScreen() {
         setShowConfirmedModal(true);
       }, 150);
     } else {
-      Alert.alert("Booking Error", "Unable to confirm booking. Please check your credit balance or connection.");
+      const reason = useBookingStore.getState().lastBookingError;
+      Alert.alert("Booking Error", reason || "Unable to confirm booking. Please check your credit balance or connection.");
     }
   };
 

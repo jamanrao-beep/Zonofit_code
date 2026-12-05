@@ -3,6 +3,7 @@ import { Expo } from "expo-server-sdk";
 import { purgeStaleOtps } from "../lib/otpStore";
 import { purgeExpiredRateLimits } from "../lib/rateLimit";
 import prisma from "../lib/prisma";
+import { kolkataDateKey, kolkataDayBounds } from "../lib/bookingTime";
 import { membershipExpiryCreditPolicy } from "../lib/taxDocuments";
 
 const expo = new Expo();
@@ -20,18 +21,22 @@ export function initCronJobs() {
     }
   });
 
-  // Run every day at midnight (0 0 * * *)
-  cron.schedule("0 0 * * *", async () => {
-    console.log("[CRON] Running daily expiry checks...");
-    try {
-      await processMembershipExpiries();
-      await processCashExpiries();
-      await processGymPlanMonthlyCredits();
-      console.log("[CRON] Daily checks completed successfully.");
-    } catch (err) {
-      console.error("[CRON] Error running daily checks:", err);
-    }
-  });
+  // Run every day at midnight Asia/Kolkata (0 0 * * *)
+  cron.schedule(
+    "0 0 * * *",
+    async () => {
+      console.log("[CRON] Running daily expiry checks...");
+      try {
+        await processMembershipExpiries();
+        await processCashExpiries();
+        await processGymPlanMonthlyCredits();
+        console.log("[CRON] Daily checks completed successfully.");
+      } catch (err) {
+        console.error("[CRON] Error running daily checks:", err);
+      }
+    },
+    { timezone: "Asia/Kolkata" }
+  );
 }
 
 async function sendPushNotification(userId: string, title: string, body: string, data = {}) {
@@ -71,17 +76,15 @@ async function createNotification(userId: string, title: string, body: string, t
 
 async function processMembershipExpiries() {
   const now = new Date();
-  
-  // 1. Notify users whose membership expires in 3 days
-  const threeDaysFromNow = new Date();
-  threeDaysFromNow.setDate(now.getDate() + 3);
-  
+  const { start: threeDaysStart, end: threeDaysEnd } = kolkataDayBounds(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000));
+
+  // 1. Notify users whose membership expires in 3 days (IST calendar day)
   const upcomingExpiries = await prisma.membership.findMany({
     where: {
       status: "ACTIVE",
       endDate: {
-        gte: new Date(threeDaysFromNow.setHours(0, 0, 0, 0)),
-        lt: new Date(threeDaysFromNow.setHours(23, 59, 59, 999))
+        gte: threeDaysStart,
+        lte: threeDaysEnd,
       }
     }
   });
@@ -121,17 +124,15 @@ async function processMembershipExpiries() {
 
 async function processCashExpiries() {
   const now = new Date();
+  const { start: threeDaysStart, end: threeDaysEnd } = kolkataDayBounds(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000));
 
-  // 1. Notify users whose cash expires in 3 days
-  const threeDaysFromNow = new Date();
-  threeDaysFromNow.setDate(now.getDate() + 3);
-
+  // 1. Notify users whose cash expires in 3 days (IST calendar day)
   const upcomingCashExpiries = await (prisma as any).creditWallet.findMany({
     where: {
       convertibleCashBalanceInPaise: { gt: 0 },
       cashExpiryDate: {
-        gte: new Date(threeDaysFromNow.setHours(0, 0, 0, 0)),
-        lt: new Date(threeDaysFromNow.setHours(23, 59, 59, 999))
+        gte: threeDaysStart,
+        lte: threeDaysEnd,
       }
     }
   });
@@ -195,12 +196,13 @@ async function processGymPlanMonthlyCredits() {
 
   for (const membership of activeGymMemberships) {
     if (!membership.gymPlan || !membership.gymPlan.gym) continue;
-    
-    // Check if today is the renewal day (e.g. same day of the month as startDate)
-    // For simplicity, we just check if it's the exact day of the month.
-    // This isn't perfect for Feb 29th, but it suffices for this logic.
-    const isRenewalDay = membership.startDate.getDate() === now.getDate() && 
-                         membership.startDate.getMonth() !== now.getMonth();
+    // Monthly memberships receive their exact upfront credits on cycle activation/renewal.
+    // Only multi-month (YEARLY) plans receive recurring monthly credit drops while still active.
+    if (membership.gymPlan.billingCycle !== "YEARLY" || membership.endDate <= now) continue;
+
+    const startKey = kolkataDateKey(membership.startDate);
+    const nowKey = kolkataDateKey(now);
+    const isRenewalDay = startKey.slice(8, 10) === nowKey.slice(8, 10) && startKey.slice(0, 7) !== nowKey.slice(0, 7);
                          
     if (isRenewalDay) {
       // Calculate months active

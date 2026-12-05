@@ -1,0 +1,60 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const {
+  mandatoryVisitTotal,
+  bookPrimaryVisit,
+  restorePrimaryVisit,
+  creditCancelRefund,
+  isPrimaryVisitBooking,
+  completedFromRemaining,
+} = require("../dist/lib/visitMath.js");
+
+test("plan size is the stored total, otherwise 10 then 15", () => {
+  assert.equal(mandatoryVisitTotal(10, 1), 10);
+  assert.equal(mandatoryVisitTotal(0, 4), 10);
+  assert.equal(mandatoryVisitTotal(0, 5), 15);
+  assert.equal(mandatoryVisitTotal(12, 9), 12);
+});
+
+test("booking a compulsory visit deducts one and raises completed", () => {
+  const first = bookPrimaryVisit(10, 10, 1);
+  assert.deepEqual(first, { total: 10, nextRemaining: 9, completed: 1 });
+  const last = bookPrimaryVisit(1, 10, 1);
+  assert.deepEqual(last, { total: 10, nextRemaining: 0, completed: 10 });
+  const none = bookPrimaryVisit(0, 10, 1);
+  assert.equal(none.nextRemaining, 0);
+  assert.equal(none.completed, 10);
+});
+
+test("cancel restores one visit and never goes above the plan or below zero", () => {
+  const restored = restorePrimaryVisit(9, 10, 1);
+  assert.deepEqual(restored, { total: 10, nextRemaining: 10, completed: 0 });
+  const capped = restorePrimaryVisit(10, 10, 1);
+  assert.equal(capped.nextRemaining, 10);
+  assert.equal(capped.completed, 0);
+  const fromZero = restorePrimaryVisit(0, 15, 6);
+  assert.equal(fromZero.nextRemaining, 1);
+  assert.equal(fromZero.completed, 14);
+});
+
+test("credit cancel refund is the amount paid minus 2 and never negative", () => {
+  assert.equal(creditCancelRefund(20), 18);
+  assert.equal(creditCancelRefund(2), 0);
+  assert.equal(creditCancelRefund(1), 0);
+  assert.equal(creditCancelRefund(0), 0);
+  assert.equal(creditCancelRefund(-5), 0);
+});
+
+test("only a plan-visit ledger row counts as a compulsory booking", () => {
+  assert.equal(isPrimaryVisitBooking(0, "Primary Gym Visit booked at Iron"), true);
+  assert.equal(isPrimaryVisitBooking(0, "Visit booked at Iron on 5 Dec"), false);
+  assert.equal(isPrimaryVisitBooking(8, "Primary Gym Visit booked at Iron"), false);
+  assert.equal(isPrimaryVisitBooking(0, null), true);
+});
+
+test("completed stays inside the plan", () => {
+  assert.equal(completedFromRemaining(12, 10, 1), 0);
+  assert.equal(completedFromRemaining(-3, 10, 1), 10);
+  assert.equal(completedFromRemaining(4, 10, 1), 6);
+});

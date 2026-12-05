@@ -1266,10 +1266,10 @@ router.get(
         visitsThisMonth,
         payouts: payouts.map(p => ({
           id: p.id,
-          period: `${new Date(p.periodStart).toLocaleDateString()} - ${new Date(p.periodEnd).toLocaleDateString()}`,
+          period: `${formatKolkata(new Date(p.periodStart), { day: "numeric", month: "short", year: "numeric" })} - ${formatKolkata(new Date(p.periodEnd), { day: "numeric", month: "short", year: "numeric" })}`,
           amount: `₹${p.amountPaise / 100}`,
           status: p.status,
-          date: p.payoutDate ? new Date(p.payoutDate).toLocaleDateString() : "Pending"
+          date: p.payoutDate ? formatKolkata(new Date(p.payoutDate), { day: "numeric", month: "short", year: "numeric" }) : "Pending"
         }))
       });
     } catch (err: any) {
@@ -1302,7 +1302,7 @@ router.get(
           title: o.title,
           discountText: o.discountText,
           status: o.status,
-          expiryDate: o.expiryDate ? new Date(o.expiryDate).toLocaleDateString() : "No Expiry"
+          expiryDate: o.expiryDate ? formatKolkata(new Date(o.expiryDate), { day: "numeric", month: "short", year: "numeric" }) : "No Expiry"
         }))
       });
     } catch (err: any) {

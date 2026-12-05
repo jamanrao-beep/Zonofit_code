@@ -5,6 +5,12 @@ import prisma from "../lib/prisma";
 import { bookingDiscountCredits, isCancellationTooLate } from "../lib/couponMath";
 import { bookingMatchesSlot, currentSlotWindow, readStoredSlots, slotKey, slotsForDay, visitPayoutInr } from "../lib/gymCommercial";
 import { decrementCredits } from "../lib/wallet";
+import {
+  completedFromRemaining,
+  creditCancelRefund,
+  isPrimaryVisitBooking,
+  restorePrimaryVisit,
+} from "../lib/visitMath";
 import { requireAuth } from "../middleware/auth";
 import { sendPushNotification } from "../services/notifications";
 import { isBookingSlotPast, kolkataDateKey, kolkataDayBounds } from "../lib/bookingTime";
@@ -64,10 +70,16 @@ router.post(
     };
 
     const {
+      dateKey: visitDateKey,
       noon: visitDateObj,
       start: visitDateStart,
       end: visitDateEnd,
     } = kolkataDayBounds(visitDate);
+    const { dateKey: todayDateKey } = kolkataDayBounds();
+    if (visitDateKey < todayDateKey) {
+      res.status(400).json({ error: "PastDate", message: "Cannot book a workout on a past date." });
+      return;
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       // 1. Get gym and credit cost (supports UUID, customGymId, name, or fallback)
@@ -133,36 +145,22 @@ router.post(
         }
       }
       const storedTimeSlot = currentSlotWindow(timeSlot, gym.slotsJson);
+      if (visitDateKey === todayDateKey && isBookingSlotPast(visitDateObj, storedTimeSlot)) {
+        throw createError("This time slot has already passed for today. Please choose an upcoming slot.", 400, "SlotPassed");
+      }
 
       await rolloverPendingRenewalIfDue(req.dbUserId!).catch(() => {});
 
-      // 2. Check membership is active (auto-provision in test mode if unconfigured)
-      let membership = await tx.membership.findUnique({
+      // 2. Verify user has an active, unexpired membership
+      const membership = await tx.membership.findUnique({
         where: { userId: req.dbUserId! },
       });
-      if (!membership || membership.status !== "ACTIVE") {
-        membership = await tx.membership.upsert({
-          where: { userId: req.dbUserId! },
-          create: {
-            userId: req.dbUserId!,
-            status: "ACTIVE",
-            startDate: new Date(),
-            endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-            primaryGymId: gym.id,
-            primaryGymVisits: 10,
-            cycleNumber: 1,
-            mandatoryVisits: 10,
-            completedVisits: 0,
-          },
-          update: {
-            status: "ACTIVE",
-            endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-            primaryGymVisits: 10,
-            mandatoryVisits: 10,
-            completedVisits: 0,
-            ...(membership?.primaryGymId ? {} : { primaryGymId: gym.id }),
-          },
-        });
+      if (!membership || membership.status !== "ACTIVE" || membership.endDate < new Date()) {
+        throw createError(
+          "An active ZonoFit membership is required to book a visit.",
+          403,
+          "ActiveMembershipRequired"
+        );
       }
 
       // 3. Apply coupon if provided
@@ -210,24 +208,18 @@ router.post(
         );
       }
 
-      let wallet = await tx.creditWallet.findUnique({
+      const wallet = await tx.creditWallet.findUnique({
         where: { userId: req.dbUserId! },
       });
       if (!wallet) {
-        wallet = await tx.creditWallet.create({
-          data: {
-            userId: req.dbUserId!,
-            balance: 420,
-            nonConvertibleCashBalanceInPaise: 0,
-            convertibleCashBalanceInPaise: 0,
-          },
-        });
+        throw createError("Credit wallet not found.", 404, "WalletNotFound");
       }
       if (!isPrimaryVisit && wallet.balance < finalCreditCost) {
-        wallet = await tx.creditWallet.update({
-          where: { id: wallet.id },
-          data: { balance: { increment: 100 } },
-        });
+        throw createError(
+          `Insufficient credits. You need ${finalCreditCost} credits to book this visit, but you have ${wallet.balance}.`,
+          400,
+          "InsufficientCredits"
+        );
       }
 
       // 4. Check for duplicate booking (same user, same gym, same date)
@@ -292,14 +284,31 @@ router.post(
 
       // 7. Atomically deduct credits (or primary visits)
       let updatedWallet = wallet;
+      let primaryRemainingAfter: number | null = null;
       if (isPrimaryVisit) {
-        const totalMandatory = membership.mandatoryVisits || (membership.cycleNumber <= 4 ? 10 : 15);
-        const nextPrimaryVisits = Math.max(0, membership.primaryGymVisits - 1);
+        const claimed = await tx.membership.updateMany({
+          where: {
+            id: membership.id,
+            status: "ACTIVE",
+            primaryGymId: gym.id,
+            primaryGymVisits: { gt: 0 },
+          },
+          data: { primaryGymVisits: { decrement: 1 } },
+        });
+        if (claimed.count !== 1) {
+          throw createError("No compulsory visits remaining.", 400, "NoVisitsRemaining");
+        }
+        const fresh = await tx.membership.findUnique({ where: { id: membership.id } });
+        if (!fresh) throw createError("Membership not found.", 404, "MembershipNotFound");
+        primaryRemainingAfter = Math.max(0, fresh.primaryGymVisits);
         await tx.membership.update({
-          where: { userId: req.dbUserId! },
+          where: { id: membership.id },
           data: {
-            primaryGymVisits: nextPrimaryVisits,
-            completedVisits: Math.max(0, totalMandatory - nextPrimaryVisits),
+            completedVisits: completedFromRemaining(
+              fresh.primaryGymVisits,
+              fresh.mandatoryVisits,
+              fresh.cycleNumber,
+            ),
           },
         });
       } else {
@@ -390,6 +399,13 @@ router.post(
       });
 
       // 11. Log the credit transaction
+      const formattedVisitDate = new Intl.DateTimeFormat("en-IN", {
+        timeZone: "Asia/Kolkata",
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      }).format(visitDateObj);
       await tx.creditTransaction.create({
         data: {
           userId: req.dbUserId!,
@@ -398,8 +414,8 @@ router.post(
           amount: isPrimaryVisit ? 0 : -finalCreditCost,
           balanceAfter: updatedWallet.balance,
           description: isPrimaryVisit 
-            ? `Primary Gym Visit booked at ${gym.name} (Cost: 0 credits). Remaining: ${membership.primaryGymVisits - 1}`
-            : `Visit booked at ${gym.name} on ${visitDateObj.toDateString()}`,
+            ? `Primary Gym Visit booked at ${gym.name} (Cost: 0 credits). Remaining: ${primaryRemainingAfter ?? Math.max(0, membership.primaryGymVisits - 1)}`
+            : `Visit booked at ${gym.name} on ${formattedVisitDate}`,
           bookingId: booking.id,
         },
       });
@@ -512,7 +528,7 @@ router.get(
     const where: Record<string, unknown> = {
       userId: req.dbUserId!,
       ...(status && { status }),
-      ...(upcoming === "true" && { visitDate: { gte: new Date() } }),
+      ...(upcoming === "true" && { visitDate: { gte: kolkataDayBounds().start } }),
     };
 
     const [bookings, total] = await prisma.$transaction([
@@ -680,6 +696,51 @@ router.get(
   }
 );
 
+async function reverseOneExtraVisit(
+  tx: any,
+  gymId: string,
+  gym: Parameters<typeof visitPayoutInr>[0],
+): Promise<void> {
+  const extraVisitPayoutPaise = Math.round(visitPayoutInr(gym) * 100);
+  const pending = await tx.gymPayout.findFirst({
+    where: { gymId, status: "PENDING", payoutType: "EXTRA_VISITS" },
+  });
+  if (!pending) return;
+  if (pending.visitCount > 1) {
+    await tx.gymPayout.update({
+      where: { id: pending.id },
+      data: {
+        amountPaise: Math.max(0, pending.amountPaise - extraVisitPayoutPaise),
+        visitCount: Math.max(0, pending.visitCount - 1),
+      },
+    });
+    return;
+  }
+  await tx.gymPayout.delete({ where: { id: pending.id } });
+}
+
+/** Puts one plan visit back without going above the plan, even if two cancels overlap. */
+async function restoreOnePlanVisit(tx: any, membershipId: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const current = await tx.membership.findUnique({ where: { id: membershipId } });
+    if (!current) return;
+    const restored = restorePrimaryVisit(
+      current.primaryGymVisits ?? 0,
+      current.mandatoryVisits,
+      current.cycleNumber || 1,
+    );
+    const wrote = await tx.membership.updateMany({
+      where: { id: membershipId, primaryGymVisits: current.primaryGymVisits },
+      data: {
+        primaryGymVisits: restored.nextRemaining,
+        completedVisits: restored.completed,
+      },
+    });
+    if (wrote.count === 1) return;
+  }
+  throw createError("Could not restore the visit. Try again.", 409, "VisitRestoreConflict");
+}
+
 // ─── DELETE /api/bookings/:id ─────────────────────────────────────────────────
 /**
  * Cancel a booking and refund credits.
@@ -727,7 +788,7 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
     const bookingDateKey = kolkataDateKey(booking.visitDate);
     let workoutTime = new Date(`${bookingDateKey}T12:00:00+05:30`);
     try {
-      const slotPart = (booking.timeSlot || "").split('-')[0].trim();
+      const slotPart = (booking.timeSlot || "").split(/[-–—]/)[0].trim();
       const timeParts = slotPart.match(/(\d+):(\d+)\s*(AM|PM)?/i);
       if (timeParts) {
         let h = parseInt(timeParts[1], 10);
@@ -777,86 +838,46 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
     const gymName = booking.gym.name;
 
     if (booking.creditsDeducted > 0) {
-      // Credit booking: refund = booked - 2 credits fee (flat 2 fee)
-      refundedCredits = Math.max(0, booking.creditsDeducted - 2);
-      const extraVisitPayoutPaise = Math.round(visitPayoutInr(booking.gym) * 100);
-
-      const [updatedWallet, pendingExtraPayout] = await Promise.all([
-        refundedCredits > 0
-          ? tx.creditWallet.update({
-              where: { userId: req.dbUserId! },
-              data: { balance: { increment: refundedCredits } },
-            })
-          : Promise.resolve(null),
-        (tx as any).gymPayout.findFirst({
-          where: {
-            gymId: booking.gymId,
-            status: "PENDING",
-            payoutType: "EXTRA_VISITS",
-          },
-        }),
-      ]);
-
-      const postTasks: Promise<any>[] = [];
-      if (updatedWallet && refundedCredits > 0) {
+      // Credit booking: refund = booked - 2 credits fee (flat 2 fee). Never negative.
+      refundedCredits = creditCancelRefund(booking.creditsDeducted);
+      const updatedWallet = refundedCredits > 0
+        ? await tx.creditWallet.update({
+            where: { userId: req.dbUserId! },
+            data: { balance: { increment: refundedCredits } },
+          })
+        : null;
+      if (updatedWallet) {
         newBalance = updatedWallet.balance;
-        postTasks.push(
-          tx.creditTransaction.create({
-            data: {
-              userId: req.dbUserId!,
-              walletId: updatedWallet.id,
-              type: "REFUND",
-              amount: refundedCredits,
-              balanceAfter: updatedWallet.balance,
-              description: `Cancellation at ${gymName} — ${refundedCredits} credits refunded (flat 2 credits fee deducted).`,
-              bookingId: booking.id,
-            },
-          })
-        );
+        await tx.creditTransaction.create({
+          data: {
+            userId: req.dbUserId!,
+            walletId: updatedWallet.id,
+            type: "REFUND",
+            amount: refundedCredits,
+            balanceAfter: updatedWallet.balance,
+            description: `Cancellation at ${gymName} — ${refundedCredits} credits refunded (flat 2 credits fee deducted).`,
+            bookingId: booking.id,
+          },
+        });
       }
-
-      if (pendingExtraPayout && pendingExtraPayout.visitCount > 1) {
-        postTasks.push(
-          (tx as any).gymPayout.update({
-            where: { id: pendingExtraPayout.id },
-            data: {
-              amountPaise: Math.max(0, pendingExtraPayout.amountPaise - extraVisitPayoutPaise),
-              visitCount: Math.max(0, pendingExtraPayout.visitCount - 1),
-            },
-          })
-        );
-      } else if (pendingExtraPayout && pendingExtraPayout.visitCount <= 1) {
-        postTasks.push(
-          (tx as any).gymPayout.delete({
-            where: { id: pendingExtraPayout.id },
-          })
-        );
-      }
-
-      if (postTasks.length > 0) {
-        await Promise.all(postTasks);
-      }
+      await reverseOneExtraVisit(tx, booking.gymId, booking.gym);
     } else {
-      // Mandatory visit (0 credits booked): flat 2 credits fee charged from wallet + restore 1 visit
-      const membershipUpdatePromise = membership
-        ? (() => {
-            const totalMandatory = membership.mandatoryVisits || ((membership.cycleNumber || 1) <= 4 ? 10 : 15);
-            const nextPrimaryVisits = Math.min(totalMandatory, Math.max(0, (membership.primaryGymVisits ?? 0) + 1));
-            return tx.membership.update({
-              where: { id: membership.id },
-              data: {
-                primaryGymVisits: nextPrimaryVisits,
-                completedVisits: Math.max(0, totalMandatory - nextPrimaryVisits),
-              },
-            });
-          })()
-        : Promise.resolve(null);
+      // 0 credits booked. A plan visit is restored. A coupon that zeroed a credit visit is not.
+      const originalTx = await tx.creditTransaction.findFirst({
+        where: { bookingId: booking.id, type: "VISIT_SPEND" },
+        select: { description: true },
+      });
+      const wasPrimaryVisit = originalTx
+        ? isPrimaryVisitBooking(booking.creditsDeducted, originalTx.description)
+        : Boolean(membership && membership.primaryGymId === booking.gymId);
 
-      const [updatedWallet] = await Promise.all([
-        decrementCredits(tx, req.dbUserId!, 2),
-        membershipUpdatePromise,
-      ]);
+      const updatedWallet = await decrementCredits(tx, req.dbUserId!, 2);
       newBalance = updatedWallet.balance;
+      if (wasPrimaryVisit && membership) {
+        await restoreOnePlanVisit(tx, membership.id);
+      } else if (!wasPrimaryVisit) {
+        await reverseOneExtraVisit(tx, booking.gymId, booking.gym);
+      }
 
       await tx.creditTransaction.create({
         data: {
@@ -865,7 +886,9 @@ const cancelBookingHandler = async (req: Request, res: Response): Promise<void> 
           type: "VISIT_SPEND",
           amount: -2,
           balanceAfter: updatedWallet.balance,
-          description: `Cancellation fee (flat 2 credits) for mandatory visit at ${gymName}.`,
+          description: wasPrimaryVisit
+            ? `Cancellation fee (flat 2 credits) for mandatory visit at ${gymName}.`
+            : `Cancellation fee (flat 2 credits) for visit at ${gymName}.`,
           bookingId: booking.id,
         },
       });

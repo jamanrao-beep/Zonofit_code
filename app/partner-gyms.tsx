@@ -285,7 +285,7 @@ export default function PartnerGymsScreen() {
     try {
       const { bookVisit } = useBookingStore.getState();
       const creditsCost = isMandatory ? 0 : (selectedGym.cost || 8);
-      await bookVisit(
+      const ok = await bookVisit(
         selectedGym.id,
         selectedGym.name, 
         dateToUse,
@@ -293,9 +293,16 @@ export default function PartnerGymsScreen() {
         creditsCost
       );
 
-      const creditsDeducted = isMandatory ? 0 : (selectedGym.cost || 8);
-      const remainingCreditsAfter = Math.max(0, credits - creditsDeducted);
-      const remainingMandatoryAfter = isMandatory ? Math.max(0, visitsRemaining - 1) : visitsRemaining;
+      if (!ok) {
+        const msg = useBookingStore.getState().lastBookingError || "Could not confirm booking. Please check your credits or try another slot.";
+        Alert.alert("Booking Failed", msg);
+        return;
+      }
+
+      const bookingState = useBookingStore.getState();
+      const creditsDeducted = bookingState.bookedCost ?? creditsCost;
+      const remainingCreditsAfter = useCreditsStore.getState().credits;
+      const remainingMandatoryAfter = useUserStore.getState().visitsRemaining;
 
       setConfirmedBookingData({
         gymName: selectedGym.name,

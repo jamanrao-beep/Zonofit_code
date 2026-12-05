@@ -59,7 +59,7 @@ export function PartnerPortal({ fontClass }: { fontClass: string }) {
 
   const t = (key: string) => COPY[lang][key] ?? key;
   const usernameValid = usernameOk(username);
-  const secretMin = method === "password" ? 8 : 6;
+  const secretMin = method === "password" ? 8 : 4;
   const secretValid = secret.length >= secretMin && secret.length <= 72;
   const ready = usernameValid && secretValid;
   const charge = (usernameValid ? 50 : 0) + (secretValid ? 50 : 0);
@@ -215,10 +215,10 @@ export function PartnerPortal({ fontClass }: { fontClass: string }) {
         throw new Error(data.message || data.error || "Could not sign in.");
       }
       const user = data.user;
-      if (!data.token || !user?.id || !user.name || !user.username || user.role !== "GYM_OWNER") {
+      if (!data.token || !user?.id || !user.name || user.role !== "GYM_OWNER") {
         throw new Error("This portal is for gym partners.");
       }
-      login({ id: user.id, name: user.name, username: user.username, role: "GYM_OWNER" }, data.token);
+      login({ id: user.id, name: user.name, username: user.username || trimmed, role: "GYM_OWNER" }, data.token);
       setMascot("joy");
       setMouth("joy");
       setBubble("b_ok");

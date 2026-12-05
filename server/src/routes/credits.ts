@@ -183,17 +183,22 @@ router.post(
       return;
     }
 
-    const { credits } = req.body as { credits: number };
+    const credits = Math.floor(Number(req.body.credits));
     const settings = await getSystemSettings();
     const cashINR = credits * settings.creditConversionValue;
     const cashPaise = cashINR * 100;
+    const expiryDays = settings.cashExpiryDays || CREDIT_CONSTANTS.CREDITS_EXPIRE_DAYS_AFTER_MEMBERSHIP || 15;
+    const cashExpiryDate = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
 
     // Atomic transaction — deduct credits and add cash in one DB operation
     const result = await prisma.$transaction(async (tx) => {
       const debited = await decrementCredits(tx, req.dbUserId!, credits);
       const updatedWallet = await tx.creditWallet.update({
         where: { id: debited.id },
-        data: { convertibleCashBalanceInPaise: { increment: cashPaise } },
+        data: {
+          convertibleCashBalanceInPaise: { increment: cashPaise },
+          cashExpiryDate,
+        },
       });
 
       await tx.creditTransaction.create({
@@ -243,7 +248,7 @@ router.post(
       return;
     }
 
-    const { credits } = req.body;
+    const credits = Math.floor(Number(req.body.credits));
 
     // Verify user has an active membership (PRD Rule #6, #7, #11)
     const membership = await prisma.membership.findFirst({
@@ -376,7 +381,7 @@ router.post(
       return;
     }
 
-    const { creditsToBuy } = req.body as { creditsToBuy: number };
+    const creditsToBuy = Math.floor(Number(req.body.creditsToBuy));
     const settings = await getSystemSettings();
     const cashRequiredPaise = creditsToBuy * settings.creditPurchasePrice * 100; // using dynamic price
 
@@ -440,7 +445,7 @@ router.post(
       return;
     }
 
-    const { amountINR } = req.body;
+    const amountINR = Math.floor(Number(req.body.amountINR));
     const amountPaise = amountINR * 100;
 
     if (!isPluralConfigured()) {

@@ -154,16 +154,21 @@ router.post("/convert", auth_1.requireAuth, [
         res.status(400).json({ error: "ValidationError", details: errors.array() });
         return;
     }
-    const { credits } = req.body;
+    const credits = Math.floor(Number(req.body.credits));
     const settings = await (0, settings_1.getSystemSettings)();
     const cashINR = credits * settings.creditConversionValue;
     const cashPaise = cashINR * 100;
+    const expiryDays = settings.cashExpiryDays || constants_1.CREDIT_CONSTANTS.CREDITS_EXPIRE_DAYS_AFTER_MEMBERSHIP || 15;
+    const cashExpiryDate = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
     // Atomic transaction — deduct credits and add cash in one DB operation
     const result = await prisma_1.default.$transaction(async (tx) => {
         const debited = await (0, wallet_1.decrementCredits)(tx, req.dbUserId, credits);
         const updatedWallet = await tx.creditWallet.update({
             where: { id: debited.id },
-            data: { convertibleCashBalanceInPaise: { increment: cashPaise } },
+            data: {
+                convertibleCashBalanceInPaise: { increment: cashPaise },
+                cashExpiryDate,
+            },
         });
         await tx.creditTransaction.create({
             data: {
@@ -203,7 +208,7 @@ router.post("/create-order", auth_1.requireAuth, [
         res.status(400).json({ error: "ValidationError", details: errors.array() });
         return;
     }
-    const { credits } = req.body;
+    const credits = Math.floor(Number(req.body.credits));
     // Verify user has an active membership (PRD Rule #6, #7, #11)
     const membership = await prisma_1.default.membership.findFirst({
         where: {
@@ -314,7 +319,7 @@ router.post("/reconvert", auth_1.requireAuth, [
         res.status(400).json({ error: "ValidationError", details: errors.array() });
         return;
     }
-    const { creditsToBuy } = req.body;
+    const creditsToBuy = Math.floor(Number(req.body.creditsToBuy));
     const settings = await (0, settings_1.getSystemSettings)();
     const cashRequiredPaise = creditsToBuy * settings.creditPurchasePrice * 100; // using dynamic price
     try {
@@ -369,7 +374,7 @@ router.post("/create-cash-order", auth_1.requireAuth, [
         res.status(400).json({ error: "ValidationError", details: errors.array() });
         return;
     }
-    const { amountINR } = req.body;
+    const amountINR = Math.floor(Number(req.body.amountINR));
     const amountPaise = amountINR * 100;
     if (!(0, plural_1.isPluralConfigured)()) {
         res.status(503).json({

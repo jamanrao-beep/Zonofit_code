@@ -4,9 +4,11 @@ export function bookingDiscountCredits(
   discountValue: number,
   creditCost: number,
 ): number | null {
-  if (discountType === "PERCENTAGE") return Math.floor(creditCost * (discountValue / 100));
-  if (discountType === "CREDITS") return discountValue;
-  if (discountType === "FIXED_AMOUNT" || discountType === "RUPEES") return Math.floor(discountValue / 10);
+  const safeCost = Math.max(0, creditCost);
+  if (discountValue <= 0) return 0;
+  if (discountType === "PERCENTAGE") return Math.max(0, Math.floor(safeCost * (discountValue / 100)));
+  if (discountType === "CREDITS") return Math.max(0, Math.floor(discountValue));
+  if (discountType === "FIXED_AMOUNT" || discountType === "RUPEES") return Math.max(0, Math.floor(discountValue / 10));
   return null;
 }
 
@@ -20,8 +22,10 @@ export function marketplaceDiscountPaise(
   totalPaise: number,
 ): number | "credits-only" | "unsupported" {
   if (discountType === "CREDITS") return "credits-only";
-  if (discountType === "PERCENTAGE") return Math.floor(totalPaise * (discountValue / 100));
-  if (discountType === "FIXED_AMOUNT" || discountType === "RUPEES") return discountValue * 100;
+  const safeTotal = Math.max(0, totalPaise);
+  if (discountValue <= 0) return 0;
+  if (discountType === "PERCENTAGE") return Math.max(0, Math.floor(safeTotal * (discountValue / 100)));
+  if (discountType === "FIXED_AMOUNT" || discountType === "RUPEES") return Math.max(0, Math.round(discountValue * 100));
   return "unsupported";
 }
 

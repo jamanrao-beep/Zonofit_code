@@ -134,6 +134,7 @@ interface BookingState {
   pastBookings: PastBooking[];
   loading: boolean;
   isCancelling: boolean;
+  lastBookingError: string | null;
   appliedCoupon: { code: string; discountType: string; discountValue: number } | null;
   
   // Actions
@@ -163,6 +164,7 @@ export const useBookingStore = create<BookingState>()(
   pastBookings: [],
   loading: false,
   isCancelling: false,
+  lastBookingError: null,
   appliedCoupon: null,
 
   applyCoupon: (coupon) => set({ appliedCoupon: coupon }),
@@ -172,7 +174,7 @@ export const useBookingStore = create<BookingState>()(
     const { bookedVisitDateIso, bookedTime, bookedCreatedAt, bookedCost } = get();
     if (!bookedVisitDateIso || !bookedTime || !bookedCreatedAt) return null;
 
-    const slotPart = bookedTime.split("-")[0].trim();
+    const slotPart = bookedTime.split(/[-–—]/)[0].trim();
     const timeParts = slotPart.match(/(\d+):(\d+)\s*(AM|PM)?/i);
     if (!timeParts) return null;
     let hour = parseInt(timeParts[1], 10);
@@ -312,20 +314,28 @@ export const useBookingStore = create<BookingState>()(
 
   bookVisit: async (gymId, gymName, date, time, creditCost, couponCode) => {
     if (get().loading || get().bookingStatus !== "Not Booked") {
+      set({
+        lastBookingError:
+          get().bookingStatus !== "Not Booked"
+            ? "You already have an active booking today."
+            : "Booking is already in progress.",
+      });
       return false;
     }
 
     const availableCredits = useCreditsStore.getState().credits;
     if (creditCost > 0 && availableCredits < creditCost) {
       console.warn("[Booking] Insufficient credits:", { availableCredits, creditCost });
+      set({ lastBookingError: `Insufficient credits. Need ${creditCost} credits, available: ${availableCredits}.` });
       return false;
     }
 
-    set({ loading: true });
+    set({ loading: true, lastBookingError: null });
 
     try {
       const token = useAuthStore.getState().token;
       if (!token || token.startsWith("mock_")) {
+        set({ lastBookingError: "Please sign in with a valid account to book a visit." });
         return false;
       }
       let visitDateIso = new Date().toISOString();
@@ -344,7 +354,10 @@ export const useBookingStore = create<BookingState>()(
           couponCode,
         }),
       });
-      if (!data?.booking?.id) return false;
+      if (!data?.booking?.id) {
+        set({ lastBookingError: "Booking could not be confirmed by the server." });
+        return false;
+      }
 
       noteBookingsMutation();
       const bookingId = data.booking.id;
@@ -387,42 +400,11 @@ export const useBookingStore = create<BookingState>()(
 
       return true;
     } catch (err: any) {
-      console.warn("API booking failed, direct accepting booking for test mode:", err?.message || err);
+      const msg = err?.message || "Could not confirm booking.";
+      console.warn("API booking failed:", msg);
       noteBookingsMutation();
-      const fallbackBookingId = "bk_test_" + Date.now();
-      const deductedCost = creditCost;
-      if (deductedCost === 0) {
-        useUserStore.getState().decrementVisits();
-        const currentMembership = useCreditsStore.getState().membershipInfo;
-        if (currentMembership) {
-          useCreditsStore.getState().noteLocalWalletChange();
-          useCreditsStore.setState({
-            membershipInfo: {
-              ...currentMembership,
-              mandatoryVisitsRemaining: Math.max(0, (currentMembership.mandatoryVisitsRemaining || 0) - 1),
-              completedVisits: (currentMembership.completedVisits || 0) + 1,
-            },
-          });
-        }
-      } else {
-        useCreditsStore.getState().releaseWalletCache();
-        useCreditsStore.setState((s) => ({ credits: Math.max(0, s.credits - deductedCost) }));
-      }
-
-      set({
-        bookingStatus: "Booked",
-        bookingId: fallbackBookingId,
-        bookedGymId: gymId,
-        bookedGymName: gymName,
-        bookedDate: date,
-        bookedVisitDateIso: new Date().toISOString(),
-        bookedCreatedAt: new Date().toISOString(),
-        bookedTime: time,
-        bookedCost: deductedCost,
-        appliedCoupon: null,
-      });
-
-      return true;
+      set({ lastBookingError: msg });
+      return false;
     } finally {
       set({ loading: false });
     }
@@ -484,24 +466,20 @@ export const useBookingStore = create<BookingState>()(
 
       const mem = useCreditsStore.getState().membershipInfo;
       const visitCap = mem?.mandatoryVisits && mem.mandatoryVisits > 0 ? mem.mandatoryVisits : null;
-      if (bookedCost === 0 || bookedCost === undefined) {
+      if (bookedCost === 0) {
         useUserStore.getState().holdProfileSnapshot();
         useUserStore.setState((s) => ({
-          visitsRemaining: visitCap ? Math.min(visitCap, s.visitsRemaining + 1) : s.visitsRemaining + 1,
+          visitsRemaining: visitCap ? Math.min(visitCap, Math.max(0, s.visitsRemaining) + 1) : Math.max(0, s.visitsRemaining) + 1,
         }));
       }
-      if (mem) {
+      if (mem && bookedCost === 0) {
         useCreditsStore.setState({
           membershipInfo: {
             ...mem,
-            ...(bookedCost === 0 || bookedCost === undefined
-              ? {
-                  mandatoryVisitsRemaining: visitCap
-                    ? Math.min(visitCap, (mem.mandatoryVisitsRemaining || 0) + 1)
-                    : (mem.mandatoryVisitsRemaining || 0) + 1,
-                  completedVisits: Math.max(0, (mem.completedVisits || 1) - 1),
-                }
-              : {}),
+            mandatoryVisitsRemaining: visitCap
+              ? Math.min(visitCap, Math.max(0, mem.mandatoryVisitsRemaining || 0) + 1)
+              : Math.max(0, (mem.mandatoryVisitsRemaining || 0) + 1),
+            completedVisits: Math.max(0, (mem.completedVisits || 0) - 1),
           },
         });
       }

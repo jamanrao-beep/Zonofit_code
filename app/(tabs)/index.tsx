@@ -66,6 +66,7 @@ export default function HomeScreen() {
     membershipStatus,
     primaryGymName: userPrimaryGymName,
     primaryGymId: userPrimaryGymId,
+    primaryGymCreditCost,
     totalWorkouts, 
     currentMonth, 
     identityStage, 
@@ -198,10 +199,13 @@ export default function HomeScreen() {
       return;
     }
 
-    if (visitsLeft === 0 && credits < 8) {
+    const extraVisitCredits = typeof primaryGymCreditCost === "number" && primaryGymCreditCost > 0
+      ? primaryGymCreditCost
+      : 8;
+    if (visitsLeft === 0 && credits < extraVisitCredits) {
       Alert.alert(
         "Insufficient Credits",
-        `This booking requires 8 credits, but you currently have ${credits} credits. Please buy credits to continue.`,
+        `This booking requires ${extraVisitCredits} credits, but you currently have ${credits} credits. Please buy credits to continue.`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Buy Credits", onPress: () => ackPush(router, "/(tabs)/credits") }
@@ -215,7 +219,10 @@ export default function HomeScreen() {
 
   const handleConfirmPrimaryBooking = async (slotTime: string, dateIso?: string) => {
     const isMandatory = visitsLeft > 0;
-    const effectiveCost = isMandatory ? 0 : 8;
+    const extraVisitCredits = typeof primaryGymCreditCost === "number" && primaryGymCreditCost > 0
+      ? primaryGymCreditCost
+      : 8;
+    const effectiveCost = isMandatory ? 0 : extraVisitCredits;
     const gymId = userPrimaryGymId || "primary_gym_default";
     const dateToUse = dateIso || new Date().toISOString();
 
@@ -230,12 +237,13 @@ export default function HomeScreen() {
     if (success) {
       const remainingCredits = useCreditsStore.getState().credits;
       const updatedVisitsRemaining = useUserStore.getState().visitsRemaining;
+      const charged = useBookingStore.getState().bookedCost;
       setConfirmedBookingData({
         timeSlot: slotTime,
         dateIso: dateToUse,
-        isMandatoryVisit: isMandatory,
+        isMandatoryVisit: charged === 0,
         mandatoryVisitsLeft: updatedVisitsRemaining,
-        creditsDeducted: effectiveCost,
+        creditsDeducted: charged,
         remainingCredits,
       });
       setShowBookingModal(false);
@@ -243,7 +251,8 @@ export default function HomeScreen() {
         setShowConfirmedModal(true);
       }, 150);
     } else {
-      Alert.alert("Booking Error", "Unable to confirm booking. Please check your credit balance or connection.");
+      const reason = useBookingStore.getState().lastBookingError;
+      Alert.alert("Booking Error", reason || "Unable to confirm booking. Please check your credit balance or connection.");
     }
   };
 
@@ -737,7 +746,7 @@ export default function HomeScreen() {
             id: userPrimaryGymId || "primary_gym_default",
             name: resolvedGymName,
             address: "Primary Gym (Home Base)",
-            cost: 8,
+            cost: typeof primaryGymCreditCost === "number" && primaryGymCreditCost > 0 ? primaryGymCreditCost : 8,
           }}
           isPrimaryGym={true}
           visitsRemaining={visitsLeft}

@@ -59,6 +59,8 @@ test("booking coupons use the credit formulas", () => {
   assert.equal(bookingDiscountCredits("FIXED_AMOUNT", 50, 8), 5);
   assert.equal(bookingDiscountCredits("RUPEES", 50, 8), 5);
   assert.equal(bookingDiscountCredits("PERCENTAGE", 0, 8), 0);
+  assert.equal(bookingDiscountCredits("CREDITS", -5, 8), 0);
+  assert.equal(bookingDiscountCredits("PERCENTAGE", 10, -8), 0);
   assert.equal(bookingDiscountCredits("OTHER", 50, 8), null);
 });
 
@@ -67,6 +69,7 @@ test("marketplace coupons use the paise formulas", () => {
   assert.equal(marketplaceDiscountPaise("FIXED_AMOUNT", 50, 10000), 5000);
   assert.equal(marketplaceDiscountPaise("RUPEES", 50, 10000), 5000);
   assert.equal(marketplaceDiscountPaise("PERCENTAGE", 0, 10000), 0);
+  assert.equal(marketplaceDiscountPaise("FIXED_AMOUNT", -50, 10000), 0);
   assert.equal(marketplaceDiscountPaise("CREDITS", 5, 10000), "credits-only");
   assert.equal(marketplaceDiscountPaise("OTHER", 50, 10000), "unsupported");
 });
