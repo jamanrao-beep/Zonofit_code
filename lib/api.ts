@@ -69,6 +69,43 @@ export function warmUpApiConnection() {
   });
 }
 
+const ROOT_BACKEND_PREFIXES = ["/api", "/health", "/oauth", "/uploads"];
+
+/**
+ * Ensures API paths start with a leading slash and include the `/api` mount prefix
+ * unless targeting a known root backend path (`/health`, `/oauth`, `/uploads`).
+ */
+export function normalizeApiPath(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  const withLeadingSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  const splitIdx = withLeadingSlash.search(/[?#]/);
+  const rawPathname = splitIdx >= 0 ? withLeadingSlash.slice(0, splitIdx) : withLeadingSlash;
+  const suffix = splitIdx >= 0 ? withLeadingSlash.slice(splitIdx) : "";
+  const pathname = rawPathname.replace(/\/{2,}/g, "/");
+
+  if (pathname === "/") {
+    return `/${suffix}`;
+  }
+
+  const hasKnownPrefix = ROOT_BACKEND_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+
+  if (hasKnownPrefix) {
+    return `${pathname}${suffix}`;
+  }
+
+  const normalized = `/api${pathname}${suffix}`;
+  if (typeof __DEV__ !== "undefined" && __DEV__) {
+    console.warn(`[API] Path "${rawPath}" missed "/api" prefix; normalized to "${normalized}".`);
+  }
+  return normalized;
+}
+
 /**
  * apiFetch — A high-performance wrapper around fetch that:
  * - Adds Content-Type, Accept, and keep-alive headers
@@ -79,11 +116,12 @@ export function warmUpApiConnection() {
  * - Handles Android/iOS timeout and connection aborts cleanly
  */
 export async function apiFetch(path: string, options: RequestOptions = {}): Promise<any> {
+  const normalizedPath = normalizeApiPath(path);
   const method = (options.method || "GET").toUpperCase();
-  const url = `${API_URL}${path}`;
+  const url = /^https?:\/\//i.test(normalizedPath) ? normalizedPath : `${API_URL}${normalizedPath}`;
 
   // Cache key based on path, method, and auth token
-  const cacheKey = method === "GET" ? `${path}::${options.token || ""}` : null;
+  const cacheKey = method === "GET" ? `${normalizedPath}::${options.token || ""}` : null;
 
   // 1. Check in-memory cache if TTL is configured
   if (cacheKey && options.cacheTtlMs && options.cacheTtlMs > 0) {
@@ -229,9 +267,10 @@ export async function apiFetch(path: string, options: RequestOptions = {}): Prom
  * apiPost — A convenience wrapper for POST requests.
  */
 export async function apiPost(path: string, body: any, options: RequestOptions = {}) {
+  const normalizedPath = normalizeApiPath(path);
   // Invalidate read caches that may be affected by mutations
-  invalidateApiCache(path);
-  return apiFetch(path, {
+  invalidateApiCache(normalizedPath);
+  return apiFetch(normalizedPath, {
     ...options,
     method: "POST",
     body: JSON.stringify(body),

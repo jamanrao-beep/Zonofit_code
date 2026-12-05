@@ -165,6 +165,15 @@ app.get("/health", async (_req, res) => {
 // chosen account back to the app. The token stays in the browser hash.
 app.use("/oauth", googleOAuthReturnRoutes);
 
+// Compatibility alias for older mobile builds that called /checkin/proximity-ping without /api
+app.use((req, _res, next) => {
+    if (req.method === "POST" && req.path === "/checkin/proximity-ping") {
+        const queryIdx = req.url.indexOf("?");
+        req.url = `/api/checkin/proximity-ping${queryIdx >= 0 ? req.url.slice(queryIdx) : ""}`;
+    }
+    next();
+});
+
 // ─── API Routes ────────────────────────────────────────────────────────────────
 // Auth routes (public)
 app.use("/api/auth/portal", authPortalRoutes);
