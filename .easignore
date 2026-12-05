@@ -44,6 +44,9 @@ app-example
 /ios
 /android
 
+# Built by Metro from assets/fonts. A release bundle uses the stub instead.
+lib/iconFontPayload.js
+
 # The Android app does not compile these. Their .next caches were most of the 267 MB upload.
 /server
 /website

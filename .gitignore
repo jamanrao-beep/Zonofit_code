@@ -43,3 +43,6 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Built by Metro from assets/fonts so dev does not download icon fonts over HTTP.
+lib/iconFontPayload.js

@@ -10,7 +10,8 @@ import { useRouter, useSegments, Stack } from "expo-router";
 import { isRunningInExpoGo } from "expo";
 import * as SplashScreen from "expo-splash-screen";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { ensureIconFonts } from "@/lib/ensureIconFonts";
 import { LogBox, View } from "react-native";
 import { warmUpApiConnection } from "@/lib/api";
 import "../global.css";
@@ -34,6 +35,11 @@ if (isRunningInExpoGo()) {
 
 // Keep the native splash visible until our animated splash takes over
 SplashScreen.preventAutoHideAsync();
+
+// Icon fonts are packed into the JS bundle in dev. Start that before the first
+// screen mounts, or every icon tries to download its font from Metro and the
+// failure is an uncaught red screen.
+const iconFontsReady = ensureIconFonts();
 
 function AuthGate() {
   const { isLoaded, isSignedIn, isOnboarded, token } = useAuthStore();
@@ -136,10 +142,20 @@ function AuthGate() {
 }
 
 export default function RootLayout() {
+  const [fontsReady, setFontsReady] = useState(false);
+
   useEffect(() => {
     useAuthStore.getState().initialize();
     useGuestStore.getState().initializeGuest();
+    let live = true;
+    iconFontsReady.finally(() => {
+      if (live) setFontsReady(true);
+    });
+    return () => {
+      live = false;
+    };
   }, []);
 
+  if (!fontsReady) return null;
   return <AuthGate />;
 }

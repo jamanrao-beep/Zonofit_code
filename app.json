@@ -55,7 +55,17 @@
           }
         }
       ],
-      "expo-font",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/material.ttf",
+            "./assets/fonts/ionicons.ttf",
+            "./assets/fonts/feather.ttf",
+            "./assets/fonts/PoppinsMedium.ttf"
+          ]
+        }
+      ],
       "expo-image",
       "expo-status-bar",
       [
