@@ -115,7 +115,7 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
   const [lat, setLat] = useState(initialData?.lat || 24.5854);
   const [lng, setLng] = useState(initialData?.lng || 73.7125);
   const [contactPhone, setContactPhone] = useState(initialData?.contactPhone || "");
-  const [monthlyPrice, setMonthlyPrice] = useState(initialData?.monthlyPrice || 3000);
+  const [monthlyPrice, setMonthlyPrice] = useState<number | string>(initialData?.monthlyPrice ?? 3000);
   const [weekdayHours, setWeekdayHours] = useState(initialData?.weekdayHours || "06:00 AM - 10:00 PM");
   const [weekendHours, setWeekendHours] = useState(initialData?.weekendHours || "07:00 AM - 08:00 PM");
 
@@ -243,10 +243,11 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
   };
 
   // PRD v2.0 Formula Calculations
-  const numericPrice = Number(monthlyPrice) || 3000;
+  const parsedPrice = monthlyPrice === "" ? 0 : Number(monthlyPrice);
+  const numericPrice = Number.isFinite(parsedPrice) && parsedPrice >= 0 ? Math.round(parsedPrice) : 0;
   const derivedVisitRateU = Math.round((numericPrice / 25) * 100) / 100;
   const derivedGymPayoutG = Math.round(((numericPrice / 30) * 0.8) * 100) / 100;
-  const derivedCredits = Math.round(derivedVisitRateU / 10);
+  const derivedCredits = numericPrice > 0 ? Math.max(1, Math.round(derivedVisitRateU / 10)) : 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -952,10 +953,18 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-gray-500 text-sm">₹</span>
                   <input
                     type="number"
-                    min="500"
-                    step="50"
+                    min="0"
+                    step="1"
                     value={monthlyPrice}
-                    onChange={(e) => setMonthlyPrice(Number(e.target.value))}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === "") {
+                        setMonthlyPrice("");
+                        return;
+                      }
+                      const num = Number(raw);
+                      setMonthlyPrice(Number.isFinite(num) && num >= 0 ? num : 0);
+                    }}
                     className="w-full pl-8 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-gray-900 text-sm font-black focus:outline-none focus:ring-2 focus:ring-black"
                   />
                 </div>

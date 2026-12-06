@@ -513,9 +513,9 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
                 return;
             }
         }
-        const priceM = asInt(monthlyPrice, 3000);
+        const priceM = Math.max(0, asInt(monthlyPrice, 3000));
         // Derive credit cost using PRD v2.0 Formula: U = M / 25, 1 Credit = ₹10
-        const derivedCreditCost = Math.max(1, Math.round(priceM / 25 / 10));
+        const derivedCreditCost = priceM > 0 ? Math.max(1, Math.round(priceM / 25 / 10)) : 0;
         // One cap is stored. The other side is cleared.
         const finalCappingMode = capMode(cappingMode, null);
         const finalMaxDaily = finalCappingMode === "DAILY_TOTAL" ? asInt(maxDailyVisits, 25) : null;
@@ -699,8 +699,10 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
                 return;
             }
         }
-        const priceM = monthlyPrice !== undefined ? asInt(monthlyPrice, existingGym.monthlyPrice ?? 3000) : existingGym.monthlyPrice;
-        const derivedCreditCost = priceM ? Math.max(1, Math.round(priceM / 25 / 10)) : existingGym.creditCost;
+        const priceM = monthlyPrice !== undefined ? Math.max(0, asInt(monthlyPrice, existingGym.monthlyPrice ?? 3000)) : existingGym.monthlyPrice;
+        const derivedCreditCost = typeof priceM === "number"
+            ? (priceM > 0 ? Math.max(1, Math.round(priceM / 25 / 10)) : 0)
+            : existingGym.creditCost;
         const finalCappingMode = capMode(cappingMode, existingGym.cappingMode);
         const finalMaxDaily = finalCappingMode === "DAILY_TOTAL" ? asInt(maxDailyVisits, existingGym.maxDailyVisits ?? 25) : null;
         const finalMaxSlot = finalCappingMode === "PER_SLOT" ? asInt(maxSlotVisits, existingGym.maxSlotVisits ?? 5) : null;
@@ -846,7 +848,7 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
                         owner: { select: { id: true, name: true, portalUsername: true } },
                     },
                 });
-                if (monthlyPrice !== undefined && priceM && priceM > 0) {
+                if (monthlyPrice !== undefined && typeof priceM === "number" && priceM >= 0) {
                     const synced = await tx.gymPlan.updateMany({
                         where: { gymId, isActive: true, billingCycle: "MONTHLY" },
                         data: {
