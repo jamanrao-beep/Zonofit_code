@@ -1,4 +1,5 @@
 import { type InvoiceDocument } from "./invoicePdf";
+export declare function inferStateFromCity(city?: string | null): string;
 type PaymentRow = {
     id: string;
     userId: string;

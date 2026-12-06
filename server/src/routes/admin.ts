@@ -16,6 +16,7 @@ import prisma from "../lib/prisma";
 import { getUploadsDir, normalizeMediaList, normalizeMediaUrl, publicUploadUrl } from "../lib/uploads";
 import { requireAuth } from "../middleware/auth";
 import { createError } from "../middleware/errorHandler";
+import { inferStateFromCity } from "../lib/invoices";
 import { createCreatorCode, listCreatorsForAdmin, setCreatorActive } from "../lib/creatorCodes";
 import { getSystemSettings } from "../services/settings";
 import {
@@ -535,8 +536,8 @@ router.post("/gyms", requireAuth, requireAdmin, async (req: Request, res: Respon
     const finalCommRate = finalPayoutModel === "COMMISSION_PERCENTAGE" ? asFloat(payoutCommissionRate, 20) : null;
     const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT" ? asFloat(payoutFixedPerVisit, Math.round((priceM / 30) * 0.8)) : null;
 
-    const latVal = lat ? parseFloat(lat) : 18.5204;
-    const lngVal = lng ? parseFloat(lng) : 73.8567;
+    const latVal = lat ? parseFloat(lat) : 24.5854;
+    const lngVal = lng ? parseFloat(lng) : 73.7125;
 
     let finalCustomId = customGymId?.trim();
     if (!finalCustomId) {
@@ -572,8 +573,8 @@ router.post("/gyms", requireAuth, requireAdmin, async (req: Request, res: Respon
             name,
             description: typeof description === "string" && description.trim() ? description.trim() : null,
             address,
-            city: city || "Udaipur",
-            state: state || "Rajasthan",
+            city: (typeof city === "string" && city.trim()) || "Udaipur",
+            state: (typeof state === "string" && state.trim()) || inferStateFromCity(city || "Udaipur"),
             landmark: landmark || null,
             googleMapsUrl: googleMapsUrl || null,
             contactPhone: contactPhone || null,

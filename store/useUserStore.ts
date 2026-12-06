@@ -86,8 +86,8 @@ export const useUserStore = create<UserState>()(
   visitsRemaining: 10,
   membershipStatus: "No Active Membership",
   planName: "Monthly Membership",
-  primaryGymId: "gym-being-fit",
-  primaryGymName: "Being Fitness",
+  primaryGymId: "",
+  primaryGymName: "",
   primaryGymCreditCost: null,
   membershipExpiry: "N/A",
   currentMonth: 1,
@@ -127,8 +127,8 @@ export const useUserStore = create<UserState>()(
     visitsRemaining: 10,
     membershipStatus: "No Active Membership",
     planName: "Monthly Membership",
-    primaryGymId: "gym-being-fit",
-    primaryGymName: "Being Fitness",
+    primaryGymId: "",
+    primaryGymName: "",
     primaryGymCreditCost: null,
     membershipExpiry: "N/A",
     currentMonth: 1,
@@ -168,12 +168,14 @@ export const useUserStore = create<UserState>()(
 
       set((state) => {
         if (epoch !== profileEpoch) return state;
-        const resolvedName = (fetchedGymName && fetchedGymName !== "FitZone Pro") 
-          ? fetchedGymName 
-          : (state.primaryGymName && state.primaryGymName !== "FitZone Pro" ? state.primaryGymName : "Being Fitness");
+        const resolvedName = (fetchedGymName && fetchedGymName !== "FitZone Pro")
+          ? fetchedGymName
+          : (state.primaryGymName && state.primaryGymName !== "FitZone Pro" && state.primaryGymName !== "Being Fitness"
+              ? state.primaryGymName
+              : "");
         const resolvedId = (fetchedGymId && fetchedGymId !== "83431d3a-313a-450c-b78e-62732160b6ef")
           ? fetchedGymId
-          : (state.primaryGymId || "gym-being-fit");
+          : (state.primaryGymId && state.primaryGymId !== "gym-being-fit" ? state.primaryGymId : "");
 
         const now = Date.now();
         const startTimestamp = membership?.startDate 

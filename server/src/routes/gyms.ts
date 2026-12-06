@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { Router, Request, Response, NextFunction } from "express";
 import { query, validationResult } from "express-validator";
 import prisma from "../lib/prisma";
+import { inferStateFromCity } from "../lib/invoices";
 import { withHdGymMedia } from "../lib/uploads";
 import {
   bookingMatchesSlot,
@@ -1615,7 +1616,7 @@ router.post("/applications", requireAuth, async (req: Request, res: Response): P
         gymSizeSqFt: gymSizeSqFt ? parseInt(gymSizeSqFt, 10) : null,
         trainerCount: trainerCount ? parseInt(trainerCount, 10) : null,
         branchesCount: branchesCount ? parseInt(branchesCount, 10) : null,
-        state: "Maharashtra", // default
+        state: inferStateFromCity(city),
         lat: 0,
         lng: 0,
         creditCost: 10, // default

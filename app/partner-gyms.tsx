@@ -334,7 +334,7 @@ export default function PartnerGymsScreen() {
     membershipInfo.gymName !== "Primary Gym" &&
     membershipInfo.gymName !== "ZonoFit Partner Gym" &&
     membershipInfo.gymName !== "FitZone Pro"
-  ) ? membershipInfo.gymName : (userPrimaryName || selectedGymName || user?.primaryGym || "Being Fitness");
+  ) ? membershipInfo.gymName : (userPrimaryName || selectedGymName || user?.primaryGym || "");
 
   const primaryGym = useMemo(() => {
     if (gyms.length === 0) return null;

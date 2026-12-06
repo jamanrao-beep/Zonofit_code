@@ -65,7 +65,7 @@ export default function ShopHomeScreen() {
   const hasEnoughCredits = !isGuest && credits >= planCostCredits;
   const creditShortfall = Math.max(0, planCostCredits - (isGuest ? 0 : credits));
   const fillPercent = planCostCredits > 0 ? Math.min(100, Math.round(((isGuest ? 0 : credits) / planCostCredits) * 100)) : 0;
-  const gymDisplayName = primaryGym || "ZonoFit Test Arena";
+  const gymDisplayName = primaryGym || "Your Primary Gym";
   const q = search.trim().toLowerCase();
   const matchesSearch = products.filter((product) => {
     if (!q) return true;

@@ -64,56 +64,43 @@ router.post("/", auth_1.requireAuth, [
         return;
     }
     const result = await prisma_1.default.$transaction(async (tx) => {
-        // 1. Get gym and credit cost (supports UUID, customGymId, name, or fallback)
+        await (0, membershipActivate_1.rolloverPendingRenewalIfDue)(req.dbUserId).catch(() => { });
+        // 1. Verify user has an active, unexpired membership before resolving the target gym
+        const membership = await tx.membership.findUnique({
+            where: { userId: req.dbUserId },
+        });
+        if (!membership || membership.status !== "ACTIVE" || membership.endDate < new Date()) {
+            throw (0, errorHandler_1.createError)("An active ZonoFit membership is required to book a visit.", 403, "ActiveMembershipRequired");
+        }
+        // 2. Get gym strictly by requested ID (or user's own active Primary Gym if legacy placeholder)
+        const targetGymKey = (0, visitMath_1.resolveRequestedGymKey)(gymId, membership.primaryGymId);
         const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        const gym = (UUID_RE.test(gymId)
-            ? await tx.gym.findFirst({
-                where: { id: gymId, isActive: true },
-                select: {
-                    id: true,
-                    name: true,
-                    city: true,
-                    creditCost: true,
-                    totalSlots: true,
-                    cappingMode: true,
-                    maxDailyVisits: true,
-                    maxSlotVisits: true,
-                    slotsJson: true,
-                    weekendHours: true,
+        const gymSelect = {
+            id: true,
+            name: true,
+            city: true,
+            creditCost: true,
+            totalSlots: true,
+            cappingMode: true,
+            maxDailyVisits: true,
+            maxSlotVisits: true,
+            slotsJson: true,
+            weekendHours: true,
+        };
+        const gym = !targetGymKey
+            ? null
+            : (UUID_RE.test(targetGymKey)
+                ? await tx.gym.findFirst({
+                    where: { id: targetGymKey, isActive: true },
+                    select: gymSelect,
+                })
+                : null) || (await tx.gym.findFirst({
+                where: {
+                    isActive: true,
+                    OR: [{ customGymId: targetGymKey }, { name: targetGymKey }],
                 },
-            })
-            : null) || (await tx.gym.findFirst({
-            where: {
-                isActive: true,
-                OR: [{ customGymId: gymId }, { name: gymId }]
-            },
-            select: {
-                id: true,
-                name: true,
-                city: true,
-                creditCost: true,
-                totalSlots: true,
-                cappingMode: true,
-                maxDailyVisits: true,
-                maxSlotVisits: true,
-                slotsJson: true,
-                weekendHours: true,
-            },
-        })) || (await tx.gym.findFirst({
-            where: { isActive: true },
-            select: {
-                id: true,
-                name: true,
-                city: true,
-                creditCost: true,
-                totalSlots: true,
-                cappingMode: true,
-                maxDailyVisits: true,
-                maxSlotVisits: true,
-                slotsJson: true,
-                weekendHours: true,
-            },
-        }));
+                select: gymSelect,
+            }));
         if (!gym)
             throw (0, errorHandler_1.createError)("Gym not found or unavailable.", 404, "GymNotFound");
         const daySchedule = (0, gymCommercial_1.slotsForDay)(gym.slotsJson, visitDateObj, gym.weekendHours);
@@ -129,14 +116,6 @@ router.post("/", auth_1.requireAuth, [
         const storedTimeSlot = (0, gymCommercial_1.currentSlotWindow)(timeSlot, gym.slotsJson);
         if (visitDateKey === todayDateKey && (0, bookingTime_1.isBookingSlotPast)(visitDateObj, storedTimeSlot)) {
             throw (0, errorHandler_1.createError)("This time slot has already passed for today. Please choose an upcoming slot.", 400, "SlotPassed");
-        }
-        await (0, membershipActivate_1.rolloverPendingRenewalIfDue)(req.dbUserId).catch(() => { });
-        // 2. Verify user has an active, unexpired membership
-        const membership = await tx.membership.findUnique({
-            where: { userId: req.dbUserId },
-        });
-        if (!membership || membership.status !== "ACTIVE" || membership.endDate < new Date()) {
-            throw (0, errorHandler_1.createError)("An active ZonoFit membership is required to book a visit.", 403, "ActiveMembershipRequired");
         }
         // 3. Apply coupon if provided
         let finalCreditCost = gym.creditCost;

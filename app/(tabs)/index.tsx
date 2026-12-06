@@ -100,7 +100,7 @@ export default function HomeScreen() {
     membershipInfo.gymName !== "ZonoFit Partner Gym" &&
     membershipInfo.gymName !== "FitZone Pro"
   ) ? membershipInfo.gymName 
-    : (userPrimaryGymName || selectedGymName || user?.primaryGym || "Being Fitness");
+    : (userPrimaryGymName || selectedGymName || user?.primaryGym || "Your Primary Gym");
 
   const cycleNum = membershipInfo?.cycleNumber || currentMonth || 1;
   const mandatoryVisits = membershipInfo?.mandatoryVisits || (cycleNum <= 4 ? 10 : 15);
@@ -214,16 +214,29 @@ export default function HomeScreen() {
       return;
     }
 
+    if (!userPrimaryGymId) {
+      if (token) void useUserStore.getState().fetchProfile(token);
+      Alert.alert(
+        "Primary Gym Unavailable",
+        "We could not load your primary gym yet. Pull down to refresh your profile or explore partner gyms."
+      );
+      return;
+    }
+
     setShowBookingModal(true);
   };
 
   const handleConfirmPrimaryBooking = async (slotTime: string, dateIso?: string) => {
+    if (!userPrimaryGymId) {
+      Alert.alert("Booking Error", "Primary gym is not configured on your membership yet.");
+      return;
+    }
     const isMandatory = visitsLeft > 0;
     const extraVisitCredits = typeof primaryGymCreditCost === "number" && primaryGymCreditCost > 0
       ? primaryGymCreditCost
       : 8;
     const effectiveCost = isMandatory ? 0 : extraVisitCredits;
-    const gymId = userPrimaryGymId || "primary_gym_default";
+    const gymId = userPrimaryGymId;
     const dateToUse = dateIso || new Date().toISOString();
 
     const success = await useBookingStore.getState().bookVisit(
@@ -743,7 +756,7 @@ export default function HomeScreen() {
           onClose={() => setShowBookingModal(false)}
           onConfirm={handleConfirmPrimaryBooking}
           gym={{
-            id: userPrimaryGymId || "primary_gym_default",
+            id: userPrimaryGymId || "",
             name: resolvedGymName,
             address: "Primary Gym (Home Base)",
             cost: typeof primaryGymCreditCost === "number" && primaryGymCreditCost > 0 ? primaryGymCreditCost : 8,

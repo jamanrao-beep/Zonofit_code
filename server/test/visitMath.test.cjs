@@ -8,7 +8,9 @@ const {
   creditCancelRefund,
   isPrimaryVisitBooking,
   completedFromRemaining,
+  resolveRequestedGymKey,
 } = require("../dist/lib/visitMath.js");
+const { inferStateFromCity } = require("../dist/lib/invoices.js");
 
 test("plan size is the stored total, otherwise 10 then 15", () => {
   assert.equal(mandatoryVisitTotal(10, 1), 10);
@@ -57,4 +59,18 @@ test("completed stays inside the plan", () => {
   assert.equal(completedFromRemaining(12, 10, 1), 0);
   assert.equal(completedFromRemaining(-3, 10, 1), 10);
   assert.equal(completedFromRemaining(4, 10, 1), 6);
+});
+
+test("booking gym resolution never silently picks an unrelated gym", () => {
+  assert.equal(resolveRequestedGymKey("gym-123", "primary-999"), "gym-123");
+  assert.equal(resolveRequestedGymKey("primary_gym_default", "primary-999"), "primary-999");
+  assert.equal(resolveRequestedGymKey("gym-being-fit", "primary-999"), "primary-999");
+  assert.equal(resolveRequestedGymKey("primary_gym_default", null), null);
+  assert.equal(resolveRequestedGymKey("", "primary-999"), null);
+});
+
+test("city state inference maps Udaipur to Rajasthan and Mumbai to Maharashtra", () => {
+  assert.equal(inferStateFromCity("Udaipur"), "Rajasthan");
+  assert.equal(inferStateFromCity("Mumbai"), "Maharashtra");
+  assert.equal(inferStateFromCity(""), "Rajasthan");
 });

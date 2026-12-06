@@ -94,7 +94,7 @@ router.get(
             isExpiringSoon: !isExpired && daysRemaining <= 3,
             tier: membership.plan ? membership.plan.tier : "STANDARD",
             planName: membership.plan ? membership.plan.name : "Plan",
-            gymName: membership.primaryGym?.name || "ZonoFit Partner Gym",
+            gymName: membership.primaryGym?.name || null,
             endDate: membership.endDate,
             daysRemaining,
             cycleNumber,

@@ -15,6 +15,7 @@ const prisma_1 = __importDefault(require("../lib/prisma"));
 const uploads_1 = require("../lib/uploads");
 const auth_1 = require("../middleware/auth");
 const errorHandler_1 = require("../middleware/errorHandler");
+const invoices_1 = require("../lib/invoices");
 const creatorCodes_1 = require("../lib/creatorCodes");
 const settings_1 = require("../services/settings");
 const geofence_1 = require("../lib/geofence");
@@ -456,8 +457,8 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
         const finalPayoutModel = payoutMode(payoutModel, null);
         const finalCommRate = finalPayoutModel === "COMMISSION_PERCENTAGE" ? asFloat(payoutCommissionRate, 20) : null;
         const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT" ? asFloat(payoutFixedPerVisit, Math.round((priceM / 30) * 0.8)) : null;
-        const latVal = lat ? parseFloat(lat) : 18.5204;
-        const lngVal = lng ? parseFloat(lng) : 73.8567;
+        const latVal = lat ? parseFloat(lat) : 24.5854;
+        const lngVal = lng ? parseFloat(lng) : 73.7125;
         let finalCustomId = customGymId?.trim();
         if (!finalCustomId) {
             const count = await prisma_1.default.gym.count();
@@ -490,8 +491,8 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
                         name,
                         description: typeof description === "string" && description.trim() ? description.trim() : null,
                         address,
-                        city: city || "Udaipur",
-                        state: state || "Rajasthan",
+                        city: (typeof city === "string" && city.trim()) || "Udaipur",
+                        state: (typeof state === "string" && state.trim()) || (0, invoices_1.inferStateFromCity)(city || "Udaipur"),
                         landmark: landmark || null,
                         googleMapsUrl: googleMapsUrl || null,
                         contactPhone: contactPhone || null,

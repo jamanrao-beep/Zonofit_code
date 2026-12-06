@@ -244,3 +244,17 @@ test("mobile apiFetch normalizes missing /api prefixes and server preserves lega
   assert.match(serverIndexTs, /req\.path === "\/checkin\/proximity-ping"/);
   assert.match(serverIndexTs, /req\.url = `\/api\/checkin\/proximity-ping/);
 });
+
+test("bookings never fall back to an arbitrary gym and mobile does not send hardcoded test/placeholder gym IDs", () => {
+  const bookingsTs = fs.readFileSync(path.join(REPO_ROOT, "server/src/routes/bookings.ts"), "utf8");
+  assert.doesNotMatch(bookingsTs, /tx\.gym\.findFirst\(\s*\{\s*where:\s*\{\s*isActive:\s*true\s*\}/);
+
+  const homeTsx = fs.readFileSync(path.join(REPO_ROOT, "app/(tabs)/index.tsx"), "utf8");
+  assert.doesNotMatch(homeTsx, /primary_gym_default/);
+
+  const shopTsx = fs.readFileSync(path.join(REPO_ROOT, "app/shop/index.tsx"), "utf8");
+  assert.doesNotMatch(shopTsx, /ZonoFit Test Arena/);
+
+  const userStoreTs = fs.readFileSync(path.join(REPO_ROOT, "store/useUserStore.ts"), "utf8");
+  assert.doesNotMatch(userStoreTs, /primaryGymId:\s*"gym-being-fit"/);
+});

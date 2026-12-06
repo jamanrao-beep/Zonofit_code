@@ -158,7 +158,7 @@ export default function BookingPassScreen() {
   );
 
   const displayGymName =
-    bookedGymName || matchedGym?.name || primaryGymName || "Being Fitness";
+    bookedGymName || matchedGym?.name || primaryGymName || "Your Primary Gym";
   const displayAddress = matchedGym?.address || "Rao Ji Ka Hata, Udaipur";
   const displayImage =
     matchedGym?.image ||

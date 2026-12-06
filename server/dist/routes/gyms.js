@@ -7,6 +7,7 @@ const client_1 = require("@prisma/client");
 const express_1 = require("express");
 const express_validator_1 = require("express-validator");
 const prisma_1 = __importDefault(require("../lib/prisma"));
+const invoices_1 = require("../lib/invoices");
 const uploads_1 = require("../lib/uploads");
 const gymCommercial_1 = require("../lib/gymCommercial");
 const bookingTime_1 = require("../lib/bookingTime");
@@ -1410,7 +1411,7 @@ router.post("/applications", auth_1.requireAuth, async (req, res) => {
                 gymSizeSqFt: gymSizeSqFt ? parseInt(gymSizeSqFt, 10) : null,
                 trainerCount: trainerCount ? parseInt(trainerCount, 10) : null,
                 branchesCount: branchesCount ? parseInt(branchesCount, 10) : null,
-                state: "Maharashtra", // default
+                state: (0, invoices_1.inferStateFromCity)(city),
                 lat: 0,
                 lng: 0,
                 creditCost: 10, // default

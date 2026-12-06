@@ -102,13 +102,18 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
   const [description, setDescription] = useState(initialData?.description || "");
   const [address, setAddress] = useState(initialData?.address || "");
   const [city, setCity] = useState(initialData?.city || "Udaipur");
-  const [state, setState] = useState(
-    initialData?.state || (initialData?.city?.toLowerCase()?.includes("udaipur") ? "Rajasthan" : "Maharashtra")
-  );
+  const [state, setState] = useState(() => {
+    if (initialData?.state) return initialData.state;
+    const c = (initialData?.city || "Udaipur").toLowerCase();
+    if (c.includes("mumbai") || c.includes("pune") || c.includes("nagpur") || c.includes("nashik")) {
+      return "Maharashtra";
+    }
+    return "Rajasthan";
+  });
   const [landmark, setLandmark] = useState(initialData?.landmark || "");
   const [googleMapsUrl, setGoogleMapsUrl] = useState(initialData?.googleMapsUrl || "");
-  const [lat, setLat] = useState(initialData?.lat || 18.5204);
-  const [lng, setLng] = useState(initialData?.lng || 73.8567);
+  const [lat, setLat] = useState(initialData?.lat || 24.5854);
+  const [lng, setLng] = useState(initialData?.lng || 73.7125);
   const [contactPhone, setContactPhone] = useState(initialData?.contactPhone || "");
   const [monthlyPrice, setMonthlyPrice] = useState(initialData?.monthlyPrice || 3000);
   const [weekdayHours, setWeekdayHours] = useState(initialData?.weekdayHours || "06:00 AM - 10:00 PM");
@@ -343,8 +348,8 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
         state: state.trim(),
         landmark: landmark.trim() || null,
         googleMapsUrl: googleMapsUrl.trim() || null,
-        lat: Number(lat) || 18.5204,
-        lng: Number(lng) || 73.8567,
+        lat: Number(lat) || 24.5854,
+        lng: Number(lng) || 73.7125,
         contactPhone: contactPhone.trim() || null,
         monthlyPrice: numericPrice,
         weekdayHours: weekdayHours.trim(),

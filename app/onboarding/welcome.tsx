@@ -26,7 +26,7 @@ export default function WelcomeScreen() {
   const { credits } = useCreditsStore();
   const { primaryGymName, planName } = useUserStore();
 
-  const gymName = params.gymName || selectedGymName || primaryGymName || "Being Fitness";
+  const gymName = params.gymName || selectedGymName || primaryGymName || "Your Primary Gym";
   const displayPlan = planName && planName !== "None" ? planName : "Monthly Plan";
 
   const isScheduledRenewal = Boolean(params.scheduledStartDate);

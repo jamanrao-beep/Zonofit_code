@@ -201,7 +201,7 @@ router.get(
                     endDate: user.membership.endDate,
                     monthlyCredits: user.membership.plan?.monthlyCredits || 0,
                     primaryGymId: user.membership.primaryGymId,
-                    gymName: user.membership.primaryGym?.name || "Being Fitness",
+                    gymName: user.membership.primaryGym?.name || null,
                     creditCost: typeof user.membership.primaryGym?.creditCost === "number"
                       ? user.membership.primaryGym.creditCost
                       : null,

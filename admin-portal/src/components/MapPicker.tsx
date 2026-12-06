@@ -28,8 +28,8 @@ function LocationMarker({ lat, lng, onChange }: MapPickerProps) {
 }
 
 export default function MapPicker({ lat, lng, onChange }: MapPickerProps) {
-  // Center on Mumbai by default
-  const defaultCenter = { lat: 19.0760, lng: 72.8777 };
+  // Center on Udaipur by default
+  const defaultCenter = { lat: 24.5854, lng: 73.7125 };
   const centerLat = lat || defaultCenter.lat;
   const centerLng = lng || defaultCenter.lng;
 

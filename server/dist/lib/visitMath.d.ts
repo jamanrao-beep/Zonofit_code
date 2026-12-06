@@ -20,4 +20,10 @@ export declare function creditCancelRefund(creditsDeducted: number): number;
  * exists (older plan bookings). A coupon that zeroed a credit visit is not a plan visit.
  */
 export declare function isPrimaryVisitBooking(creditsDeducted: number, spendDescription?: string | null): boolean;
+/**
+ * Resolves the requested gym identifier for booking without ever falling back to
+ * an unrelated gym in the database. Legacy client placeholder IDs only map to
+ * the member's own designated `membershipPrimaryGymId`.
+ */
+export declare function resolveRequestedGymKey(requestedGymId: string | null | undefined, membershipPrimaryGymId?: string | null): string | null;
 //# sourceMappingURL=visitMath.d.ts.map

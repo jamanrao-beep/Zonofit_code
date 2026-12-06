@@ -7,6 +7,7 @@ exports.bookPrimaryVisit = bookPrimaryVisit;
 exports.restorePrimaryVisit = restorePrimaryVisit;
 exports.creditCancelRefund = creditCancelRefund;
 exports.isPrimaryVisitBooking = isPrimaryVisitBooking;
+exports.resolveRequestedGymKey = resolveRequestedGymKey;
 function mandatoryVisitTotal(mandatoryVisits, cycleNumber) {
     const stored = Number.isFinite(mandatoryVisits) ? Math.trunc(mandatoryVisits) : 0;
     if (stored > 0)
@@ -54,5 +55,21 @@ function isPrimaryVisitBooking(creditsDeducted, spendDescription) {
     if (!spendDescription)
         return true;
     return spendDescription.startsWith("Primary Gym Visit");
+}
+const LEGACY_PRIMARY_GYM_PLACEHOLDERS = new Set(["primary_gym_default", "gym-being-fit"]);
+/**
+ * Resolves the requested gym identifier for booking without ever falling back to
+ * an unrelated gym in the database. Legacy client placeholder IDs only map to
+ * the member's own designated `membershipPrimaryGymId`.
+ */
+function resolveRequestedGymKey(requestedGymId, membershipPrimaryGymId) {
+    const trimmed = typeof requestedGymId === "string" ? requestedGymId.trim() : "";
+    if (!trimmed)
+        return null;
+    if (LEGACY_PRIMARY_GYM_PLACEHOLDERS.has(trimmed)) {
+        const primary = typeof membershipPrimaryGymId === "string" ? membershipPrimaryGymId.trim() : "";
+        return primary || null;
+    }
+    return trimmed;
 }
 //# sourceMappingURL=visitMath.js.map

@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.inferStateFromCity = inferStateFromCity;
 exports.buildMembershipInvoice = buildMembershipInvoice;
 exports.paymentDocument = paymentDocument;
 exports.cancellationPreviewDocument = cancellationPreviewDocument;
@@ -51,31 +52,30 @@ const INDIAN_STATE_CODES = {
     "puducherry": "34",
     "telangana": "36",
 };
+function inferStateFromCity(city) {
+    const c = (city || "").toLowerCase();
+    if (c.includes("udaipur") || c.includes("banswara") || c.includes("jaipur") || c.includes("jodhpur") || c.includes("kota"))
+        return "Rajasthan";
+    if (c.includes("patna") || c.includes("bihta"))
+        return "Bihar";
+    if (c.includes("mumbai") || c.includes("pune") || c.includes("thane") || c.includes("nagpur") || c.includes("nashik"))
+        return "Maharashtra";
+    if (c.includes("delhi"))
+        return "Delhi";
+    if (c.includes("bangalore") || c.includes("bengaluru"))
+        return "Karnataka";
+    if (c.includes("hyderabad"))
+        return "Telangana";
+    if (c.includes("chennai"))
+        return "Tamil Nadu";
+    if (c.includes("kolkata"))
+        return "West Bengal";
+    if (c.includes("ahmedabad") || c.includes("surat"))
+        return "Gujarat";
+    return "Rajasthan";
+}
 function placeOfSupplyLabel(state, city) {
-    let resolvedState = state?.trim() || "";
-    if (!resolvedState && city) {
-        const c = city.toLowerCase();
-        if (c.includes("udaipur") || c.includes("banswara") || c.includes("jaipur"))
-            resolvedState = "Rajasthan";
-        else if (c.includes("patna") || c.includes("bihta"))
-            resolvedState = "Bihar";
-        else if (c.includes("mumbai") || c.includes("pune") || c.includes("thane"))
-            resolvedState = "Maharashtra";
-        else if (c.includes("delhi"))
-            resolvedState = "Delhi";
-        else if (c.includes("bangalore") || c.includes("bengaluru"))
-            resolvedState = "Karnataka";
-        else if (c.includes("hyderabad"))
-            resolvedState = "Telangana";
-        else if (c.includes("chennai"))
-            resolvedState = "Tamil Nadu";
-        else if (c.includes("kolkata"))
-            resolvedState = "West Bengal";
-        else if (c.includes("ahmedabad") || c.includes("surat"))
-            resolvedState = "Gujarat";
-    }
-    if (!resolvedState)
-        resolvedState = "Rajasthan";
+    const resolvedState = state?.trim() || inferStateFromCity(city);
     const code = INDIAN_STATE_CODES[resolvedState.toLowerCase()];
     return {
         label: code ? `${resolvedState} (${code})` : resolvedState,
