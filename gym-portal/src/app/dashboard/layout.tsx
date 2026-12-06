@@ -113,22 +113,6 @@ export default function GymDashboardLayout({
       {/* ─── Mobile Sticky Header with Hamburger ──────────────────────── */}
       <header className="md:hidden bg-[#111111] border-b border-[#2A2A2A] px-4 py-3.5 flex items-center justify-between shrink-0 z-30 shadow-md pt-[max(0.875rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2.5">
-          <img src="/Zonofit_Logo_RemovedBackground.png" alt="" className="h-8 w-8 object-contain" />
-          <div>
-            <span className="font-bold text-sm text-white tracking-wide block leading-none">ZonoFit Partner</span>
-            <span className="text-[10px] text-emerald-400 font-semibold">Console</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleLogout}
-            className="p-2 text-gray-400 hover:text-red-400 hover:bg-white/5 rounded-xl transition-colors"
-            title="Sign Out"
-            aria-label="Sign Out"
-          >
-            <LogOut size={18} />
-          </button>
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="p-2 text-white bg-white/10 hover:bg-white/20 border border-white/10 rounded-xl transition-all focus:outline-none focus:ring-2 focus:ring-emerald-400"
@@ -136,7 +120,21 @@ export default function GymDashboardLayout({
           >
             {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
+          <img src="/Zonofit_Logo_RemovedBackground.png" alt="" className="h-8 w-8 object-contain" />
+          <div>
+            <span className="font-bold text-sm text-white tracking-wide block leading-none">ZonoFit Partner</span>
+            <span className="text-[10px] text-emerald-400 font-semibold">Console</span>
+          </div>
         </div>
+
+        <button
+          onClick={handleLogout}
+          className="p-2 text-gray-400 hover:text-red-400 hover:bg-white/5 rounded-xl transition-colors"
+          title="Sign Out"
+          aria-label="Sign Out"
+        >
+          <LogOut size={18} />
+        </button>
       </header>
 
       {/* ─── Mobile Slide-out Drawer ─────────────────────────────────── */}
