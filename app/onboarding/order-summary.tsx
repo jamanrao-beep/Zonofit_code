@@ -70,7 +70,7 @@ export default function OrderSummaryScreen() {
 
   const { completeOnboarding, loading, token, user, isOnboarded } = useAuthStore();
   const { selectedGymName, selectedGymId } = useGuestStore();
-  const { primaryGymName, primaryGymId } = useUserStore();
+  const { primaryGymName, primaryGymId, primaryGymMonthlyPrice, fetchProfile } = useUserStore();
   const { credits, membershipInfo, fetchWallet } = useCreditsStore();
   const selectedAddress = useAddressStore((state) => {
     if (state.selectedAddressId) {
@@ -86,6 +86,7 @@ export default function OrderSummaryScreen() {
   const [appliedCode, setAppliedCode] = useState<AppliedCreatorCode | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [applyingCode, setApplyingCode] = useState(false);
+  const [gymFetchDone, setGymFetchDone] = useState(false);
   const [liveGym, setLiveGym] = useState<{
     name?: string;
     monthlyPrice?: number;
@@ -99,6 +100,7 @@ export default function OrderSummaryScreen() {
   useEffect(() => {
     if (token) {
       fetchWallet(token);
+      fetchProfile(token);
     }
   }, [token]);
 
@@ -108,11 +110,18 @@ export default function OrderSummaryScreen() {
   const isRepurchaseMode = isExplicitRepurchase || (!isExplicitPurchase && Boolean(isOnboarded && user?.isOnboarded));
   const isFirstTime = !isRepurchaseMode;
 
-  // Gym display details
-  const currentGymId = params.gymId || selectedGymId || primaryGymId;
+  // Gym display details — in repurchase mode, prefer user's actual primary gym over stale guest selection
+  const currentGymId = isRepurchaseMode
+    ? (params.gymId || membershipInfo?.primaryGymId || primaryGymId || selectedGymId || "")
+    : (params.gymId || selectedGymId || primaryGymId || membershipInfo?.primaryGymId || "");
   useEffect(() => {
-    if (!currentGymId) return;
+    if (!currentGymId) {
+      setLiveGym(null);
+      setGymFetchDone(false);
+      return;
+    }
     let cancelled = false;
+    setGymFetchDone(false);
     apiFetch(`/api/gyms/${encodeURIComponent(currentGymId)}`, { silent: true })
       .then((data) => {
         if (cancelled || !data?.id) return;
@@ -131,7 +140,10 @@ export default function OrderSummaryScreen() {
           image: resolvedImg,
         });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setGymFetchDone(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -142,16 +154,54 @@ export default function OrderSummaryScreen() {
     (params.gymName && g.name.toLowerCase() === params.gymName.toLowerCase()) ||
     (selectedGymName && g.name.toLowerCase() === selectedGymName.toLowerCase())
   );
-  const displayGymName = liveGym?.name || params.gymName || matchedGym?.name || primaryGymName || user?.primaryGym || selectedGymName || "Being Fit Fitness";
+  const displayGymName =
+    liveGym?.name ||
+    params.gymName ||
+    membershipInfo?.gymName ||
+    primaryGymName ||
+    user?.primaryGym ||
+    matchedGym?.name ||
+    selectedGymName ||
+    "Being Fit Fitness";
   const gymInitial = displayGymName.trim().charAt(0).toUpperCase() || "B";
   const liveLocationText = [liveGym?.landmark, liveGym?.address, liveGym?.city].filter(Boolean).join(", ");
-  const gymLocation = liveLocationText || matchedGym?.address || (selectedAddress?.city ? `${selectedAddress.city} • 1.2 km` : "Sukher, Udaipur • 1.2 km");
+  const storeLocationText = [
+    membershipInfo?.gymLandmark,
+    membershipInfo?.gymAddress,
+    membershipInfo?.gymCity,
+  ].filter(Boolean).join(", ");
+  const gymLocation =
+    liveLocationText ||
+    storeLocationText ||
+    matchedGym?.address ||
+    params.address ||
+    params.city ||
+    selectedAddress?.city ||
+    "Partner Gym";
   const gymImage = liveGym?.image || matchedGym?.image || null;
 
   // Dynamic formula calculation for any membership price and cycle
   // Months 1-4: 10 mandatory visits | Months 5-12: 15 mandatory visits
   const currentCycle = isFirstTime ? 1 : ((membershipInfo?.cycleNumber || 1) + (isRepurchaseMode ? 1 : 0));
-  const gymPrice = liveGym?.monthlyPrice || (params.price ? Number(params.price) : undefined) || matchedGym?.membershipPrice || 3000;
+  const quotedBillInr = appliedCode?.billPaise && appliedCode.billPaise > 0 ? Math.round(appliedCode.billPaise / 100) : undefined;
+  const parsedParamPrice = params.price && Number(params.price) > 0 ? Number(params.price) : undefined;
+  const storeMembershipPrice =
+    typeof membershipInfo?.gymMonthlyPrice === "number" && membershipInfo.gymMonthlyPrice > 0
+      ? membershipInfo.gymMonthlyPrice
+      : undefined;
+  const userStoreMonthlyPrice =
+    typeof primaryGymMonthlyPrice === "number" && primaryGymMonthlyPrice > 0
+      ? primaryGymMonthlyPrice
+      : undefined;
+  const resolvedGymPrice =
+    quotedBillInr ??
+    liveGym?.monthlyPrice ??
+    parsedParamPrice ??
+    storeMembershipPrice ??
+    userStoreMonthlyPrice ??
+    matchedGym?.membershipPrice;
+  const isPriceLoading = resolvedGymPrice === undefined && Boolean(currentGymId) && !gymFetchDone;
+  const gymPrice = resolvedGymPrice ?? 3000;
   const breakdown = calculateMembershipBreakdown(gymPrice, currentCycle);
   const membershipTotal = breakdown.membershipTotal;
   const mandatoryVisitsCount = params.mandatoryVisits ? Number(params.mandatoryVisits) : breakdown.mandatoryVisitsCount;
@@ -345,7 +395,9 @@ export default function OrderSummaryScreen() {
           <View style={styles.planHeaderRow}>
             <View>
               <Text style={styles.planTitle}>Monthly Membership</Text>
-              <Text style={styles.planPrice}>₹{membershipTotal.toLocaleString("en-IN")}</Text>
+              <Text style={styles.planPrice}>
+                {isPriceLoading ? "…" : `₹${membershipTotal.toLocaleString("en-IN")}`}
+              </Text>
             </View>
             <View style={styles.durationBadge}>
               <Text style={styles.durationBadgeText}>1 Month</Text>
@@ -376,10 +428,10 @@ export default function OrderSummaryScreen() {
               </View>
               <View style={styles.breakdownPriceCol}>
                 <Text style={styles.breakdownItemPrice}>
-                  ₹{mandatoryVisitsCost.toLocaleString("en-IN")}
+                  {isPriceLoading ? "…" : `₹${mandatoryVisitsCost.toLocaleString("en-IN")}`}
                 </Text>
                 <Text style={styles.breakdownPriceSub}>
-                  (₹{mandatoryVisitPerUnit} per visit)
+                  {isPriceLoading ? "(loading…)" : `(₹${mandatoryVisitPerUnit} per visit)`}
                 </Text>
               </View>
             </View>
@@ -394,12 +446,12 @@ export default function OrderSummaryScreen() {
               <View style={styles.breakdownDetails}>
                 <Text style={styles.breakdownItemTitle}>Wallet Credits</Text>
                 <Text style={styles.breakdownItemSub}>
-                  {walletCreditsCount} credits (added to your wallet)
+                  {isPriceLoading ? "Calculating credits…" : `${walletCreditsCount} credits (added to your wallet)`}
                 </Text>
               </View>
               <View style={styles.breakdownPriceCol}>
                 <Text style={styles.breakdownItemPrice}>
-                  ₹{walletCreditsValue.toLocaleString("en-IN")}
+                  {isPriceLoading ? "…" : `₹${walletCreditsValue.toLocaleString("en-IN")}`}
                 </Text>
                 <Text style={styles.breakdownPriceSub}>(₹10 per credit)</Text>
               </View>
@@ -411,7 +463,7 @@ export default function OrderSummaryScreen() {
             <View style={styles.totalValueRow}>
               <Text style={styles.totalValueLabel}>Total Membership Value</Text>
               <Text style={styles.totalValueAmount}>
-                ₹{membershipTotal.toLocaleString("en-IN")}
+                {isPriceLoading ? "…" : `₹${membershipTotal.toLocaleString("en-IN")}`}
               </Text>
             </View>
           </View>
@@ -419,7 +471,7 @@ export default function OrderSummaryScreen() {
 
         <View style={styles.creatorCard}>
           <Text style={styles.sectionTitle}>Creator code</Text>
-          <Text style={styles.creatorHint}>Use a code from a ZonoFit creator for 10% off this membership.</Text>
+          <Text style={styles.creatorHint}>Use a code from a ZonoFit creator to unlock your discount on this membership.</Text>
           <View style={styles.creatorRow}>
             <TextInput
               value={codeDraft}
@@ -430,7 +482,7 @@ export default function OrderSummaryScreen() {
               }}
               autoCapitalize="characters"
               autoCorrect={false}
-              placeholder="AMAN10%"
+              placeholder="Enter creator code"
               placeholderTextColor="#9CA3AF"
               style={{
                 flex: 1,

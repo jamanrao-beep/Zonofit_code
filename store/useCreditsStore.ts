@@ -80,7 +80,12 @@ export interface MembershipLifecycleInfo {
   isExpiringSoon?: boolean;
   tier: string;
   planName: string;
+  primaryGymId?: string;
   gymName: string;
+  gymMonthlyPrice?: number | null;
+  gymCity?: string | null;
+  gymAddress?: string | null;
+  gymLandmark?: string | null;
   endDate: string;
   daysRemaining: number;
   cycleNumber: number;

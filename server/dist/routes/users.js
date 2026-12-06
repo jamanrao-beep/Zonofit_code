@@ -195,6 +195,10 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
                 monthlyCredits: user.membership.plan?.monthlyCredits || 0,
                 primaryGymId: user.membership.primaryGymId,
                 gymName: user.membership.primaryGym?.name || null,
+                monthlyPrice: user.membership.primaryGym?.monthlyPrice ?? null,
+                gymCity: user.membership.primaryGym?.city ?? null,
+                gymAddress: user.membership.primaryGym?.address ?? null,
+                gymLandmark: user.membership.primaryGym?.landmark ?? null,
                 creditCost: typeof user.membership.primaryGym?.creditCost === "number"
                     ? user.membership.primaryGym.creditCost
                     : null,

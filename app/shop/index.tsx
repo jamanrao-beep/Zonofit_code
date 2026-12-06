@@ -46,6 +46,7 @@ export default function ShopHomeScreen() {
   const token = useAuthStore((state) => state.token);
   const user = useAuthStore((state) => state.user);
   const primaryGymName = useUserStore((state) => state.primaryGymName);
+  const primaryGymMonthlyPrice = useUserStore((state) => state.primaryGymMonthlyPrice);
   const membershipGymName = useCreditsStore((state) => state.membershipInfo?.gymName);
   const selectedGymName = useGuestStore((state) => state.selectedGymName);
   const isGuest = useGuestStore((state) => state.isGuest);
@@ -61,7 +62,13 @@ export default function ShopHomeScreen() {
   const primaryGym = primaryGymName || membershipGymName || user?.primaryGym || selectedGymName || "";
   const cycleNumber = membershipInfo?.cycleNumber || 1;
   const includedVisits = (cycleNumber > 4 || membershipInfo?.mandatoryVisits === 15) ? 15 : 10;
-  const planCostCredits = Math.round(((membershipInfo as any)?.priceINR || (membershipInfo as any)?.planPriceINR || 1500) / 10);
+  const planCostCredits = Math.round(
+    ((membershipInfo as any)?.priceINR ||
+      (membershipInfo as any)?.planPriceINR ||
+      membershipInfo?.gymMonthlyPrice ||
+      primaryGymMonthlyPrice ||
+      1500) / 10
+  );
   const hasEnoughCredits = !isGuest && credits >= planCostCredits;
   const creditShortfall = Math.max(0, planCostCredits - (isGuest ? 0 : credits));
   const fillPercent = planCostCredits > 0 ? Math.min(100, Math.round(((isGuest ? 0 : credits) / planCostCredits) * 100)) : 0;

@@ -50,6 +50,7 @@ interface UserState {
   planName: string;
   primaryGymId: string | null;
   primaryGymName: string | null;
+  primaryGymMonthlyPrice: number | null;
   primaryGymCreditCost: number | null;
   membershipExpiry: string;
   currentMonth: number;
@@ -88,6 +89,7 @@ export const useUserStore = create<UserState>()(
   planName: "Monthly Membership",
   primaryGymId: "",
   primaryGymName: "",
+  primaryGymMonthlyPrice: null,
   primaryGymCreditCost: null,
   membershipExpiry: "N/A",
   currentMonth: 1,
@@ -129,6 +131,7 @@ export const useUserStore = create<UserState>()(
     planName: "Monthly Membership",
     primaryGymId: "",
     primaryGymName: "",
+    primaryGymMonthlyPrice: null,
     primaryGymCreditCost: null,
     membershipExpiry: "N/A",
     currentMonth: 1,
@@ -197,6 +200,9 @@ export const useUserStore = create<UserState>()(
           planName: plan?.name || (membership ? "Monthly Membership" : state.planName),
           primaryGymId: resolvedId,
           primaryGymName: resolvedName,
+          primaryGymMonthlyPrice: typeof membership?.monthlyPrice === "number" && membership.monthlyPrice > 0
+            ? membership.monthlyPrice
+            : state.primaryGymMonthlyPrice,
           primaryGymCreditCost: typeof membership?.creditCost === "number" && membership.creditCost >= 0
             ? membership.creditCost
             : state.primaryGymCreditCost,
@@ -222,6 +228,7 @@ export const useUserStore = create<UserState>()(
           state.planName === next.planName &&
           state.primaryGymId === next.primaryGymId &&
           state.primaryGymName === next.primaryGymName &&
+          state.primaryGymMonthlyPrice === next.primaryGymMonthlyPrice &&
           state.primaryGymCreditCost === next.primaryGymCreditCost &&
           state.membershipExpiry === next.membershipExpiry &&
           state.currentMonth === next.currentMonth &&
@@ -313,6 +320,7 @@ export const useUserStore = create<UserState>()(
         planName: state.planName,
         primaryGymId: state.primaryGymId,
         primaryGymName: state.primaryGymName,
+        primaryGymMonthlyPrice: state.primaryGymMonthlyPrice,
         primaryGymCreditCost: state.primaryGymCreditCost,
         membershipExpiry: state.membershipExpiry,
         currentMonth: state.currentMonth,

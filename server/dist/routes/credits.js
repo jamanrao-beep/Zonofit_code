@@ -30,7 +30,16 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
                         include: {
                             plan: true,
                             gymPlan: true,
-                            primaryGym: { select: { id: true, name: true, city: true, address: true } }
+                            primaryGym: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    city: true,
+                                    address: true,
+                                    landmark: true,
+                                    monthlyPrice: true,
+                                },
+                            }
                         },
                     },
                 },
@@ -83,7 +92,12 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
                 isExpiringSoon: !isExpired && daysRemaining <= 3,
                 tier: membership.plan ? membership.plan.tier : "STANDARD",
                 planName: membership.plan ? membership.plan.name : "Plan",
+                primaryGymId: membership.primaryGymId,
                 gymName: membership.primaryGym?.name || null,
+                gymMonthlyPrice: membership.primaryGym?.monthlyPrice ?? null,
+                gymCity: membership.primaryGym?.city ?? null,
+                gymAddress: membership.primaryGym?.address ?? null,
+                gymLandmark: membership.primaryGym?.landmark ?? null,
                 endDate: membership.endDate,
                 daysRemaining,
                 cycleNumber,
