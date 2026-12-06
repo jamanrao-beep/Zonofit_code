@@ -15,7 +15,8 @@ export const getSystemSettings = async () => {
         initialVisitCut: 10,
         geofenceRadiusMeters: 30,
         geofenceMaxAccuracyMeters: 35,
-        geofenceDwellMinutes: 10
+        geofenceDwellMinutes: 10,
+        marketingAdSpendPaise: 0
       }
     });
   }

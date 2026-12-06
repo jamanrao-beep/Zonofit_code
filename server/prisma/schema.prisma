@@ -794,6 +794,7 @@ model SystemSettings {
   geofenceRadiusMeters      Int    @default(30) // Default partner gym geofence radius (meters)
   geofenceMaxAccuracyMeters Int    @default(35) // Ignore GPS fixes worse than this accuracy (meters)
   geofenceDwellMinutes      Int    @default(10) // Minutes a member must stay inside before flagging
+  marketingAdSpendPaise     Int    @default(0) // Total marketing/ad spend entered by admin for live CAC
 
   // Emergency Kill Switches
   referralsEnabled Boolean @default(true)

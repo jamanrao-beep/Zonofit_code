@@ -7,6 +7,7 @@ import { slotsPayloadToJson } from "../lib/gymCommercial";
 import {
   accountConflictMessage,
   createGymOwner,
+  cleanOwnerPassword,
   portalUsernameTaken,
   readOwnerCredentials,
   updateGymOwnerLogin,
@@ -17,6 +18,8 @@ import { getUploadsDir, normalizeMediaList, normalizeMediaUrl, publicUploadUrl }
 import { requireAuth } from "../middleware/auth";
 import { createError } from "../middleware/errorHandler";
 import { inferStateFromCity } from "../lib/invoices";
+import { kolkataDayBounds } from "../lib/bookingTime";
+import { adSpendInrToPaise, clampAdSpendPaise, computeEconomyMetrics } from "../lib/economyMetrics";
 import { createCreatorCode, listCreatorsForAdmin, setCreatorActive } from "../lib/creatorCodes";
 import { getSystemSettings } from "../services/settings";
 import {
@@ -135,17 +138,31 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
     const activeGyms = await prisma.gym.count({ where: { isVerified: true, isActive: true } });
     const totalPartnerGyms = await prisma.gym.count();
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const { start: today } = kolkataDayBounds();
 
     const newSignupsToday = await prisma.user.count({ where: { createdAt: { gte: today } } });
     const membershipsSoldToday = await prisma.membership.count({ where: { createdAt: { gte: today } } });
 
-    // Sum of all convertible cash and credits
-    const wallets = await prisma.creditWallet.aggregate({
-      _sum: { balance: true }
+    // Unredeemed liquid credits sitting across active (non-suspended) member wallets
+    const [wallets, activeWalletsCount, acquiredCustomers, settings] = await Promise.all([
+      prisma.creditWallet.aggregate({
+        _sum: { balance: true },
+        where: { balance: { gt: 0 }, user: { systemRole: "MEMBER", isSuspended: false } },
+      }),
+      prisma.creditWallet.count({
+        where: { balance: { gt: 0 }, user: { systemRole: "MEMBER", isSuspended: false } },
+      }),
+      prisma.membership.count({ where: { user: { systemRole: "MEMBER" } } }),
+      getSystemSettings(),
+    ]);
+
+    const economy = computeEconomyMetrics({
+      creditsCirculated: wallets._sum.balance || 0,
+      creditPurchasePrice: settings.creditPurchasePrice,
+      creditConversionValue: settings.creditConversionValue,
+      marketingAdSpendPaise: settings.marketingAdSpendPaise,
+      acquiredCustomers,
     });
-    const creditsCirculated = wallets._sum.balance || 0;
 
     const recentGymSignups = await prisma.gym.findMany({
       orderBy: { createdAt: 'desc' },
@@ -164,7 +181,11 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
       activeGyms,
       newSignupsToday,
       membershipsSoldToday,
-      creditsCirculated,
+      creditsCirculated: economy.creditsCirculated,
+      creditsWalletsCount: activeWalletsCount,
+      creditPurchasePrice: settings.creditPurchasePrice,
+      creditConversionValue: settings.creditConversionValue,
+      economy,
       recentGymSignups,
       pendingTickets,
       pendingPayouts,
@@ -338,6 +359,57 @@ router.put("/gyms/:id/status", requireAuth, requireAdmin, async (req: Request, r
     res.json({ gym });
   } catch (err: any) {
     res.status(500).json({ error: "ServerError", message: err.message });
+  }
+});
+
+// ─── POST /api/admin/gyms/:id/password ───────────────────────────────────────
+// Admin sets a new partner-login password without the old one. The desk PIN stays.
+router.post("/gyms/:id/password", requireAuth, requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const gymId = req.params.id as string;
+    const nextPassword = cleanOwnerPassword(req.body?.password);
+    if (!nextPassword) {
+      res.status(400).json({ error: "ValidationError", message: "Password must be 8 to 72 characters." });
+      return;
+    }
+
+    const gym = await prisma.gym.findUnique({
+      where: { id: gymId },
+      select: {
+        id: true,
+        name: true,
+        owner: { select: { id: true, systemRole: true, portalUsername: true } },
+      },
+    });
+    if (!gym) {
+      res.status(404).json({ error: "NotFound", message: "Gym not found." });
+      return;
+    }
+    if (!gym.owner || gym.owner.systemRole !== "GYM_OWNER") {
+      res.status(400).json({
+        error: "OwnerLoginRequired",
+        message: "This gym has no partner login yet. Edit the gym and set a username first.",
+      });
+      return;
+    }
+
+    await updateGymOwnerLogin(prisma, gym.owner.id, { password: nextPassword });
+    await prisma.adminAuditLog.create({
+      data: {
+        adminId: req.dbUserId!,
+        actionType: "UPDATE_GYM_PASSWORD",
+        targetId: gym.id,
+        details: `Changed portal password for ${gym.name} (${gym.owner.portalUsername || "no username"})`,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: "Gym password updated. Tell the gym the new password. The old password no longer works.",
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Could not update the password.";
+    res.status(500).json({ error: "ServerError", message });
   }
 });
 
@@ -1435,6 +1507,8 @@ router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
       geofenceRadiusMeters,
       geofenceMaxAccuracyMeters,
       geofenceDwellMinutes,
+      marketingAdSpendPaise,
+      marketingAdSpendInr,
       referralsEnabled,
       payoutsEnabled,
       signupsEnabled,
@@ -1453,6 +1527,13 @@ router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
       geofenceDwellMinutes !== undefined
         ? clampDwellMinutes(geofenceDwellMinutes)
         : clampDwellMinutes(existing.geofenceDwellMinutes);
+    const convertedInrPaise = adSpendInrToPaise(marketingAdSpendInr);
+    const nextAdSpendPaise =
+      marketingAdSpendPaise !== undefined
+        ? clampAdSpendPaise(marketingAdSpendPaise, existing.marketingAdSpendPaise)
+        : convertedInrPaise !== null
+          ? convertedInrPaise
+          : clampAdSpendPaise(existing.marketingAdSpendPaise, 0);
 
     const settings = await prisma.systemSettings.upsert({
       where: { id: "default" },
@@ -1464,6 +1545,7 @@ router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
         geofenceRadiusMeters: nextRadius,
         geofenceMaxAccuracyMeters: nextMaxAccuracy,
         geofenceDwellMinutes: nextDwell,
+        marketingAdSpendPaise: nextAdSpendPaise,
         ...(referralsEnabled !== undefined ? { referralsEnabled: Boolean(referralsEnabled) } : {}),
         ...(payoutsEnabled !== undefined ? { payoutsEnabled: Boolean(payoutsEnabled) } : {}),
         ...(signupsEnabled !== undefined ? { signupsEnabled: Boolean(signupsEnabled) } : {}),
@@ -1478,6 +1560,7 @@ router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
         geofenceRadiusMeters: nextRadius,
         geofenceMaxAccuracyMeters: nextMaxAccuracy,
         geofenceDwellMinutes: nextDwell,
+        marketingAdSpendPaise: nextAdSpendPaise,
         referralsEnabled: referralsEnabled !== undefined ? Boolean(referralsEnabled) : true,
         payoutsEnabled: payoutsEnabled !== undefined ? Boolean(payoutsEnabled) : true,
         signupsEnabled: signupsEnabled !== undefined ? Boolean(signupsEnabled) : true,
@@ -1489,7 +1572,7 @@ router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
       data: {
         adminId: req.dbUserId!,
         actionType: "UPDATE_SETTINGS",
-        details: `Updated system settings (geofence: ${nextRadius}m, maxAcc: ${nextMaxAccuracy}m, dwell: ${nextDwell}m)`,
+        details: `Updated system settings (adSpend: ₹${Math.round(nextAdSpendPaise / 100)}, geofence: ${nextRadius}m, maxAcc: ${nextMaxAccuracy}m, dwell: ${nextDwell}m)`,
       },
     });
 

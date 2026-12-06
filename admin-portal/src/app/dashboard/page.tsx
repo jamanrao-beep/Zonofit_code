@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Dumbbell, LifeBuoy, BadgeDollarSign, ShieldCheck } from "lucide-react";
+import { Dumbbell, LifeBuoy, BadgeDollarSign, ShieldCheck, Pencil } from "lucide-react";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -19,27 +19,79 @@ export default function AdminDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [editingAdSpend, setEditingAdSpend] = useState(false);
+  const [adSpendInput, setAdSpendInput] = useState("");
+  const [savingSpend, setSavingSpend] = useState(false);
+  const [spendError, setSpendError] = useState("");
 
-  useEffect(() => {
+  const loadDashboard = useCallback(async () => {
     const token = localStorage.getItem("zonofit_portal_token");
     const headers = { Authorization: `Bearer ${token}` };
 
-    Promise.all([
+    const [dash, audit] = await Promise.all([
       fetch("/api/admin/dashboard", { headers }).then((res) => res.json()).catch(() => null),
       fetch("/api/admin/audit-logs", { headers }).then((res) => res.json()).catch(() => null),
-    ])
-      .then(([dash, audit]) => {
-        setData(dash);
-        setLogs(Array.isArray(audit?.logs) ? audit.logs.slice(0, 4) : []);
-      })
-      .finally(() => setLoading(false));
+    ]);
+    setData(dash);
+    setLogs(Array.isArray(audit?.logs) ? audit.logs.slice(0, 4) : []);
   }, []);
+
+  useEffect(() => {
+    loadDashboard().finally(() => setLoading(false));
+  }, [loadDashboard]);
 
   if (loading) {
     return <div className="p-4 text-[#66756B] sm:p-8">Loading dashboard...</div>;
   }
 
-  const credits = Number(data?.creditsCirculated) || 0;
+  const economy = data?.economy || {};
+  const credits = Number(economy.creditsCirculated ?? data?.creditsCirculated) || 0;
+  const creditPurchasePrice = Number(data?.creditPurchasePrice) || 10;
+  const creditConversionValue = Number(data?.creditConversionValue) || 8;
+  const creditsFitnessValueInr = Number(economy.creditsFitnessValueInr ?? credits * creditPurchasePrice) || 0;
+  const creditsCashValueInr = Number(economy.creditsCashValueInr ?? credits * creditConversionValue) || 0;
+  const walletsCount = Number(data?.creditsWalletsCount) || 0;
+  const adSpendInr = Number(economy.marketingAdSpendInr) || 0;
+  const acquiredCustomers = Number(economy.acquiredCustomers) || 0;
+  const cacInr = typeof economy.cacInr === "number" ? economy.cacInr : null;
+
+  const openAdSpendEditor = () => {
+    setAdSpendInput(adSpendInr > 0 ? String(adSpendInr) : "");
+    setSpendError("");
+    setEditingAdSpend(true);
+  };
+
+  const handleSaveAdSpend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numeric = Number(adSpendInput === "" ? 0 : adSpendInput);
+    if (!Number.isFinite(numeric) || numeric < 0) {
+      setSpendError("Enter a valid non-negative ₹ amount.");
+      return;
+    }
+    setSavingSpend(true);
+    setSpendError("");
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ marketingAdSpendInr: Math.round(numeric) }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Failed to save ad spend.");
+      }
+      await loadDashboard();
+      setEditingAdSpend(false);
+    } catch (err: any) {
+      setSpendError(err?.message || "Failed to save ad spend.");
+    } finally {
+      setSavingSpend(false);
+    }
+  };
   const attention = [
     {
       href: "/dashboard/gyms",
@@ -112,27 +164,76 @@ export default function AdminDashboardPage() {
       <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
         <div className="rounded-[22px] border border-[#E4EAE1] bg-white p-5">
           <h3 className="mb-3.5 text-lg">Economy</h3>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <span className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#66756B]">Credits in circulation</span>
               <b className="zf-num mt-1 block text-4xl leading-none">{inr(credits)}</b>
-              <small className="text-[#66756B]">₹{inr(credits * 10)} fitness value</small>
+              <small className="mt-1.5 block text-[#66756B]">
+                ₹{inr(creditsFitnessValueInr)} fitness value (₹{creditPurchasePrice}/cr) · ₹{inr(creditsCashValueInr)} cash eq.
+                {walletsCount > 0 ? ` · ${inr(walletsCount)} wallets` : ""}
+              </small>
             </div>
             <div>
-              <span className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#66756B]">Est. CAC</span>
-              <b className="zf-num mt-1 block text-4xl leading-none">340</b>
-              <small className="text-[#66756B]">Manual estimate</small>
-            </div>
-            <div>
-              <span className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#66756B]">Est. LTV</span>
-              <b className="zf-num mt-1 block text-4xl leading-none">4,250</b>
-              <small className="text-[#66756B]">LTV : CAC = {(4250 / 340).toFixed(1)}x</small>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#66756B]">Actual CAC</span>
+                {!editingAdSpend && (
+                  <button
+                    type="button"
+                    onClick={openAdSpendEditor}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E4EAE1] bg-[#F8FAF7] px-2 py-1 text-xs font-semibold text-[#1F7A3F] hover:bg-[#EEF6EF]"
+                  >
+                    <Pencil size={12} />
+                    {adSpendInr > 0 ? "Edit spend" : "Set ad spend"}
+                  </button>
+                )}
+              </div>
+              <b className="zf-num mt-1 block text-4xl leading-none">
+                {cacInr !== null ? `₹${inr(cacInr)}` : "—"}
+              </b>
+              <small className="mt-1.5 block text-[#66756B]">
+                {adSpendInr > 0
+                  ? `₹${inr(adSpendInr)} ad spend ÷ ${inr(acquiredCustomers)} acquired ${acquiredCustomers === 1 ? "member" : "members"}`
+                  : `${inr(acquiredCustomers)} acquired ${acquiredCustomers === 1 ? "member" : "members"} · Enter ad spend to calculate CAC`}
+              </small>
+              {editingAdSpend && (
+                <form onSubmit={handleSaveAdSpend} className="mt-3 rounded-xl border border-[#E4EAE1] bg-[#F8FAF7] p-3">
+                  <label className="block text-[11px] font-bold uppercase tracking-[0.08em] text-[#66756B]">
+                    Total Marketing / Ad Spend (₹)
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={adSpendInput}
+                      onChange={(e) => setAdSpendInput(e.target.value)}
+                      placeholder="e.g. 10000"
+                      className="w-full rounded-lg border border-[#D4DDD1] bg-white px-2.5 py-1.5 text-sm font-semibold text-[#0F2417] focus:border-[#1F7A3F] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingSpend}
+                      className="shrink-0 rounded-lg bg-[#1F7A3F] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#176030] disabled:opacity-50"
+                    >
+                      {savingSpend ? "Saving..." : "Save"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingAdSpend(false)}
+                      className="shrink-0 rounded-lg border border-[#D4DDD1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#66756B]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {spendError && <p className="mt-1 text-xs font-medium text-red-600">{spendError}</p>}
+                </form>
+              )}
             </div>
           </div>
           <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-[#FFF4D9] px-4 py-3 text-sm font-medium text-[#8A5A00]">
             <ShieldCheck size={18} className="mt-0.5 shrink-0" />
             <span>
-              Credits are liabilities. {inr(credits)} credits in circulation equals up to ₹{inr(credits * 10)} in fitness value.
+              Credits are unspent member liabilities (membership grants + purchases minus visit spends, conversions &amp; expiries). {inr(credits)} credits in circulation equals up to ₹{inr(creditsFitnessValueInr)} in gym visits.
             </span>
           </div>
         </div>

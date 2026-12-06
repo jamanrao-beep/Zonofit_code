@@ -8,6 +8,7 @@ export declare const getSystemSettings: () => Promise<{
     geofenceRadiusMeters: number;
     geofenceMaxAccuracyMeters: number;
     geofenceDwellMinutes: number;
+    marketingAdSpendPaise: number;
     referralsEnabled: boolean;
     payoutsEnabled: boolean;
     signupsEnabled: boolean;

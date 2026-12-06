@@ -228,6 +228,7 @@ const STATEMENTS = [
     "ALTER TABLE `system_settings` ADD COLUMN `geofenceRadiusMeters` INTEGER NOT NULL DEFAULT 30",
     "ALTER TABLE `system_settings` ADD COLUMN `geofenceMaxAccuracyMeters` INTEGER NOT NULL DEFAULT 35",
     "ALTER TABLE `system_settings` ADD COLUMN `geofenceDwellMinutes` INTEGER NOT NULL DEFAULT 10",
+    "ALTER TABLE `system_settings` ADD COLUMN `marketingAdSpendPaise` INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE `gyms` ADD COLUMN `geofenceRadiusMeters` INTEGER NULL",
     `CREATE TABLE IF NOT EXISTS \`geofence_dwells\` (
     \`id\` VARCHAR(191) NOT NULL,
