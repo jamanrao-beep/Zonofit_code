@@ -21,6 +21,7 @@ import { inferStateFromCity } from "../lib/invoices";
 import { kolkataDayBounds } from "../lib/bookingTime";
 import { adSpendInrToPaise, clampAdSpendPaise, computeEconomyMetrics } from "../lib/economyMetrics";
 import { createCreatorCode, listCreatorsForAdmin, updateCreatorCode } from "../lib/creatorCodes";
+import { DeleteAccountError, deleteUserAccount } from "../lib/deleteAccount";
 import { getSystemSettings } from "../services/settings";
 import {
   clampDefaultGeofenceRadius,
@@ -316,6 +317,28 @@ router.post("/users/:id/action", requireAuth, requireAdmin, async (req: Request,
     res.status(400).json({ error: "Invalid action" });
   } catch (err: any) {
     res.status(500).json({ error: "ServerError", message: err.message });
+  }
+});
+
+// ─── DELETE /api/admin/users/:id ───────────────────────────────────────────────
+router.delete("/users/:id", requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const userId = req.params.id as string;
+    const deleted = await deleteUserAccount({
+      targetUserId: userId,
+      requesterId: req.dbUserId!,
+      requesterRole: "ADMIN",
+    });
+    return res.json({
+      success: true,
+      deletedUserId: deleted.id,
+      message: `Account ${deleted.name} (${deleted.email}) permanently deleted.`,
+    });
+  } catch (err: any) {
+    if (err instanceof DeleteAccountError) {
+      return res.status(err.status).json({ error: err.code, message: err.message });
+    }
+    return res.status(500).json({ error: "ServerError", message: err?.message || "Failed to delete user." });
   }
 });
 

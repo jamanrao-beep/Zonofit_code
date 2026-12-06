@@ -26,6 +26,7 @@ import {
   CheckCircle,
   ExternalLink,
   MessageSquare,
+  Trash2,
 } from "lucide-react";
 
 function formatDobDisplay(dob: string | Date | null | undefined): { text: string; ageText: string } {
@@ -76,6 +77,7 @@ export default function AdminUsersPage() {
   });
 
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
 
   // User Profile Drawer / Modal State
   const [profileModal, setProfileModal] = useState<{
@@ -173,6 +175,43 @@ export default function AdminUsersPage() {
     } catch (err) {
       console.error(err);
       alert("Action failed.");
+    }
+  };
+
+  const handleDeleteUser = async (user: any) => {
+    const token = localStorage.getItem("zonofit_portal_token");
+    if (!token || !user?.id || deletingUserId) return;
+
+    const typed = prompt(
+      `Type DELETE to permanently remove ${user.name || "this user"} (${user.email}).\nThis erases their profile, wallet credits, and booking history permanently.`
+    );
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== "DELETE") {
+      alert("Cancelled. Type DELETE to permanently delete an account.");
+      return;
+    }
+
+    setDeletingUserId(user.id);
+    try {
+      const res = await fetch(`/api/admin/users/${user.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.message || "Failed to delete user account.");
+        return;
+      }
+      if (profileModal.open && profileModal.user?.id === user.id) {
+        setProfileModal({ open: false, user: null, data: null, loading: false, activeTab: "profile" });
+      }
+      await fetchUsers(currentPage, roleFilter, debouncedSearch);
+      alert(data.message || "User account permanently deleted.");
+    } catch (err) {
+      console.error(err);
+      alert("Failed to delete user account.");
+    } finally {
+      setDeletingUserId(null);
     }
   };
 
@@ -571,6 +610,16 @@ export default function AdminUsersPage() {
                             >
                               <Ban size={17} />
                             </button>
+                            {user.systemRole !== "ADMIN" && (
+                              <button
+                                onClick={() => handleDeleteUser(user)}
+                                disabled={deletingUserId === user.id}
+                                className="p-2 text-red-700 bg-red-50 hover:bg-red-100 rounded-xl transition-colors disabled:opacity-50"
+                                title="Delete Account Permanently"
+                              >
+                                <Trash2 size={17} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1239,6 +1288,16 @@ export default function AdminUsersPage() {
                 Clicking outside or tapping Close returns to the user directory.
               </div>
               <div className="flex items-center gap-2">
+                {profileModal.user.systemRole !== "ADMIN" && (
+                  <button
+                    onClick={() => handleDeleteUser(profileModal.user)}
+                    disabled={deletingUserId === profileModal.user.id}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition-colors disabled:opacity-50 flex items-center gap-1.5"
+                  >
+                    <Trash2 size={14} />
+                    {deletingUserId === profileModal.user.id ? "Deleting..." : "Delete Account"}
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     if (

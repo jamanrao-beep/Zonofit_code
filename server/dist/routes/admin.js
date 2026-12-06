@@ -19,6 +19,7 @@ const invoices_1 = require("../lib/invoices");
 const bookingTime_1 = require("../lib/bookingTime");
 const economyMetrics_1 = require("../lib/economyMetrics");
 const creatorCodes_1 = require("../lib/creatorCodes");
+const deleteAccount_1 = require("../lib/deleteAccount");
 const settings_1 = require("../services/settings");
 const geofence_1 = require("../lib/geofence");
 function asInt(value, fallback) {
@@ -295,6 +296,28 @@ router.post("/users/:id/action", auth_1.requireAuth, requireAdmin, async (req, r
     }
     catch (err) {
         res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
+// ─── DELETE /api/admin/users/:id ───────────────────────────────────────────────
+router.delete("/users/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const userId = req.params.id;
+        const deleted = await (0, deleteAccount_1.deleteUserAccount)({
+            targetUserId: userId,
+            requesterId: req.dbUserId,
+            requesterRole: "ADMIN",
+        });
+        return res.json({
+            success: true,
+            deletedUserId: deleted.id,
+            message: `Account ${deleted.name} (${deleted.email}) permanently deleted.`,
+        });
+    }
+    catch (err) {
+        if (err instanceof deleteAccount_1.DeleteAccountError) {
+            return res.status(err.status).json({ error: err.code, message: err.message });
+        }
+        return res.status(500).json({ error: "ServerError", message: err?.message || "Failed to delete user." });
     }
 });
 // ─── GET /api/admin/gyms ────────────────────────────────────────────────

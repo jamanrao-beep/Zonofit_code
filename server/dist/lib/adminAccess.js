@@ -41,6 +41,8 @@ function adminArea(path, method = "GET") {
         return "founder-only";
     if (value.includes("/users/") && value.endsWith("/action"))
         return "users-write";
+    if (/\/users\/[^/]+$/.test(value) && method === "DELETE")
+        return "users-write";
     if (value.includes("/feature-feedback"))
         return "early-access";
     if (value.includes("/support"))

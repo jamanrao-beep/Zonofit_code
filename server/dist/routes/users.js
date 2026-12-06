@@ -15,6 +15,7 @@ const referral_1 = require("../lib/referral");
 const referralRewards_1 = require("../lib/referralRewards");
 const otpStore_1 = require("../lib/otpStore");
 const membershipActivate_1 = require("../services/membershipActivate");
+const deleteAccount_1 = require("../lib/deleteAccount");
 function parseDob(value) {
     if (!value || typeof value !== "string")
         return null;
@@ -546,6 +547,40 @@ router.post("/notifications/read", auth_1.requireAuth, async (req, res) => {
     }
     catch (err) {
         res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
+// ─── DELETE /api/users/me ───────────────────────────────────────────────────
+/**
+ * Permanently deletes the currently authenticated user's account and personal data.
+ */
+router.delete("/me", auth_1.requireAuth, async (req, res) => {
+    try {
+        const requester = await prisma_1.default.user.findUnique({
+            where: { id: req.dbUserId },
+            select: { id: true, systemRole: true },
+        });
+        if (!requester) {
+            res.status(404).json({ error: "UserNotFound", message: "Account not found." });
+            return;
+        }
+        const deleted = await (0, deleteAccount_1.deleteUserAccount)({
+            targetUserId: requester.id,
+            requesterId: requester.id,
+            requesterRole: requester.systemRole,
+        });
+        res.json({
+            success: true,
+            deletedUserId: deleted.id,
+            message: "Your ZonoFit account has been permanently deleted.",
+        });
+    }
+    catch (err) {
+        if (err instanceof deleteAccount_1.DeleteAccountError) {
+            res.status(err.status).json({ error: err.code, message: err.message });
+            return;
+        }
+        console.error("Failed to delete user account:", err);
+        res.status(500).json({ error: "ServerError", message: err?.message || "Failed to delete account." });
     }
 });
 exports.default = router;

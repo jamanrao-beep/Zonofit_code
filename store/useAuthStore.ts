@@ -75,6 +75,7 @@ interface AuthState {
   }) => Promise<{ otpRequired: boolean; isOnboarded: boolean }>;
   appleSignIn: (email?: string, name?: string) => Promise<{ success: boolean; isOnboarded: boolean }>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   setError: (msg: string | null) => void;
   setVerificationPhone: (phone: string) => void;
   setIsViewingOnboardingGym: (val: boolean) => void;
@@ -705,5 +706,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       hasVerifiedOTP: false,
       error: null,
     });
+  },
+
+  deleteAccount: async () => {
+    const token = get().token;
+    if (!token) {
+      throw new Error("Please sign in again before deleting your account.");
+    }
+    await apiFetch("/api/users/me", {
+      method: "DELETE",
+      token,
+    });
+    await get().signOut();
   },
 }));

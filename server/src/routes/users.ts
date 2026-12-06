@@ -11,6 +11,7 @@ import { generateUniqueReferralCode } from "../lib/referral";
 import { REFERRAL_GOAL, REFERRAL_VISIT_CREDITS, referralSnapshot } from "../lib/referralRewards";
 import { verifyOTP } from "../lib/otpStore";
 import { parsePendingRenewal, rolloverPendingRenewalIfDue } from "../services/membershipActivate";
+import { DeleteAccountError, deleteUserAccount } from "../lib/deleteAccount";
 
 function parseDob(value: string): Date | null {
     if (!value || typeof value !== "string") return null;
@@ -610,6 +611,44 @@ router.post(
             res.json({ success: true });
         } catch (err: any) {
             res.status(500).json({ error: "ServerError", message: err.message });
+        }
+    }
+);
+
+// ─── DELETE /api/users/me ───────────────────────────────────────────────────
+/**
+ * Permanently deletes the currently authenticated user's account and personal data.
+ */
+router.delete(
+    "/me",
+    requireAuth,
+    async (req: Request, res: Response): Promise<void> => {
+        try {
+            const requester = await prisma.user.findUnique({
+                where: { id: req.dbUserId! },
+                select: { id: true, systemRole: true },
+            });
+            if (!requester) {
+                res.status(404).json({ error: "UserNotFound", message: "Account not found." });
+                return;
+            }
+            const deleted = await deleteUserAccount({
+                targetUserId: requester.id,
+                requesterId: requester.id,
+                requesterRole: requester.systemRole,
+            });
+            res.json({
+                success: true,
+                deletedUserId: deleted.id,
+                message: "Your ZonoFit account has been permanently deleted.",
+            });
+        } catch (err: any) {
+            if (err instanceof DeleteAccountError) {
+                res.status(err.status).json({ error: err.code, message: err.message });
+                return;
+            }
+            console.error("Failed to delete user account:", err);
+            res.status(500).json({ error: "ServerError", message: err?.message || "Failed to delete account." });
         }
     }
 );

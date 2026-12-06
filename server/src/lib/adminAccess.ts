@@ -41,6 +41,7 @@ export function adminArea(path: string, method = "GET"): string {
   if (value.includes("/economy")) return "economy";
   if (value.includes("/audit-logs") || value.includes("/settings") || value.includes("/admins")) return "founder-only";
   if (value.includes("/users/") && value.endsWith("/action")) return "users-write";
+  if (/\/users\/[^/]+$/.test(value) && method === "DELETE") return "users-write";
   if (value.includes("/feature-feedback")) return "early-access";
   if (value.includes("/support")) return "support";
   if (value.includes("/marketing")) return "marketing";

@@ -16,6 +16,7 @@ import Animated, {
 interface SignOutConfirmModalProps {
   visible: boolean;
   isGuest?: boolean;
+  mode?: "signout" | "delete";
   loading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -24,6 +25,7 @@ interface SignOutConfirmModalProps {
 export default function SignOutConfirmModal({
   visible,
   isGuest = false,
+  mode = "signout",
   loading = false,
   onConfirm,
   onCancel,
@@ -184,6 +186,8 @@ export default function SignOutConfirmModal({
     transform: [{ rotate: `${rotateVal.value}deg` }],
   }));
 
+  const isDelete = mode === "delete" && !isGuest;
+
   if (!modalRendered) return null;
 
   return (
@@ -229,7 +233,7 @@ export default function SignOutConfirmModal({
               ]}
             >
               <Ionicons
-                name={isGuest ? "compass-outline" : "log-out-outline"}
+                name={isGuest ? "compass-outline" : isDelete ? "trash-outline" : "log-out-outline"}
                 size={28}
                 color={isGuest ? "#059669" : "#EF4444"}
               />
@@ -238,12 +242,18 @@ export default function SignOutConfirmModal({
 
           {/* Title & Description */}
           <Text style={styles.title}>
-            {isGuest ? "Exit Guest Mode?" : "Sign Out of ZonoFit?"}
+            {isGuest
+              ? "Exit Guest Mode?"
+              : isDelete
+                ? "Delete ZonoFit Account?"
+                : "Sign Out of ZonoFit?"}
           </Text>
           <Text style={styles.subtitle}>
             {isGuest
               ? "Your temporary exploration session will end. You can create a permanent account or explore again anytime."
-              : "You'll need to sign back in with your credentials to access your membership pass, wallet credits, and booking history."}
+              : isDelete
+                ? "This permanently removes your profile, wallet credits, active bookings, and check-in history. This action cannot be undone."
+                : "You'll need to sign back in with your credentials to access your membership pass, wallet credits, and booking history."}
           </Text>
 
           {/* Action Buttons */}
@@ -257,7 +267,7 @@ export default function SignOutConfirmModal({
               ]}
             >
               <Text style={styles.cancelText}>
-                {isGuest ? "Keep Exploring" : "Stay Signed In"}
+                {isGuest ? "Keep Exploring" : isDelete ? "Keep Account" : "Stay Signed In"}
               </Text>
             </Pressable>
 
@@ -273,18 +283,20 @@ export default function SignOutConfirmModal({
               {loading ? (
                 <>
                   <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.confirmText}>Signing out...</Text>
+                  <Text style={styles.confirmText}>
+                    {isDelete ? "Deleting..." : "Signing out..."}
+                  </Text>
                 </>
               ) : (
                 <>
                   <Ionicons
-                    name={isGuest ? "exit-outline" : "power-outline"}
+                    name={isGuest ? "exit-outline" : isDelete ? "trash-outline" : "power-outline"}
                     size={16}
                     color="white"
                     style={{ marginRight: 6 }}
                   />
                   <Text style={styles.confirmText}>
-                    {isGuest ? "Exit Mode" : "Yes, Sign Out"}
+                    {isGuest ? "Exit Mode" : isDelete ? "Delete Forever" : "Yes, Sign Out"}
                   </Text>
                 </>
               )}

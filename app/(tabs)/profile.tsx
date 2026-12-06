@@ -51,6 +51,7 @@ interface NavRowProps {
   value?: string;
   onPress?: () => void;
   color?: string;
+  danger?: boolean;
   showChevron?: boolean;
   isLast?: boolean;
   isOpening?: boolean;
@@ -62,6 +63,7 @@ const NavRow = ({
   value, 
   onPress, 
   color = "#66756B", 
+  danger = false,
   showChevron = true, 
   isLast = false,
   isOpening = false,
@@ -77,11 +79,11 @@ const NavRow = ({
     <View className="flex-row items-center gap-x-3 flex-1 min-w-0 mr-2">
       <View 
         className="w-9 h-9 rounded-xl items-center justify-center border flex-shrink-0" 
-        style={{ backgroundColor: "#F6F8F5", borderColor: "#E3E9E0" }}
+        style={{ backgroundColor: danger ? "#FEF2F2" : "#F6F8F5", borderColor: danger ? "#FECACA" : "#E3E9E0" }}
       >
         <MaterialIcons name={icon} size={18} color={color} />
       </View>
-      <Text className="text-sm font-semibold flex-1" numberOfLines={1} style={{ color: "#0F2417" }}>
+      <Text className="text-sm font-semibold flex-1" numberOfLines={1} style={{ color: danger ? "#B91C1C" : "#0F2417" }}>
         {label}
       </Text>
     </View>
@@ -99,7 +101,7 @@ const NavRow = ({
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user, isLoaded, signOut } = useAuthStore();
+  const { user, isLoaded, signOut, deleteAccount } = useAuthStore();
   const { 
     planName, 
     membershipStatus, 
@@ -117,6 +119,8 @@ export default function ProfileScreen() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [showSignOutModal, setShowSignOutModal] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [openingRow, setOpeningRow] = useState<string | null>(null);
   const openingLock = useRef<string | null>(null);
 
@@ -179,6 +183,26 @@ export default function ProfileScreen() {
       }
     });
     if (!started) setIsSigningOut(false);
+  };
+
+  const handleConfirmDeleteAccount = () => {
+    if (isDeletingAccount || isGuest) return;
+    setIsDeletingAccount(true);
+    const started = ackWork("Deleting account…", async () => {
+      try {
+        await deleteAccount();
+        setShowDeleteModal(false);
+        router.replace("/intro" as any);
+      } catch (err: any) {
+        Alert.alert(
+          "Could Not Delete Account",
+          err?.message || "Please try again or email zonofitofficial@gmail.com for assistance."
+        );
+      } finally {
+        setIsDeletingAccount(false);
+      }
+    });
+    if (!started) setIsDeletingAccount(false);
   };
 
   if (!isLoaded && !isGuest) {
@@ -573,9 +597,20 @@ export default function ProfileScreen() {
               label="Verification Status"
               value={isGuest ? "Guest Access" : "Verified"}
               showChevron={false}
-              isLast={true}
+              isLast={isGuest}
               color={isGuest ? "#66756B" : "#1F7A3F"}
             />
+            {!isGuest && (
+              <NavRow
+                icon="delete-outline"
+                label="Delete Account"
+                value="Permanent"
+                color="#DC2626"
+                danger={true}
+                isLast={true}
+                onPress={() => setShowDeleteModal(true)}
+              />
+            )}
           </View>
 
           {/* Sign Out / Exit Guest Mode */}
@@ -598,6 +633,13 @@ export default function ProfileScreen() {
           loading={isSigningOut}
           onConfirm={handleConfirmSignOut}
           onCancel={() => setShowSignOutModal(false)}
+        />
+        <SignOutConfirmModal
+          visible={showDeleteModal}
+          mode="delete"
+          loading={isDeletingAccount}
+          onConfirm={handleConfirmDeleteAccount}
+          onCancel={() => setShowDeleteModal(false)}
         />
       </SafeAreaView>
     </SwipeableTabScreen>
