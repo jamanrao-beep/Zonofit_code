@@ -249,6 +249,113 @@ router.get("/favorites", auth_1.requireAuth, async (req, res) => {
         res.status(500).json({ error: "ServerError", message: err.message });
     }
 });
+function parseStringList(value) {
+    if (Array.isArray(value))
+        return value.map((v) => String(v)).filter(Boolean);
+    if (typeof value === "string" && value.trim()) {
+        try {
+            const parsed = JSON.parse(value);
+            return Array.isArray(parsed) ? parsed.map((v) => String(v)).filter(Boolean) : [];
+        }
+        catch {
+            return [];
+        }
+    }
+    return [];
+}
+// ─── GET /api/gyms/profile ───────────────────────────────────────────────────
+router.get("/profile", auth_1.requireAuth, async (req, res) => {
+    try {
+        res.setHeader("Cache-Control", "no-store");
+        const profileSelect = {
+            id: true,
+            customGymId: true,
+            name: true,
+            description: true,
+            address: true,
+            city: true,
+            landmark: true,
+            contactPhone: true,
+            openingTime: true,
+            closingTime: true,
+            weekdayHours: true,
+            weekendHours: true,
+            facilities: true,
+            monthlyPrice: true,
+            creditCost: true,
+            logoUrl: true,
+            exteriorImageUrl: true,
+            imageUrls: true,
+        };
+        let gyms = await prisma_1.default.gym.findMany({
+            where: { ownerId: req.dbUserId, isActive: true },
+            select: profileSelect,
+            orderBy: { name: "asc" },
+        });
+        if (gyms.length === 0 && req.systemRole === "ADMIN") {
+            gyms = await prisma_1.default.gym.findMany({
+                where: { isActive: true },
+                select: profileSelect,
+                orderBy: { name: "asc" },
+            });
+        }
+        if (gyms.length === 0) {
+            res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
+            return;
+        }
+        const normalized = gyms.map((g) => (0, uploads_1.withHdGymMedia)({
+            ...g,
+            facilities: parseStringList(g.facilities),
+        }));
+        const requestedId = typeof req.query.gymId === "string" ? req.query.gymId.trim() : "";
+        const activeGym = (requestedId && normalized.find((g) => g.id === requestedId)) || normalized[0];
+        res.json({ gym: activeGym, branches: normalized });
+    }
+    catch (err) {
+        res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
+// ─── PUT /api/gyms/profile ──────────────────────────────────────────────────
+router.put("/profile", auth_1.requireAuth, async (req, res) => {
+    try {
+        res.setHeader("Cache-Control", "no-store");
+        const { gymId: requestedGymId, name, description, contactPhone, openingTime, closingTime, facilities } = req.body;
+        let gyms = await prisma_1.default.gym.findMany({
+            where: { ownerId: req.dbUserId, isActive: true },
+            select: { id: true },
+            orderBy: { name: "asc" },
+        });
+        if (gyms.length === 0 && req.systemRole === "ADMIN") {
+            gyms = await prisma_1.default.gym.findMany({ where: { isActive: true }, select: { id: true }, orderBy: { name: "asc" } });
+        }
+        if (gyms.length === 0) {
+            res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
+            return;
+        }
+        const target = (typeof requestedGymId === "string" && gyms.find((g) => g.id === requestedGymId)) || gyms[0];
+        const updated = await prisma_1.default.gym.update({
+            where: { id: target.id },
+            data: {
+                ...(typeof name === "string" && name.trim() ? { name: name.trim() } : {}),
+                ...(description !== undefined ? { description } : {}),
+                ...(contactPhone !== undefined ? { contactPhone } : {}),
+                ...(openingTime !== undefined ? { openingTime } : {}),
+                ...(closingTime !== undefined ? { closingTime } : {}),
+                ...(Array.isArray(facilities) ? { facilities } : {}),
+            },
+        });
+        res.json({
+            success: true,
+            gym: (0, uploads_1.withHdGymMedia)({
+                ...updated,
+                facilities: parseStringList(updated.facilities),
+            }),
+        });
+    }
+    catch (err) {
+        res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
 // ─── GET /api/gyms/:id ────────────────────────────────────────────────────────
 /**
  * Get full gym details by ID.
@@ -1160,68 +1267,6 @@ router.post("/offers", auth_1.requireAuth, async (req, res) => {
             }
         });
         res.json({ success: true, offer: newOffer });
-    }
-    catch (err) {
-        res.status(500).json({ error: "ServerError", message: err.message });
-    }
-});
-// ─── GET /api/gyms/profile ───────────────────────────────────────────────────
-router.get("/profile", auth_1.requireAuth, async (req, res) => {
-    try {
-        const gyms = await prisma_1.default.gym.findMany({
-            where: { ownerId: req.dbUserId, isActive: true },
-            select: {
-                id: true,
-                customGymId: true,
-                name: true,
-                description: true,
-                address: true,
-                city: true,
-                landmark: true,
-                contactPhone: true,
-                openingTime: true,
-                closingTime: true,
-                weekdayHours: true,
-                weekendHours: true,
-                facilities: true,
-                monthlyPrice: true,
-                creditCost: true,
-                logoUrl: true,
-                exteriorImageUrl: true,
-                imageUrls: true,
-            },
-            orderBy: { name: "asc" },
-        });
-        if (gyms.length === 0) {
-            res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
-            return;
-        }
-        const normalized = gyms.map((g) => (0, uploads_1.withHdGymMedia)(g));
-        const requestedId = typeof req.query.gymId === "string" ? req.query.gymId.trim() : "";
-        const activeGym = (requestedId && normalized.find((g) => g.id === requestedId)) || normalized[0];
-        res.json({ gym: activeGym, branches: normalized });
-    }
-    catch (err) {
-        res.status(500).json({ error: "ServerError", message: err.message });
-    }
-});
-// ─── PUT /api/gyms/profile ──────────────────────────────────────────────────
-router.put("/profile", auth_1.requireAuth, async (req, res) => {
-    try {
-        const { gymId: requestedGymId, name, description, contactPhone, openingTime, closingTime, facilities } = req.body;
-        const gyms = await prisma_1.default.gym.findMany({ where: { ownerId: req.dbUserId, isActive: true }, select: { id: true }, orderBy: { name: "asc" } });
-        if (gyms.length === 0) {
-            res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
-            return;
-        }
-        const target = (typeof requestedGymId === "string" && gyms.find((g) => g.id === requestedGymId)) || gyms[0];
-        const updated = await prisma_1.default.gym.update({
-            where: { id: target.id },
-            data: {
-                name, description, contactPhone, openingTime, closingTime, facilities
-            }
-        });
-        res.json({ success: true, gym: updated });
     }
     catch (err) {
         res.status(500).json({ error: "ServerError", message: err.message });

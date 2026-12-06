@@ -28,6 +28,16 @@ interface GymBranchProfile {
 
 const ACTIVE_BRANCH_KEY = "zonofit_active_branch";
 
+async function readJsonSafe(res: Response): Promise<any> {
+  const raw = await res.text();
+  if (!raw || !raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { message: raw.slice(0, 180) };
+  }
+}
+
 export default function GymProfilePage() {
   const [branches, setBranches] = useState<GymBranchProfile[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("");
@@ -46,19 +56,21 @@ export default function GymProfilePage() {
       const preferredId = branchId || localStorage.getItem(ACTIVE_BRANCH_KEY) || "";
       const qs = preferredId && preferredId !== "all" ? `?gymId=${encodeURIComponent(preferredId)}` : "";
       const res = await fetch(`/api/gyms/profile${qs}`, {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok) {
-        throw new Error(data?.message || "Failed to load gym profile.");
+        throw new Error(data?.message || `Failed to load gym profile (HTTP ${res.status}).`);
+      }
+      if (!data?.gym) {
+        throw new Error("Server returned an empty gym profile response. Please retry.");
       }
       if (Array.isArray(data.branches)) {
         setBranches(data.branches);
       }
-      if (data.gym) {
-        setGym(data.gym);
-        setSelectedBranchId(data.gym.id);
-      }
+      setGym(data.gym);
+      setSelectedBranchId(data.gym.id);
     } catch (err: any) {
       console.error("Failed to fetch profile", err);
       setNotice({ type: "error", text: err?.message || "Failed to load gym profile." });
@@ -112,6 +124,7 @@ export default function GymProfilePage() {
       const token = localStorage.getItem("zonofit_portal_token");
       const res = await fetch("/api/gyms/profile", {
         method: "PUT",
+        cache: "no-store",
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
@@ -126,9 +139,9 @@ export default function GymProfilePage() {
           facilities: Array.isArray(gym.facilities) ? gym.facilities : [],
         }),
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok) {
-        throw new Error(data?.message || "Failed to update profile.");
+        throw new Error(data?.message || `Failed to update profile (HTTP ${res.status}).`);
       }
       setNotice({ type: "success", text: `${gym.name} profile updated successfully.` });
       setBranches((prev) => prev.map((b) => (b.id === gym.id ? { ...b, ...gym } : b)));
@@ -257,8 +270,19 @@ export default function GymProfilePage() {
         {loading ? (
           <div className="text-center py-12 text-gray-400 font-medium">Loading Profile...</div>
         ) : !gym ? (
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-8 text-center text-gray-500">
-            No gym profile found for this account.
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-8 text-center space-y-3">
+            <p className="text-gray-500">
+              {notice?.type === "error"
+                ? "Could not load your gym profile right now."
+                : "No gym profile found for this account."}
+            </p>
+            <button
+              type="button"
+              onClick={() => fetchProfile()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-black text-white text-sm font-semibold hover:bg-gray-800 transition-colors"
+            >
+              Retry
+            </button>
           </div>
         ) : (
           <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-8 space-y-6">
