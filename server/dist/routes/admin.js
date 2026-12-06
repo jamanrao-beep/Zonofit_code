@@ -1253,13 +1253,19 @@ router.post("/creators", auth_1.requireAuth, requireAdmin, async (req, res) => {
         const name = typeof req.body?.name === "string" ? req.body.name : "";
         const code = typeof req.body?.code === "string" ? req.body.code : "";
         const city = typeof req.body?.city === "string" ? req.body.city : "";
-        const creator = await (0, creatorCodes_1.createCreatorCode)({ name, code, city });
+        const creator = await (0, creatorCodes_1.createCreatorCode)({
+            name,
+            code,
+            city,
+            discountPercent: req.body?.discountPercent,
+            commissionPercent: req.body?.commissionPercent,
+        });
         await prisma_1.default.adminAuditLog.create({
             data: {
                 adminId: req.dbUserId,
                 actionType: "CREATE_CREATOR_CODE",
                 targetId: creator.id,
-                details: `Created creator code ${creator.code} for ${creator.creatorName}`,
+                details: `Created creator code ${creator.code} for ${creator.creatorName} (${creator.discountPercent}% discount, ${creator.commissionPercent}% commission)`,
             },
         });
         res.json({ creator });
@@ -1276,20 +1282,34 @@ router.post("/creators", auth_1.requireAuth, requireAdmin, async (req, res) => {
 router.patch("/creators/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
     try {
         const id = req.params.id;
-        if (typeof req.body?.isActive !== "boolean") {
-            res.status(400).json({ error: "ValidationError", message: "Say whether this code is active." });
+        const { name, code, city, discountPercent, commissionPercent, isActive } = req.body ?? {};
+        const hasField = typeof isActive === "boolean" ||
+            name !== undefined ||
+            code !== undefined ||
+            city !== undefined ||
+            discountPercent !== undefined ||
+            commissionPercent !== undefined;
+        if (!hasField) {
+            res.status(400).json({ error: "ValidationError", message: "Provide at least one creator field to update." });
             return;
         }
-        await (0, creatorCodes_1.setCreatorActive)(id, req.body.isActive);
+        const creator = await (0, creatorCodes_1.updateCreatorCode)(id, {
+            name,
+            code,
+            city,
+            discountPercent,
+            commissionPercent,
+            isActive,
+        });
         await prisma_1.default.adminAuditLog.create({
             data: {
                 adminId: req.dbUserId,
                 actionType: "UPDATE_CREATOR_CODE",
                 targetId: id,
-                details: `${req.body.isActive ? "Enabled" : "Paused"} creator code ${id}`,
+                details: `Updated ${creator.code} (${creator.creatorName}: ${creator.discountPercent}% discount, ${creator.commissionPercent}% commission, ${creator.isActive ? "active" : "paused"})`,
             },
         });
-        res.json({ success: true, isActive: req.body.isActive });
+        res.json({ success: true, isActive: creator.isActive, creator });
     }
     catch (err) {
         const status = err.statusCode || 500;

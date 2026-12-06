@@ -15,7 +15,8 @@ export declare function asCount(value: unknown): number;
 /** AMAN10 and AMAN10% are the same code. */
 export declare function normalizeCreatorCode(raw: string): string;
 export declare function creatorCodeAliases(raw: string): string[];
-export declare function defaultCreatorCode(name: string): string;
+export declare function defaultCreatorCode(name: string, discountPercent?: number): string;
+export declare function parseCreatorPercent(value: unknown, fallback: number, label: string, max?: number): number;
 export declare function percentOfPaise(paise: number, percent: number): number;
 /**
  * Commission is recorded only when the stored percents match the stored paise
@@ -63,6 +64,8 @@ export declare function createCreatorCode(input: {
     name: string;
     code?: string | null;
     city?: string | null;
+    discountPercent?: unknown;
+    commissionPercent?: unknown;
 }): Promise<{
     id: `${string}-${string}-${string}-${string}-${string}`;
     code: string;
@@ -73,6 +76,22 @@ export declare function createCreatorCode(input: {
     isActive: boolean;
 }>;
 export declare function setCreatorActive(id: string, isActive: boolean): Promise<void>;
+export declare function updateCreatorCode(id: string, input: {
+    name?: string | null;
+    code?: string | null;
+    city?: string | null;
+    discountPercent?: unknown;
+    commissionPercent?: unknown;
+    isActive?: unknown;
+}): Promise<{
+    id: string;
+    code: string;
+    creatorName: string;
+    city: string;
+    discountPercent: number;
+    commissionPercent: number;
+    isActive: boolean;
+}>;
 /** Admin ledger. Older marketing-coupon counters are listed beside a creator and are not added into commission. */
 export declare function listCreatorsForAdmin(): Promise<{
     id: string;

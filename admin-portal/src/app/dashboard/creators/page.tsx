@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Megaphone, Plus, Power } from "lucide-react";
+import { Megaphone, Pencil, Plus, Power, X } from "lucide-react";
 
 type CreatorUse = {
   id: string;
@@ -47,13 +47,36 @@ function when(iso: string): string {
   return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 }
 
+function billExampleNote(name: string, discountPct: number, commissionPct: number) {
+  const sampleBill = 1500;
+  const userSaves = Math.floor((sampleBill * Math.max(0, Math.min(95, discountPct))) / 100);
+  const creatorEarns = Math.floor((sampleBill * Math.max(0, Math.min(100, commissionPct))) / 100);
+  const who = name.trim() || "Creator";
+  return `Members get ${discountPct}% off the membership bill. ${who} earns ${commissionPct}% after confirmed payment (e.g. on ₹1,500 bill: member saves ₹${userSaves}, ${who} earns ₹${creatorEarns}).`;
+}
+
 export default function AdminCreatorsPage() {
   const [creators, setCreators] = useState<CreatorRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ name: "", code: "", city: "Udaipur" });
+  const [form, setForm] = useState({
+    name: "",
+    code: "",
+    city: "Udaipur",
+    discountPercent: "10",
+    commissionPercent: "5",
+  });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    code: "",
+    city: "Udaipur",
+    discountPercent: "10",
+    commissionPercent: "5",
+  });
 
   const load = async () => {
     try {
@@ -98,6 +121,16 @@ export default function AdminCreatorsPage() {
 
   const createCode = async (event: FormEvent) => {
     event.preventDefault();
+    const discountNum = Number(form.discountPercent);
+    const commissionNum = Number(form.commissionPercent);
+    if (!Number.isInteger(discountNum) || discountNum < 0 || discountNum > 95) {
+      alert("Member discount % must be a whole number between 0 and 95.");
+      return;
+    }
+    if (!Number.isInteger(commissionNum) || commissionNum < 0 || commissionNum > 100) {
+      alert("Creator commission % must be a whole number between 0 and 100.");
+      return;
+    }
     setSaving(true);
     try {
       const token = localStorage.getItem("zonofit_portal_token");
@@ -111,17 +144,70 @@ export default function AdminCreatorsPage() {
           name: form.name,
           code: form.code,
           city: form.city || "Udaipur",
+          discountPercent: discountNum,
+          commissionPercent: commissionNum,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.message || "Could not create that creator code.");
-      setForm({ name: "", code: "", city: "Udaipur" });
+      setForm({ name: "", code: "", city: "Udaipur", discountPercent: "10", commissionPercent: "5" });
       setShowForm(false);
       await load();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Could not create that creator code.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const startEdit = (creator: CreatorRow) => {
+    setEditingId(creator.id);
+    setEditForm({
+      name: creator.creatorName,
+      code: creator.code,
+      city: creator.city || "Udaipur",
+      discountPercent: String(creator.discountPercent),
+      commissionPercent: String(creator.commissionPercent),
+    });
+  };
+
+  const saveEdit = async (event: FormEvent, creatorId: string) => {
+    event.preventDefault();
+    const discountNum = Number(editForm.discountPercent);
+    const commissionNum = Number(editForm.commissionPercent);
+    if (!Number.isInteger(discountNum) || discountNum < 0 || discountNum > 95) {
+      alert("Member discount % must be a whole number between 0 and 95.");
+      return;
+    }
+    if (!Number.isInteger(commissionNum) || commissionNum < 0 || commissionNum > 100) {
+      alert("Creator commission % must be a whole number between 0 and 100.");
+      return;
+    }
+    setEditSaving(true);
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch(`/api/admin/creators/${creatorId}`, {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: editForm.name,
+          code: editForm.code,
+          city: editForm.city || "Udaipur",
+          discountPercent: discountNum,
+          commissionPercent: commissionNum,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Could not update that creator code.");
+      setEditingId(null);
+      await load();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not update that creator code.");
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -159,7 +245,7 @@ export default function AdminCreatorsPage() {
         <div>
           <h1 className="mb-2 text-3xl font-bold text-black">Creators</h1>
           <p className="max-w-2xl text-gray-600">
-            Personal codes for people marketing ZonoFit. A member gets 10% off the membership bill. That creator earns 5% of the same bill after the payment is confirmed.
+            Personal codes for people marketing ZonoFit. Set each creator&apos;s member discount % and commission % — commissions credit after the payment is confirmed.
           </p>
         </div>
         <button
@@ -173,7 +259,7 @@ export default function AdminCreatorsPage() {
       {showForm && (
         <form onSubmit={createCode} className="rounded-3xl border border-gray-200 bg-white p-6 shadow-lg">
           <h2 className="mb-4 text-lg font-bold text-black">Send a code to a creator</h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
             <label className="block text-sm font-bold text-gray-700">
               Creator name
               <input
@@ -189,7 +275,7 @@ export default function AdminCreatorsPage() {
               <input
                 value={form.code}
                 onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })}
-                placeholder="Blank uses SARANSH10%"
+                placeholder={`Blank uses SARANSH${Number(form.discountPercent) || 10}%`}
                 className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-black"
               />
             </label>
@@ -201,8 +287,36 @@ export default function AdminCreatorsPage() {
                 className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
               />
             </label>
+            <label className="block text-sm font-bold text-gray-700">
+              User discount (%)
+              <input
+                type="number"
+                required
+                min={0}
+                max={95}
+                step={1}
+                value={form.discountPercent}
+                onChange={(event) => setForm({ ...form, discountPercent: event.target.value })}
+                className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+              />
+            </label>
+            <label className="block text-sm font-bold text-gray-700">
+              Creator earn (%)
+              <input
+                type="number"
+                required
+                min={0}
+                max={100}
+                step={1}
+                value={form.commissionPercent}
+                onChange={(event) => setForm({ ...form, commissionPercent: event.target.value })}
+                className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+              />
+            </label>
           </div>
-          <p className="mt-3 text-sm text-gray-500">Discount stays 10%. Commission stays 5% of the membership bill.</p>
+          <p className="mt-3 text-sm text-emerald-800 bg-emerald-50 rounded-xl px-3.5 py-2 border border-emerald-100">
+            {billExampleNote(form.name, Number(form.discountPercent) || 0, Number(form.commissionPercent) || 0)}
+          </p>
           <button
             type="submit"
             disabled={saving}
@@ -245,14 +359,105 @@ export default function AdminCreatorsPage() {
                   Members get {creator.discountPercent}% off. {creator.creatorName} earns {creator.commissionPercent}% after payment.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void toggle(creator)}
-                className="flex items-center gap-2 self-start rounded-xl border border-gray-200 px-4 py-2 text-sm font-bold"
-              >
-                <Power size={16} /> {creator.isActive ? "Pause" : "Turn on"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start">
+                <button
+                  type="button"
+                  onClick={() => (editingId === creator.id ? setEditingId(null) : startEdit(creator))}
+                  className="flex items-center gap-1.5 rounded-xl border border-gray-200 px-3.5 py-2 text-sm font-bold hover:bg-gray-50"
+                >
+                  {editingId === creator.id ? <X size={15} /> : <Pencil size={15} />}
+                  {editingId === creator.id ? "Close edit" : "Edit"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggle(creator)}
+                  className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2 text-sm font-bold hover:bg-gray-50"
+                >
+                  <Power size={16} /> {creator.isActive ? "Pause" : "Turn on"}
+                </button>
+              </div>
             </div>
+
+            {editingId === creator.id && (
+              <form
+                onSubmit={(event) => saveEdit(event, creator.id)}
+                className="mt-5 rounded-2xl border border-gray-200 bg-gray-50 p-4 space-y-4"
+              >
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+                  <label className="block text-xs font-bold uppercase tracking-wide text-gray-600">
+                    Creator name
+                    <input
+                      required
+                      value={editForm.name}
+                      onChange={(event) => setEditForm({ ...editForm, name: event.target.value })}
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-black focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold uppercase tracking-wide text-gray-600">
+                    Code
+                    <input
+                      required
+                      value={editForm.code}
+                      onChange={(event) => setEditForm({ ...editForm, code: event.target.value.toUpperCase() })}
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold uppercase text-black focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold uppercase tracking-wide text-gray-600">
+                    City
+                    <input
+                      value={editForm.city}
+                      onChange={(event) => setEditForm({ ...editForm, city: event.target.value })}
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-black focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold uppercase tracking-wide text-gray-600">
+                    User discount (%)
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={95}
+                      step={1}
+                      value={editForm.discountPercent}
+                      onChange={(event) => setEditForm({ ...editForm, discountPercent: event.target.value })}
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-black focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold uppercase tracking-wide text-gray-600">
+                    Creator earn (%)
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={editForm.commissionPercent}
+                      onChange={(event) => setEditForm({ ...editForm, commissionPercent: event.target.value })}
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-black focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </label>
+                </div>
+                <p className="text-xs text-emerald-800 bg-emerald-50 rounded-xl px-3 py-2 border border-emerald-100">
+                  {billExampleNote(editForm.name, Number(editForm.discountPercent) || 0, Number(editForm.commissionPercent) || 0)}
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={editSaving}
+                    className="rounded-xl bg-black px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                  >
+                    {editSaving ? "Saving…" : "Save changes"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingId(null)}
+                    className="rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
               <Stat label="Paid uses" value={String(creator.paidUses)} />

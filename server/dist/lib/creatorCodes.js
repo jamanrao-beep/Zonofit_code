@@ -7,12 +7,14 @@ exports.asCount = asCount;
 exports.normalizeCreatorCode = normalizeCreatorCode;
 exports.creatorCodeAliases = creatorCodeAliases;
 exports.defaultCreatorCode = defaultCreatorCode;
+exports.parseCreatorPercent = parseCreatorPercent;
 exports.percentOfPaise = percentOfPaise;
 exports.creatorLedgerAmounts = creatorLedgerAmounts;
 exports.priceMembershipWithCreator = priceMembershipWithCreator;
 exports.recordCreatorEarning = recordCreatorEarning;
 exports.createCreatorCode = createCreatorCode;
 exports.setCreatorActive = setCreatorActive;
+exports.updateCreatorCode = updateCreatorCode;
 exports.listCreatorsForAdmin = listCreatorsForAdmin;
 const crypto_1 = __importDefault(require("crypto"));
 const prisma_1 = __importDefault(require("./prisma"));
@@ -53,10 +55,22 @@ function creatorCodeAliases(raw) {
     const without = normalized.endsWith("%") ? normalized.slice(0, -1) : normalized;
     return without && without !== normalized ? [normalized, without] : [normalized];
 }
-function defaultCreatorCode(name) {
+function defaultCreatorCode(name, discountPercent = 10) {
     const token = name.trim().split(/\s+/)[0] ?? "";
     const letters = token.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    return `${(letters || "CREATOR").slice(0, 20)}10%`;
+    const pct = Number.isInteger(discountPercent) && discountPercent >= 0 && discountPercent <= 100
+        ? discountPercent
+        : 10;
+    return `${(letters || "CREATOR").slice(0, 20)}${pct}%`;
+}
+function parseCreatorPercent(value, fallback, label, max = 100) {
+    if (value === undefined || value === null || value === "")
+        return fallback;
+    const num = typeof value === "number" ? value : Number(String(value).trim());
+    if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0 || num > max) {
+        throw (0, errorHandler_1.createError)(`${label} must be a whole number between 0 and ${max}.`, 400, "ValidationError");
+    }
+    return num;
 }
 function percentOfPaise(paise, percent) {
     if (!Number.isInteger(paise) || paise < 0)
@@ -181,7 +195,9 @@ async function createCreatorCode(input) {
     if (!creatorName)
         throw (0, errorHandler_1.createError)("A creator name is required.", 400, "ValidationError");
     const city = (input.city?.trim() || "Udaipur").slice(0, 80);
-    const code = normalizeCreatorCode(input.code?.trim() ? input.code : defaultCreatorCode(creatorName));
+    const discountPercent = parseCreatorPercent(input.discountPercent, 10, "Member discount %", 95);
+    const commissionPercent = parseCreatorPercent(input.commissionPercent, 5, "Creator commission %", 100);
+    const code = normalizeCreatorCode(input.code?.trim() ? input.code : defaultCreatorCode(creatorName, discountPercent));
     if (!code)
         throw (0, errorHandler_1.createError)("Enter a creator code.", 400, "ValidationError");
     const existing = await findCreatorRow(code);
@@ -193,7 +209,7 @@ async function createCreatorCode(input) {
       INSERT INTO creator_codes
         (id, code, creatorName, city, discountPercent, commissionPercent, isActive, createdAt, updatedAt)
       VALUES
-        (${id}, ${code}, ${creatorName}, ${city}, 10, 5, 1, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
+        (${id}, ${code}, ${creatorName}, ${city}, ${discountPercent}, ${commissionPercent}, 1, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
     `;
     }
     catch (err) {
@@ -202,16 +218,80 @@ async function createCreatorCode(input) {
         }
         throw err;
     }
-    return { id, code, creatorName, city, discountPercent: 10, commissionPercent: 5, isActive: true };
+    return { id, code, creatorName, city, discountPercent, commissionPercent, isActive: true };
 }
 async function setCreatorActive(id, isActive) {
     const updated = await prisma_1.default.$executeRaw `
     UPDATE creator_codes
-    SET isActive = ${isActive ? 1 : 0}
+    SET isActive = ${isActive ? 1 : 0}, updatedAt = CURRENT_TIMESTAMP(3)
     WHERE id = ${id}
   `;
     if (asCount(updated) < 1)
         throw (0, errorHandler_1.createError)("Creator code not found.", 404, "NotFound");
+}
+async function updateCreatorCode(id, input) {
+    const rows = await prisma_1.default.$queryRaw `
+    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive
+    FROM creator_codes
+    WHERE id = ${id}
+    LIMIT 1
+  `;
+    const existing = rows[0];
+    if (!existing)
+        throw (0, errorHandler_1.createError)("Creator code not found.", 404, "NotFound");
+    const nextName = input.name !== undefined ? String(input.name ?? "").trim().slice(0, 80) : existing.creatorName;
+    if (!nextName)
+        throw (0, errorHandler_1.createError)("A creator name is required.", 400, "ValidationError");
+    const nextCity = input.city !== undefined ? (String(input.city ?? "").trim() || "Udaipur").slice(0, 80) : existing.city;
+    const currentDiscount = Math.max(0, Math.min(95, asCount(existing.discountPercent) || 0));
+    const currentCommission = Math.max(0, Math.min(100, asCount(existing.commissionPercent) || 0));
+    const nextDiscount = input.discountPercent !== undefined
+        ? parseCreatorPercent(input.discountPercent, currentDiscount, "Member discount %", 95)
+        : currentDiscount;
+    const nextCommission = input.commissionPercent !== undefined
+        ? parseCreatorPercent(input.commissionPercent, currentCommission, "Creator commission %", 100)
+        : currentCommission;
+    const nextIsActive = typeof input.isActive === "boolean" ? input.isActive : isActiveFlag(existing.isActive);
+    let nextCode = existing.code;
+    if (input.code !== undefined) {
+        const trimmed = String(input.code ?? "").trim();
+        const candidate = normalizeCreatorCode(trimmed || defaultCreatorCode(nextName, nextDiscount));
+        if (!candidate)
+            throw (0, errorHandler_1.createError)("Enter a creator code.", 400, "ValidationError");
+        const conflict = await findCreatorRow(candidate);
+        if (conflict && conflict.id !== existing.id) {
+            throw (0, errorHandler_1.createError)("That creator code already exists.", 409, "CreatorCodeTaken");
+        }
+        nextCode = candidate;
+    }
+    try {
+        await prisma_1.default.$executeRaw `
+      UPDATE creator_codes
+      SET creatorName = ${nextName},
+          code = ${nextCode},
+          city = ${nextCity},
+          discountPercent = ${nextDiscount},
+          commissionPercent = ${nextCommission},
+          isActive = ${nextIsActive ? 1 : 0},
+          updatedAt = CURRENT_TIMESTAMP(3)
+      WHERE id = ${id}
+    `;
+    }
+    catch (err) {
+        if (/duplicate/i.test(String(err?.message ?? ""))) {
+            throw (0, errorHandler_1.createError)("That creator code already exists.", 409, "CreatorCodeTaken");
+        }
+        throw err;
+    }
+    return {
+        id: existing.id,
+        code: nextCode,
+        creatorName: nextName,
+        city: nextCity,
+        discountPercent: nextDiscount,
+        commissionPercent: nextCommission,
+        isActive: nextIsActive,
+    };
 }
 function earnedAtIso(value) {
     const date = value instanceof Date ? value : new Date(String(value ?? ""));

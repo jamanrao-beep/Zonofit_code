@@ -5,6 +5,7 @@ const {
   normalizeCreatorCode,
   creatorCodeAliases,
   defaultCreatorCode,
+  parseCreatorPercent,
   percentOfPaise,
   creatorLedgerAmounts,
 } = require("../dist/lib/creatorCodes.js");
@@ -15,9 +16,16 @@ test("AMAN10 and AMAN10% are the same creator code", () => {
   assert.deepEqual(creatorCodeAliases("aman10"), ["AMAN10%", "AMAN10"]);
 });
 
-test("a creator name becomes a 10% code", () => {
+test("a creator name becomes a custom-discount code and validates whole percentages", () => {
   assert.equal(defaultCreatorCode("Saransh"), "SARANSH10%");
+  assert.equal(defaultCreatorCode("Saransh", 15), "SARANSH15%");
   assert.equal(defaultCreatorCode("Aman Rao"), "AMAN10%");
+  assert.equal(parseCreatorPercent(undefined, 10, "Discount"), 10);
+  assert.equal(parseCreatorPercent("15", 10, "Discount", 95), 15);
+  assert.equal(parseCreatorPercent(0, 5, "Commission"), 0);
+  assert.throws(() => parseCreatorPercent(96, 10, "Discount", 95));
+  assert.throws(() => parseCreatorPercent(12.5, 5, "Commission"));
+  assert.throws(() => parseCreatorPercent(-1, 5, "Commission"));
 });
 
 test("discount and commission use the original bill", () => {
