@@ -66,13 +66,14 @@ function AuthGate() {
     const inGuestExpired = firstSegment === "guest-expired";
     const inIntro = firstSegment === "intro";
     const inTabs = firstSegment === "(tabs)";
+    const inGoogleReturn = firstSegment === "oauth";
     // segments is empty ([]) or has "index" when on the root starting animation
     const isOnRoot = (segments as string[]).length === 0 || firstSegment === "index" || !firstSegment;
 
     const isViewingOnboardingGym = useAuthStore.getState().isViewingOnboardingGym;
 
     // Don't redirect away from the animated splash screen, onboarding, or gym preview during onboarding.
-    if (isOnRoot || inOnboarding || isViewingOnboardingGym) return;
+    if (isOnRoot || inOnboarding || isViewingOnboardingGym || inGoogleReturn) return;
 
     if (inIntro) {
       if (isSignedIn && !isGuest) {
@@ -133,6 +134,7 @@ function AuthGate() {
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Screen name="oauth/google" options={{ headerShown: false }} />
         <Stack.Screen name="booking-pass" options={{ headerShown: false }} />
       </Stack>
       <InAppNoticeBanner />

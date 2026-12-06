@@ -258,3 +258,11 @@ test("bookings never fall back to an arbitrary gym and mobile does not send hard
   const userStoreTs = fs.readFileSync(path.join(REPO_ROOT, "store/useUserStore.ts"), "utf8");
   assert.doesNotMatch(userStoreTs, /primaryGymId:\s*"gym-being-fit"/);
 });
+
+test("Google OAuth deep-link return route and native-intent handler exist", () => {
+  assert.ok(fs.existsSync(path.join(REPO_ROOT, "app/+native-intent.ts")));
+  assert.ok(fs.existsSync(path.join(REPO_ROOT, "app/oauth/google.tsx")));
+  assert.ok(fs.existsSync(path.join(REPO_ROOT, "lib/googleReturn.ts")));
+  const appJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "app.json"), "utf8"));
+  assert.equal(appJson.expo?.scheme, "zonofit");
+});

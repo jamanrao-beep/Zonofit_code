@@ -1,6 +1,8 @@
 import { Platform, TurboModuleRegistry } from "react-native";
+import Constants from "expo-constants";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
+import { markGoogleAuthSession, takePendingGoogleIdToken } from "@/lib/googleReturn";
 import type {
   CancelledResponse,
   GoogleSignin as GoogleSigninType,
@@ -21,6 +23,7 @@ type GoogleSignInPackage = {
 };
 
 let configuredClientId: string | null = null;
+let nativeSignInUnavailableForSession = false;
 
 function getNativeGoogleSignIn(): GoogleSignInPackage | null {
   if (Platform.OS === "web") return null;
@@ -43,9 +46,19 @@ function makeNonce(): string {
   return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
 }
 
-async function requestIdTokenViaBrowser(clientId: string): Promise<string> {
+function googleAppReturnUri(): string {
+  // A store or dev build must use exactly two slashes. Linking.createURL adds a
+  // third, the return page then rewrites it, and the sign-in wait never matches.
+  if (Constants.expoGoConfig) return Linking.createURL("oauth/google");
+  return "zonofit://oauth/google";
+}
+
+async function requestIdTokenViaBrowser(
+  clientId: string,
+  options: { selectAccount?: boolean } = {}
+): Promise<string> {
   const redirectUri = "https://api.zonofit.com/oauth/google";
-  const appReturnUri = Linking.createURL("oauth/google");
+  const appReturnUri = googleAppReturnUri();
   const nonce = makeNonce();
   const authUrl =
     "https://accounts.google.com/o/oauth2/v2/auth?" +
@@ -55,21 +68,28 @@ async function requestIdTokenViaBrowser(clientId: string): Promise<string> {
     `&scope=${encodeURIComponent("openid email profile")}` +
     `&nonce=${encodeURIComponent(nonce)}` +
     `&state=${encodeURIComponent(appReturnUri)}` +
-    "&prompt=select_account";
+    (options.selectAccount === false ? "" : "&prompt=select_account");
 
-  const result = await WebBrowser.openAuthSessionAsync(authUrl, appReturnUri);
-  if (result.type !== "success" || !result.url) {
-    throw new Error("Google sign-in was closed before an account was chosen.");
-  }
+  markGoogleAuthSession(true);
+  try {
+    const result = await WebBrowser.openAuthSessionAsync(authUrl, appReturnUri);
+    const stashedToken = takePendingGoogleIdToken();
+    if (result.type !== "success" || !result.url) {
+      if (stashedToken) return stashedToken;
+      throw new Error("Google sign-in was closed before an account was chosen.");
+    }
 
-  const hashIndex = result.url.indexOf("#");
-  const paramsString = hashIndex !== -1 ? result.url.slice(hashIndex + 1) : result.url.split("?")[1] || "";
-  const params = new URLSearchParams(paramsString);
-  const idToken = params.get("id_token");
-  if (!idToken) {
-    throw new Error("Google did not return a verified account.");
+    const hashIndex = result.url.indexOf("#");
+    const paramsString = hashIndex !== -1 ? result.url.slice(hashIndex + 1) : result.url.split("?")[1] || "";
+    const params = new URLSearchParams(paramsString);
+    const idToken = params.get("id_token") || stashedToken;
+    if (!idToken) {
+      throw new Error("Google did not return a verified account.");
+    }
+    return idToken;
+  } finally {
+    markGoogleAuthSession(false);
   }
-  return idToken;
 }
 
 /**
@@ -97,9 +117,9 @@ export async function requestGoogleIdToken(): Promise<string> {
     throw new Error("Google sign-in is not set up yet. Use your mobile number.");
   }
 
-  const native = getNativeGoogleSignIn();
+  const native = nativeSignInUnavailableForSession ? null : getNativeGoogleSignIn();
   if (!native) {
-    return requestIdTokenViaBrowser(clientId);
+    return requestIdTokenViaBrowser(clientId, { selectAccount: !nativeSignInUnavailableForSession });
   }
 
   const { GoogleSignin, statusCodes, isErrorWithCode, isSuccessResponse } = native;
@@ -157,8 +177,10 @@ export async function requestGoogleIdToken(): Promise<string> {
         String(error.code) === "10" ||
         /DEVELOPER_ERROR/i.test(String(error.message || ""))
       ) {
-        // Fallback to HTTPS browser OAuth flow when Play Services or APK SHA-1 fingerprint isn't matched yet.
-        return requestIdTokenViaBrowser(clientId);
+        // Cache native unavailability for this session so retries don't double-prompt,
+        // and omit forced prompt=select_account when falling back to browser OAuth.
+        nativeSignInUnavailableForSession = true;
+        return requestIdTokenViaBrowser(clientId, { selectAccount: false });
       }
     }
     throw error;
