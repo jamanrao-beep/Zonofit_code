@@ -116,18 +116,20 @@ export async function rolloverPendingRenewalInTx(tx: Tx, userId: string): Promis
   }
 
   const userRow = await tx.user.findUnique({ where: { id: userId }, select: { name: true } });
-  await (tx as any).gymPayout.create({
-    data: {
-      gymId: pending.primaryGymId,
-      payoutType: "UPFRONT_10_VISITS",
-      visitCount: pending.mandatoryVisits,
-      amountPaise: pending.upfrontPayoutPaise,
-      status: "PENDING",
-      periodStart: scheduledStart,
-      periodEnd: new Date(scheduledStart.getTime() + 72 * 60 * 60 * 1000),
-      description: `Upfront ${pending.mandatoryVisits}-visit lump sum for ${userRow?.name || "Member"}'s membership (Cycle ${pending.cycleNumber}) at ${pending.gymName}`,
-    },
-  });
+  if (pending.upfrontPayoutPaise > 0) {
+    await (tx as any).gymPayout.create({
+      data: {
+        gymId: pending.primaryGymId,
+        payoutType: "UPFRONT_10_VISITS",
+        visitCount: pending.mandatoryVisits,
+        amountPaise: pending.upfrontPayoutPaise,
+        status: "PENDING",
+        periodStart: scheduledStart,
+        periodEnd: new Date(scheduledStart.getTime() + 72 * 60 * 60 * 1000),
+        description: `Upfront ${pending.mandatoryVisits}-visit lump sum for ${userRow?.name || "Member"}'s membership (Cycle ${pending.cycleNumber}) at ${pending.gymName}`,
+      },
+    });
+  }
 
   return true;
 }
@@ -161,6 +163,14 @@ async function resolveGym(tx: Tx, primaryGymId: string, gymName?: string | null)
     throw createError("That gym is not on the live ZonoFit network.", 404, "GymNotFound");
   }
   return gym;
+}
+
+export function cycleMembershipAllocation(membershipPrice: number, cycleNumber: number) {
+  const initialVisits = cycleNumber <= 4 ? 10 : 15;
+  const perVisitCost = Math.round((membershipPrice / 25) * 100) / 100;
+  const mandatoryAllocation = Math.round(perVisitCost * initialVisits * 100) / 100;
+  const remainingCreditsToAdd = Math.max(0, Math.round((membershipPrice - mandatoryAllocation) / 10));
+  return { initialVisits, perVisitCost, mandatoryAllocation, remainingCreditsToAdd };
 }
 
 /**
@@ -236,10 +246,8 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
     throw createError("This gym does not have a payable membership price yet.", 400, "PriceNotConfigured");
   }
 
-  const initialVisits = nextCycleNumber <= 4 ? 10 : 15;
   const membershipPrice = pricePaise / 100;
-  const perVisitCost = Math.round(membershipPrice * 0.04);
-  const remainingCreditsToAdd = Math.max(0, Math.round((membershipPrice - initialVisits * perVisitCost) / 10));
+  const { initialVisits, remainingCreditsToAdd } = cycleMembershipAllocation(membershipPrice, nextCycleNumber);
   const endDate = new Date(baseDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
 
   let wallet = await tx.creditWallet.findUnique({ where: { userId } });
@@ -267,7 +275,7 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
   }
 
   const singleVisitPayout = visitPayoutInr(gym);
-  const upfrontPayoutPaise = Math.max(100, Math.round(initialVisits * singleVisitPayout * 100));
+  const upfrontPayoutPaise = singleVisitPayout > 0 ? Math.max(100, Math.round(initialVisits * singleVisitPayout * 100)) : 0;
 
   // If the current cycle is still active, preserve its remaining Visits Left and Completed Visits
   // and schedule the new cycle to activate automatically when existing.endDate expires.
@@ -362,18 +370,20 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
 
   const userRow = await tx.user.findUnique({ where: { id: userId }, select: { name: true, phone: true } });
 
-  await (tx as any).gymPayout.create({
-    data: {
-      gymId: gym.id,
-      payoutType: "UPFRONT_10_VISITS",
-      visitCount: initialVisits,
-      amountPaise: upfrontPayoutPaise,
-      status: "PENDING",
-      periodStart: now,
-      periodEnd: new Date(now.getTime() + 72 * 60 * 60 * 1000),
-      description: `Upfront ${initialVisits}-visit lump sum for ${userRow?.name || "Member"}'s membership (Cycle ${nextCycleNumber}) at ${gym.name}`,
-    },
-  });
+  if (upfrontPayoutPaise > 0) {
+    await (tx as any).gymPayout.create({
+      data: {
+        gymId: gym.id,
+        payoutType: "UPFRONT_10_VISITS",
+        visitCount: initialVisits,
+        amountPaise: upfrontPayoutPaise,
+        status: "PENDING",
+        periodStart: now,
+        periodEnd: new Date(now.getTime() + 72 * 60 * 60 * 1000),
+        description: `Upfront ${initialVisits}-visit lump sum for ${userRow?.name || "Member"}'s membership (Cycle ${nextCycleNumber}) at ${gym.name}`,
+      },
+    });
+  }
 
   return {
     membership,
@@ -457,6 +467,7 @@ export async function quotePaidMembership(userId: string, input: MembershipActiv
       gym,
       planId,
       gymPlanId,
+      nextCycleNumber: currentCycle + 1,
       tax: membershipTaxBranches({
         grossPaise: pricePaise,
         gymGstRegistered: gym.isGstRegistered === true,

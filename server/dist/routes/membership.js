@@ -313,7 +313,7 @@ router.post("/create-order", auth_1.requireAuth, [
                     gateway: "PLURAL",
                     planId: quote.planId,
                     gymPlanId: quote.gymPlanId,
-                    primaryGymId,
+                    primaryGymId: quote.gym.id,
                     gymName: gymName || quote.gym.name,
                     billPaise: quote.pricePaise,
                     redeemCredits: creditDiscount.redeemCredits,

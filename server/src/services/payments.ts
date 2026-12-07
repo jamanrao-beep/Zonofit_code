@@ -1,6 +1,7 @@
 import prisma from "../lib/prisma";
 import { createError } from "../middleware/errorHandler";
 import { creatorLedgerAmounts, recordCreatorEarning } from "../lib/creatorCodes";
+import { redeemLaunchReferral } from "../lib/launchReferral";
 import { redeemFreeMonth } from "../lib/referralRewards";
 import { activatePaidMembership } from "./membershipActivate";
 import { sendPushNotification } from "./notifications";
@@ -22,6 +23,10 @@ export interface PaymentMeta {
   discountPercent?: number;
   commissionPaise?: number;
   commissionPercent?: number;
+  launchCode?: string;
+  launchPercent?: number;
+  launchDiscountPaise?: number;
+  offerCode?: string;
 }
 
 async function grantPurchase(
@@ -98,7 +103,7 @@ export async function fulfillPaymentOrder(input: {
     const meta = order.metaJson ? JSON.parse(order.metaJson) as PaymentMeta : {};
     if (order.purpose === "MEMBERSHIP") {
       if (!meta.primaryGymId) throw createError("Membership payment is missing a gym.", 400, "GymRequired");
-      await activatePaidMembership(tx, order.userId, {
+      const activated = await activatePaidMembership(tx, order.userId, {
         planId: meta.planId,
         gymPlanId: meta.gymPlanId,
         primaryGymId: meta.primaryGymId,
@@ -113,6 +118,14 @@ export async function fulfillPaymentOrder(input: {
           if (!redeemed) console.warn("[referral] free month was not redeemed");
         } catch {
           console.warn("[referral] free month was not redeemed");
+        }
+      }
+      if ((meta.launchDiscountPaise ?? 0) > 0) {
+        try {
+          const redeemed = await redeemLaunchReferral(tx, order.userId);
+          if (!redeemed) console.warn("[referral] launch offer was not redeemed");
+        } catch {
+          console.warn("[referral] launch offer was not redeemed");
         }
       }
       if (meta.creatorCodeId) {
@@ -140,7 +153,7 @@ export async function fulfillPaymentOrder(input: {
       await sendPushNotification(
         order.userId,
         "Membership activated",
-        `Your membership at ${meta.gymName || "your primary gym"} is now active! 10 primary visits and credits are ready in your wallet.`
+        `Your membership at ${activated.gym.name || meta.gymName || "your primary gym"} is now active! ${activated.initialVisits} primary visits and ${activated.remainingCreditsToAdd} credits are ready in your wallet.`
       ).catch(() => {});
     } else {
       await grantPurchase(tx, order, order.gatewayOrderId);

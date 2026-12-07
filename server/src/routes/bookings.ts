@@ -18,7 +18,7 @@ import { isBookingSlotPast, kolkataDateKey, kolkataDayBounds } from "../lib/book
 import { createError } from "../middleware/errorHandler";
 import { cancellationChargePreview } from "../lib/taxDocuments";
 import { settleReferralVisitIfNeeded } from "../lib/referralRewards";
-import { rolloverPendingRenewalIfDue } from "../services/membershipActivate";
+import { rolloverPendingRenewalIfDue, rolloverPendingRenewalInTx } from "../services/membershipActivate";
 
 const router = Router();
 
@@ -83,7 +83,7 @@ router.post(
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      await rolloverPendingRenewalIfDue(req.dbUserId!).catch(() => {});
+      await rolloverPendingRenewalInTx(tx, req.dbUserId!).catch(() => {});
 
       // 1. Verify user has an active, unexpired membership before resolving the target gym
       const membership = await tx.membership.findUnique({
@@ -104,7 +104,11 @@ router.post(
         id: true,
         name: true,
         city: true,
+        monthlyPrice: true,
         creditCost: true,
+        payoutModel: true,
+        payoutCommissionRate: true,
+        payoutFixedPerVisit: true,
         totalSlots: true,
         cappingMode: true,
         maxDailyVisits: true,

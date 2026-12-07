@@ -64,7 +64,7 @@ router.post("/", auth_1.requireAuth, [
         return;
     }
     const result = await prisma_1.default.$transaction(async (tx) => {
-        await (0, membershipActivate_1.rolloverPendingRenewalIfDue)(req.dbUserId).catch(() => { });
+        await (0, membershipActivate_1.rolloverPendingRenewalInTx)(tx, req.dbUserId).catch(() => { });
         // 1. Verify user has an active, unexpired membership before resolving the target gym
         const membership = await tx.membership.findUnique({
             where: { userId: req.dbUserId },
@@ -79,7 +79,11 @@ router.post("/", auth_1.requireAuth, [
             id: true,
             name: true,
             city: true,
+            monthlyPrice: true,
             creditCost: true,
+            payoutModel: true,
+            payoutCommissionRate: true,
+            payoutFixedPerVisit: true,
             totalSlots: true,
             cappingMode: true,
             maxDailyVisits: true,

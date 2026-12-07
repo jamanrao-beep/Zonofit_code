@@ -7,6 +7,7 @@ import { priceMembershipWithCreator } from "../lib/creatorCodes";
 import { redeemFreeMonth } from "../lib/referralRewards";
 import {
   activatePaidMembership,
+  cycleMembershipAllocation,
   parsePendingRenewal,
   quotePaidMembership,
   rolloverPendingRenewalIfDue,
@@ -381,7 +382,7 @@ router.post(
             gateway: "PLURAL",
             planId: quote.planId,
             gymPlanId: quote.gymPlanId,
-            primaryGymId,
+            primaryGymId: quote.gym.id,
             gymName: gymName || quote.gym.name,
             billPaise: quote.pricePaise,
             redeemCredits: creditDiscount.redeemCredits,

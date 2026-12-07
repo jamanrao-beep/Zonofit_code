@@ -1179,7 +1179,7 @@ router.delete("/gyms/:gymId/plans/:planId", requireAuth, requireAdmin, async (re
 router.get("/finance", requireAuth, requireAdmin, async (req: Request, res: Response) => {
   try {
     const totalPayments = await prisma.paymentOrder.aggregate({
-      where: { status: "PAID" },
+      where: { status: { in: ["PAID", "FULFILLED"] } },
       _sum: { amountPaise: true }
     });
     const gmv = (totalPayments._sum.amountPaise || 0) / 100; // in INR

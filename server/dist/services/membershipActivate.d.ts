@@ -30,6 +30,12 @@ export declare function parsePendingRenewal(raw?: string | null): PendingRenewal
  */
 export declare function rolloverPendingRenewalInTx(tx: Tx, userId: string): Promise<boolean>;
 export declare function rolloverPendingRenewalIfDue(userId: string): Promise<boolean>;
+export declare function cycleMembershipAllocation(membershipPrice: number, cycleNumber: number): {
+    initialVisits: number;
+    perVisitCost: number;
+    mandatoryAllocation: number;
+    remainingCreditsToAdd: number;
+};
 /**
  * Grants or schedules a paid membership cycle. Caller must already have confirmed payment.
  * Price and credit grant come from the database plan, never from the client.
@@ -330,6 +336,7 @@ export declare function quotePaidMembership(userId: string, input: MembershipAct
     };
     planId: string | null;
     gymPlanId: string | null;
+    nextCycleNumber: number;
     tax: {
         supplierMode: "UNCONFIRMED";
         issuable: false;

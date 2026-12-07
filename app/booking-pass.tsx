@@ -24,7 +24,6 @@ import CancelBookingSheet from "@/components/CancelBookingSheet";
 import { useBookingStore } from "@/store/useBookingStore";
 import { useUserStore } from "@/store/useUserStore";
 import { useCreditsStore } from "@/store/useCreditsStore";
-import { FALLBACK_NETWORK_GYMS } from "@/constants/fallbackGyms";
 import { isBookingSlotPast } from "@/lib/bookingTime";
 
 function getGymPrefix(gymName?: string | null): string {
@@ -152,17 +151,10 @@ export default function BookingPassScreen() {
     };
   }, [pulseAnim]);
 
-  // Fallback gym resolution
-  const matchedGym = FALLBACK_NETWORK_GYMS.find(
-    (g) =>
-      (bookedGymId && g.id.toLowerCase() === bookedGymId.toLowerCase()) ||
-      (bookedGymName && g.name.toLowerCase() === bookedGymName.toLowerCase())
-  );
-
   const displayGymName =
-    bookedGymName || matchedGym?.name || primaryGymName || "Your Primary Gym";
-  const displayAddress = bookedGymAddress || matchedGym?.address || "Partner Gym";
-  const displayImage = bookedGymImage || matchedGym?.image || null;
+    bookedGymName || primaryGymName || "Your Primary Gym";
+  const displayAddress = bookedGymAddress || "Partner Gym";
+  const displayImage = bookedGymImage || null;
 
   // Desk code (ZF-XXXXXX)
   const deskTail = String(bookingId || "")

@@ -515,7 +515,7 @@ router.get("/notifications", auth_1.requireAuth, async (req, res) => {
                     newNotifs.push({
                         userId,
                         title,
-                        body: `Your membership at ${membership.primaryGym?.name || "your primary gym"} is active with 10 primary visits and full network credit access.`,
+                        body: `Your membership at ${membership.primaryGym?.name || "your primary gym"} is active with ${membership.mandatoryVisits || 10} primary visits and full network credit access.`,
                         type: "SUCCESS",
                         createdAt: membership.startDate || new Date(),
                     });

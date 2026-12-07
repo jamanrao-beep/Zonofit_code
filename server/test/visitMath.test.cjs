@@ -12,6 +12,7 @@ const {
 } = require("../dist/lib/visitMath.js");
 const { inferStateFromCity } = require("../dist/lib/invoices.js");
 const { visitPayoutInr } = require("../dist/lib/gymCommercial.js");
+const { cycleMembershipAllocation } = require("../dist/services/membershipActivate.js");
 
 test("plan size is the stored total, otherwise 10 then 15", () => {
   assert.equal(mandatoryVisitTotal(10, 1), 10);
@@ -80,4 +81,31 @@ test("visitPayoutInr honors 0 and 500 monthlyPrice instead of falling back to 30
   assert.equal(visitPayoutInr({ monthlyPrice: 0, creditCost: 0, payoutCommissionRate: 20 }), 0);
   assert.equal(Math.round(visitPayoutInr({ monthlyPrice: 500, payoutCommissionRate: 20 }) * 100) / 100, 13.33);
   assert.equal(visitPayoutInr({ monthlyPrice: null, creditCost: 0 }), 80);
+});
+
+test("cycleMembershipAllocation matches frontend breakdown rounding across cycles and edge prices", () => {
+  assert.deepEqual(cycleMembershipAllocation(500, 1), {
+    initialVisits: 10,
+    perVisitCost: 20,
+    mandatoryAllocation: 200,
+    remainingCreditsToAdd: 30,
+  });
+  assert.deepEqual(cycleMembershipAllocation(990, 5), {
+    initialVisits: 15,
+    perVisitCost: 39.6,
+    mandatoryAllocation: 594,
+    remainingCreditsToAdd: 40,
+  });
+  assert.deepEqual(cycleMembershipAllocation(790, 5), {
+    initialVisits: 15,
+    perVisitCost: 31.6,
+    mandatoryAllocation: 474,
+    remainingCreditsToAdd: 32,
+  });
+  assert.deepEqual(cycleMembershipAllocation(0, 1), {
+    initialVisits: 10,
+    perVisitCost: 0,
+    mandatoryAllocation: 0,
+    remainingCreditsToAdd: 0,
+  });
 });

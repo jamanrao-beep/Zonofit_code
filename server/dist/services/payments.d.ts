@@ -15,6 +15,10 @@ export interface PaymentMeta {
     discountPercent?: number;
     commissionPaise?: number;
     commissionPercent?: number;
+    launchCode?: string;
+    launchPercent?: number;
+    launchDiscountPaise?: number;
+    offerCode?: string;
 }
 /**
  * Applies a confirmed Pine Labs order once.

@@ -10,6 +10,7 @@ import { decrementConvertibleCash, decrementCredits } from "../lib/wallet";
 import { createPluralOrder, isPluralConfigured } from "../services/plural";
 import { getSystemSettings } from "../services/settings";
 import { parsePendingRenewal, rolloverPendingRenewalIfDue } from "../services/membershipActivate";
+import { mandatoryVisitTotal } from "../lib/visitMath";
 
 const router = Router();
 
@@ -72,7 +73,7 @@ router.get(
     const cycleNumber = membership?.cycleNumber || 1;
     const maxCycles = 12;
     const cyclesRemaining = Math.max(0, maxCycles - cycleNumber);
-    const mandatoryVisits = membership?.mandatoryVisits || 10;
+    const mandatoryVisits = mandatoryVisitTotal(membership?.mandatoryVisits || 0, cycleNumber);
     const primaryGymVisits = typeof membership?.primaryGymVisits === "number"
       ? membership.primaryGymVisits
       : mandatoryVisits;
@@ -82,7 +83,7 @@ router.get(
     const pendingRenewal = parsePendingRenewal((membership as any)?.pendingRenewalJson);
 
     // Can repurchase/renew if expired OR within 3 days of expiry (and no renewal already queued)
-    const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber <= maxCycles;
+    const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber < maxCycles;
     const canBuyAdditionalCredits = !!membership && !isExpired;
 
     res.json({

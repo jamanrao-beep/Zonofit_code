@@ -12,6 +12,7 @@ const wallet_1 = require("../lib/wallet");
 const plural_1 = require("../services/plural");
 const settings_1 = require("../services/settings");
 const membershipActivate_1 = require("../services/membershipActivate");
+const visitMath_1 = require("../lib/visitMath");
 const router = (0, express_1.Router)();
 // ─── GET /api/credits/balance ─────────────────────────────────────────────────
 /**
@@ -64,7 +65,7 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
     const cycleNumber = membership?.cycleNumber || 1;
     const maxCycles = 12;
     const cyclesRemaining = Math.max(0, maxCycles - cycleNumber);
-    const mandatoryVisits = membership?.mandatoryVisits || 10;
+    const mandatoryVisits = (0, visitMath_1.mandatoryVisitTotal)(membership?.mandatoryVisits || 0, cycleNumber);
     const primaryGymVisits = typeof membership?.primaryGymVisits === "number"
         ? membership.primaryGymVisits
         : mandatoryVisits;
@@ -72,7 +73,7 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
     const completedVisits = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
     const pendingRenewal = (0, membershipActivate_1.parsePendingRenewal)(membership?.pendingRenewalJson);
     // Can repurchase/renew if expired OR within 3 days of expiry (and no renewal already queued)
-    const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber <= maxCycles;
+    const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber < maxCycles;
     const canBuyAdditionalCredits = !!membership && !isExpired;
     res.json({
         balance: wallet.balance,

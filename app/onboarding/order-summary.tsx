@@ -20,7 +20,6 @@ import { useAddressStore } from "@/store/useAddressStore";
 import { useCreditsStore } from "@/store/useCreditsStore";
 import { useUserStore } from "@/store/useUserStore";
 import DeliveryAddressModal from "@/components/DeliveryAddressModal";
-import { FALLBACK_NETWORK_GYMS } from "@/constants/fallbackGyms";
 import {
   CREDIT_CASH_VALUE,
   calculateMembershipBreakdown,
@@ -149,21 +148,15 @@ export default function OrderSummaryScreen() {
     };
   }, [currentGymId]);
 
-  const matchedGym = FALLBACK_NETWORK_GYMS.find(g => 
-    (currentGymId && g.id === currentGymId) ||
-    (params.gymName && g.name.toLowerCase() === params.gymName.toLowerCase()) ||
-    (selectedGymName && g.name.toLowerCase() === selectedGymName.toLowerCase())
-  );
   const displayGymName =
     liveGym?.name ||
     params.gymName ||
     membershipInfo?.gymName ||
     primaryGymName ||
     user?.primaryGym ||
-    matchedGym?.name ||
     selectedGymName ||
     "Your Primary Gym";
-  const gymInitial = displayGymName.trim().charAt(0).toUpperCase() || "B";
+  const gymInitial = displayGymName.trim().charAt(0).toUpperCase() || "Z";
   const liveLocationText = [liveGym?.landmark, liveGym?.address, liveGym?.city].filter(Boolean).join(", ");
   const storeLocationText = [
     membershipInfo?.gymLandmark,
@@ -173,12 +166,11 @@ export default function OrderSummaryScreen() {
   const gymLocation =
     liveLocationText ||
     storeLocationText ||
-    matchedGym?.address ||
     params.address ||
     params.city ||
     selectedAddress?.city ||
     "Partner Gym";
-  const gymImage = liveGym?.image || matchedGym?.image || null;
+  const gymImage = liveGym?.image || null;
 
   // Dynamic formula calculation for any membership price and cycle
   // Months 1-4: 10 mandatory visits | Months 5-12: 15 mandatory visits
@@ -198,16 +190,17 @@ export default function OrderSummaryScreen() {
     liveGym?.monthlyPrice ??
     parsedParamPrice ??
     storeMembershipPrice ??
-    userStoreMonthlyPrice ??
-    matchedGym?.membershipPrice;
+    userStoreMonthlyPrice;
   const isPriceLoading = resolvedGymPrice === undefined && Boolean(currentGymId) && !gymFetchDone;
   const gymPrice = resolvedGymPrice ?? 3000;
   const breakdown = calculateMembershipBreakdown(gymPrice, currentCycle);
   const membershipTotal = breakdown.membershipTotal;
   const mandatoryVisitsCount = params.mandatoryVisits ? Number(params.mandatoryVisits) : breakdown.mandatoryVisitsCount;
   const mandatoryVisitPerUnit = breakdown.mandatoryVisitPerUnit;
-  const mandatoryVisitsCost = mandatoryVisitsCount * mandatoryVisitPerUnit;
-  const walletCreditsValue = Math.max(0, membershipTotal - mandatoryVisitsCost);
+  const mandatoryVisitsCost = params.mandatoryVisits
+    ? Math.round(mandatoryVisitsCount * mandatoryVisitPerUnit * 100) / 100
+    : breakdown.userMandatoryAllocation;
+  const walletCreditsValue = Math.max(0, Math.round((membershipTotal - mandatoryVisitsCost) * 100) / 100);
   const walletCreditsCount = Math.round(walletCreditsValue / 10);
 
   const beforeCreditINR = appliedCode ? appliedCode.chargePaise / 100 : membershipTotal;
@@ -281,7 +274,7 @@ export default function OrderSummaryScreen() {
     afterPaint(() => {
       void (async () => {
         try {
-          const city = liveGym?.city || membershipInfo?.gymCity || params.city || selectedAddress?.city || matchedGym?.city || "Udaipur";
+          const city = liveGym?.city || membershipInfo?.gymCity || params.city || selectedAddress?.city || "Udaipur";
           const targetGymId = params.gymId || currentGymId;
           if (!targetGymId) {
             Alert.alert("Select a gym", "Please choose your primary gym before checking out.");
