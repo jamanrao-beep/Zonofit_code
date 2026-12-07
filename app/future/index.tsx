@@ -4,7 +4,7 @@ import { View, Text, ScrollView, Pressable, Image } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useFeatureStore, featureBaseData } from "@/store/useFeatureStore";
+import { useFeatureStore } from "@/store/useFeatureStore";
 
 export default function FutureOverviewScreen() {
   const router = useRouter();
@@ -18,8 +18,6 @@ export default function FutureOverviewScreen() {
     
     const hasVoted = !!votes[id];
     const hasNotified = !!notifications[id];
-    const currentWaiting = (featureBaseData[id] || 0) + (hasVoted ? 1 : 0);
-    const waitingStr = currentWaiting.toLocaleString("en-US");
 
     return (
       <Pressable 

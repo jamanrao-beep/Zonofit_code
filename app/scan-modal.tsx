@@ -233,7 +233,7 @@ export default function ScanModal() {
 
     setCancelPrompt({
       isMandatory,
-      refundAmount: Math.max(0, (bookedCost || 8) - 2),
+      refundAmount: Math.max(0, (bookedCost ?? 0) - 2),
     });
   };
 
@@ -246,9 +246,11 @@ export default function ScanModal() {
 
   // Developer override for emulator
   const handleMockScan = () => {
-    // We can simulate scanning either the booked gym or a random valid gym if no booking
-    const gymIdToScan = bookedGymId || "clx8q9q8a0000y8h3u8d5f3d3"; // a fallback ID or we can just let it fail nicely
-    handleBarCodeScanned({ type: "mock", data: `zonofit://checkin/${gymIdToScan}` });
+    if (!bookedGymId) {
+      Alert.alert("No Active Booking", "Book a visit first to simulate scanning at the front desk.");
+      return;
+    }
+    handleBarCodeScanned({ type: "mock", data: `zonofit://checkin/${bookedGymId}` });
   };
 
   return (

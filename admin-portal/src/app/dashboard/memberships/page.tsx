@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Search, Snowflake, XCircle, ArrowRightLeft, UserCheck } from "lucide-react";
+import { Search, Snowflake, XCircle, UserCheck } from "lucide-react";
 
 export default function AdminMembershipsPage() {
   const [memberships, setMemberships] = useState<any[]>([]);
@@ -217,13 +217,6 @@ export default function AdminMembershipsPage() {
                               <XCircle size={18} />
                             </button>
                           )}
-                          <button 
-                            onClick={() => alert("Transfer UI mocked for MVP.")}
-                            className="p-2 text-gray-600 bg-gray-50 hover:bg-gray-100 rounded-lg transition-colors" 
-                            title="Transfer Membership"
-                          >
-                            <ArrowRightLeft size={18} />
-                          </button>
                         </div>
                       </td>
                     </tr>

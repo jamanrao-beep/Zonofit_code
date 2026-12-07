@@ -85,7 +85,7 @@ export default function BuyCreditsMapScreen() {
             <Text className="text-sm text-[#6B756E] mt-1">{selectedGym.address}</Text>
           </View>
           <View className="bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-100 items-center">
-            <Text className="text-emerald-700 font-bold">{selectedGym.cost}</Text>
+            <Text className="text-emerald-700 font-bold">{selectedGym.creditCost ?? selectedGym.cost ?? 0}</Text>
             <Text className="text-[10px] text-emerald-600">cr / visit</Text>
           </View>
         </View>

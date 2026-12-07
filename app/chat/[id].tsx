@@ -6,14 +6,12 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/store/useAuthStore";
-import { FALLBACK_NETWORK_GYMS } from "@/constants/fallbackGyms";
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { token } = useAuthStore();
-  const fallback = FALLBACK_NETWORK_GYMS.find(g => g.id === id) || { id, name: "Partner Gym Support", rating: 4.8 };
-  const [gym, setGym] = useState<any>(fallback);
+  const [gym, setGym] = useState<any>({ id, name: "Partner Gym Support" });
 
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<any[]>([]);
@@ -40,7 +38,7 @@ export default function ChatScreen() {
         if (formatted.length === 0) {
           formatted.push({
             id: "welcome",
-            text: `Hi there! Welcome to ${gymData?.name || fallback.name}. How can we help you with your workout today?`,
+            text: `Hi there! Welcome to ${gymData?.name || "Partner Gym Support"}. How can we help you with your workout today?`,
             sender: "gym",
             time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           });
@@ -48,15 +46,8 @@ export default function ChatScreen() {
         
         setMessages(formatted);
       } catch (err) {
-        console.warn("Using offline chat state:", err);
-        setMessages([
-          {
-            id: "welcome",
-            text: `Hi there! Welcome to ${fallback.name}. How can we help you with your workout today?`,
-            sender: "gym",
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          }
-        ]);
+        console.warn("Failed to load chat history:", err);
+        setMessages([]);
       } finally {
         setLoading(false);
       }

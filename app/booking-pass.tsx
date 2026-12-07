@@ -85,6 +85,8 @@ export default function BookingPassScreen() {
     bookingId,
     bookedGymId,
     bookedGymName,
+    bookedGymAddress,
+    bookedGymImage,
     bookedDate,
     bookedVisitDateIso,
     bookedTime,
@@ -159,17 +161,15 @@ export default function BookingPassScreen() {
 
   const displayGymName =
     bookedGymName || matchedGym?.name || primaryGymName || "Your Primary Gym";
-  const displayAddress = matchedGym?.address || "Rao Ji Ka Hata, Udaipur";
-  const displayImage =
-    matchedGym?.image ||
-    "https://images.unsplash.com/photo-1540497077202-7c8a3999166f?auto=format&fit=crop&q=80&w=600";
+  const displayAddress = bookedGymAddress || matchedGym?.address || "Partner Gym";
+  const displayImage = bookedGymImage || matchedGym?.image || null;
 
   // Desk code (ZF-XXXXXX)
   const deskTail = String(bookingId || "")
     .replace(/[^a-zA-Z0-9]/g, "")
     .slice(-6)
     .toUpperCase();
-  const displayDeskCode = deskTail.length === 6 ? `ZF-${deskTail}` : "ZF-58E440";
+  const displayDeskCode = deskTail.length === 6 ? `ZF-${deskTail}` : "—";
 
   // Gym Prefix (BF, IP, etc.)
   const gymPrefix = bookedGymPrefix || getGymPrefix(displayGymName);
@@ -177,8 +177,8 @@ export default function BookingPassScreen() {
   // Daily sequential token number (e.g. 014, 001)
   const tokenNum =
     bookedTokenNumber ||
-    (deskTail.length > 0 ? (parseInt(deskTail.replace(/\D/g, "") || "14", 10) % 999) + 1 : 14);
-  const dailySeq = String(tokenNum).padStart(3, "0");
+    (deskTail.length > 0 ? (parseInt(deskTail.replace(/\D/g, "") || "1", 10) % 999) + 1 : null);
+  const dailySeq = tokenNum ? String(tokenNum).padStart(3, "0") : "—";
 
   // Formatted date in IST: "Tue, 3 Nov"
   const dateLabel = formatPassDate(bookedVisitDateIso || bookedDate);
@@ -196,7 +196,7 @@ export default function BookingPassScreen() {
   );
 
   const handleCopyId = async () => {
-    if (!displayDeskCode) return;
+    if (!displayDeskCode || displayDeskCode === "—") return;
     try {
       await Clipboard.setStringAsync(displayDeskCode);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -232,7 +232,7 @@ export default function BookingPassScreen() {
 
     setCancelPrompt({
       isMandatory,
-      refundAmount: Math.max(0, (bookedCost || 8) - 2),
+      refundAmount: Math.max(0, (bookedCost ?? 0) - 2),
     });
   };
 
@@ -343,11 +343,17 @@ export default function BookingPassScreen() {
             <View style={styles.card}>
               {/* Gym Row (.gym) */}
               <View style={styles.gymRow}>
-                <Image
-                  source={{ uri: displayImage }}
-                  style={styles.thumb}
-                  resizeMode="cover"
-                />
+                {displayImage ? (
+                  <Image
+                    source={{ uri: displayImage }}
+                    style={styles.thumb}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View style={[styles.thumb, { backgroundColor: "#14532D", alignItems: "center", justifyContent: "center" }]}>
+                    <Text style={{ color: "#FFFFFF", fontSize: 18, fontWeight: "800" }}>{gymPrefix}</Text>
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <View style={styles.pill}>
                     <Text style={styles.pillText}>
@@ -423,7 +429,7 @@ export default function BookingPassScreen() {
                   <Text style={styles.rowVal}>
                     {isCostZero
                       ? "Mandatory Visit (Plan Included)"
-                      : `Credit Visit (${bookedCost || 8} Credits)`}
+                      : `Credit Visit (${bookedCost ?? 0} Credits)`}
                   </Text>
                 </View>
 

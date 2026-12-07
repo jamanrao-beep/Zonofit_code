@@ -266,7 +266,7 @@ export default function AdminCreatorsPage() {
                 required
                 value={form.name}
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
-                placeholder="Saransh"
+                placeholder="Creator name"
                 className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
               />
             </label>
@@ -275,7 +275,7 @@ export default function AdminCreatorsPage() {
               <input
                 value={form.code}
                 onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })}
-                placeholder={`Blank uses SARANSH${Number(form.discountPercent) || 10}%`}
+                placeholder="Leave blank to auto-generate"
                 className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-black"
               />
             </label>
@@ -333,7 +333,7 @@ export default function AdminCreatorsPage() {
         <p className="text-gray-500">Loading creator bills…</p>
       ) : loadError ? null : creators.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-gray-300 bg-white p-8 text-gray-600">
-          No creator codes yet. Aman’s AMAN10% is added the next time the API starts.
+          No creator codes yet. Create a code above to get started.
         </div>
       ) : (
         creators.map((creator) => (

@@ -107,7 +107,7 @@ export default function BookingHistoryScreen() {
   const allBookings = pastBookings.map(b => ({
     id: b.id,
     gymName: b.gymName,
-    gymAddress: "ZonoFit Gym", 
+    gymAddress: b.gymAddress || "Partner Gym",
     date: b.date,
     time: b.time || "N/A",
     status: (b.status === "Completed" || b.status === "Checked In") ? "checked_in" : "cancelled" as any,

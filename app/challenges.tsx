@@ -20,49 +20,14 @@ interface Challenge {
   completed: boolean;
 }
 
-const FALLBACK_CHALLENGES: Challenge[] = [
-  {
-    id: "ch-1",
-    title: "10-Visit Monthly Habit",
-    description: "Complete 10 gym check-ins this month to build an unbreakable workout routine.",
-    emoji: "",
-    targetCount: 10,
-    rewardCredits: 0,
-    type: "VISITS",
-    currentCount: 0,
-    completed: false,
-  },
-  {
-    id: "ch-2",
-    title: "Weekend Warrior",
-    description: "Work out on 3 consecutive Saturdays or Sundays this month.",
-    emoji: "",
-    targetCount: 3,
-    rewardCredits: 0,
-    type: "WEEKEND",
-    currentCount: 0,
-    completed: false,
-  },
-  {
-    id: "ch-3",
-    title: "Network Explorer",
-    description: "Visit at least 2 different partner gyms in the ZonoFit access network.",
-    emoji: "",
-    targetCount: 2,
-    rewardCredits: 0,
-    type: "EXPLORE",
-    currentCount: 0,
-    completed: false,
-  },
-];
-
 export default function ChallengesScreen() {
   const router = useRouter();
   const { token } = useAuthStore();
   const { fetchWallet } = useCreditsStore();
   
-  const [challenges, setChallenges] = useState<Challenge[]>(FALLBACK_CHALLENGES);
+  const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [claimingId, setClaimingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -72,39 +37,36 @@ export default function ChallengesScreen() {
   const loadChallenges = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const data = await apiFetch("/api/challenges", token ? { token } : undefined);
-      if (data?.challenges && data.challenges.length > 0) {
-        setChallenges(data.challenges);
-      } else {
-        setChallenges(FALLBACK_CHALLENGES);
-      }
-    } catch (error) {
-      console.warn("Using fallback challenges:", error);
-      setChallenges(FALLBACK_CHALLENGES);
+      setChallenges(Array.isArray(data?.challenges) ? data.challenges : []);
+    } catch (error: any) {
+      setChallenges([]);
+      setLoadError(error?.message || "Could not load challenges.");
     } finally {
       setLoading(false);
     }
   };
 
   const handleClaim = async (id: string) => {
+    if (!token) {
+      Alert.alert("Sign in required", "Please sign in to claim challenge progress.");
+      return;
+    }
     try {
       setClaimingId(id);
-      if (token) {
-        await apiFetch(`/api/challenges/${id}/claim`, {
-          method: "POST",
-          token,
-        });
-      }
+      await apiFetch(`/api/challenges/${id}/claim`, {
+        method: "POST",
+        token,
+      });
 
       Alert.alert("Milestone unlocked", "You completed this challenge.");
       setChallenges((prev) =>
         prev.map((c) => (c.id === id ? { ...c, completed: true } : c))
       );
+      void fetchWallet(token, { force: true });
     } catch (error: any) {
-      setChallenges((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, completed: true } : c))
-      );
-      Alert.alert("Milestone unlocked", "You completed this challenge.");
+      Alert.alert("Could Not Claim", error?.message || "Unable to complete this challenge right now.");
     } finally {
       setClaimingId(null);
     }
@@ -143,8 +105,12 @@ export default function ChallengesScreen() {
         ) : challenges.length === 0 ? (
           <View className="py-20 items-center justify-center">
             <Ionicons name="trophy-outline" size={48} color="#D1D5DB" />
-            <Text className="text-lg font-bold text-[#6B756E] mt-4">No Active Challenges</Text>
-            <Text className="text-sm text-[#9CA3AF] text-center mt-2 px-6">Check back later for new ways to earn bonus credits.</Text>
+            <Text className="text-lg font-bold text-[#6B756E] mt-4">
+              {loadError ? "Unable to Load Challenges" : "No Active Challenges"}
+            </Text>
+            <Text className="text-sm text-[#9CA3AF] text-center mt-2 px-6">
+              {loadError || "Check back later for new ways to earn bonus credits."}
+            </Text>
           </View>
         ) : (
           challenges.map((challenge) => {

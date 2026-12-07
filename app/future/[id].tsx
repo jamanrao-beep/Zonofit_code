@@ -4,7 +4,7 @@ import { View, Text, ScrollView, Pressable, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useFeatureStore, featureBaseData } from "@/store/useFeatureStore";
+import { useFeatureStore } from "@/store/useFeatureStore";
 
 export default function FeatureDetailsScreen() {
   const router = useRouter();
@@ -307,8 +307,6 @@ export default function FeatureDetailsScreen() {
   };
 
   const feature = allFeatures[featureId] || allFeatures["recovery"];
-  const currentWaitingCount = (featureBaseData[featureId] || 0) + (hasVoted ? 1 : 0);
-  const waitingString = currentWaitingCount.toLocaleString("en-US");
 
   const handleVote = () => {
     toggleVote(featureId);

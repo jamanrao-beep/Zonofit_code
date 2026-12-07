@@ -25,6 +25,8 @@ function sameBookingSnapshot(
     bookingId: string | null;
     bookedGymId: string | null;
     bookedGymName: string | null;
+    bookedGymAddress: string | null;
+    bookedGymImage: string | null;
     bookedDate: string | null;
     bookedVisitDateIso: string | null;
     bookedCreatedAt: string | null;
@@ -39,6 +41,8 @@ function sameBookingSnapshot(
     bookingId: string | null;
     bookedGymId: string | null;
     bookedGymName: string | null;
+    bookedGymAddress: string | null;
+    bookedGymImage: string | null;
     bookedDate: string | null;
     bookedVisitDateIso: string | null;
     bookedCreatedAt: string | null;
@@ -54,6 +58,8 @@ function sameBookingSnapshot(
     current.bookingId !== next.bookingId ||
     current.bookedGymId !== next.bookedGymId ||
     current.bookedGymName !== next.bookedGymName ||
+    current.bookedGymAddress !== next.bookedGymAddress ||
+    current.bookedGymImage !== next.bookedGymImage ||
     current.bookedDate !== next.bookedDate ||
     current.bookedVisitDateIso !== next.bookedVisitDateIso ||
     current.bookedCreatedAt !== next.bookedCreatedAt ||
@@ -113,6 +119,7 @@ export interface PastBooking {
   id: string;
   gymId: string;
   gymName: string;
+  gymAddress?: string | null;
   date: string;
   time: string;
   status: "Completed" | "Cancelled" | "Checked In";
@@ -124,6 +131,8 @@ interface BookingState {
   bookingId: string | null;
   bookedGymId: string | null;
   bookedGymName: string | null;
+  bookedGymAddress: string | null;
+  bookedGymImage: string | null;
   bookedDate: string | null;
   bookedVisitDateIso: string | null;
   bookedCreatedAt: string | null;
@@ -154,6 +163,8 @@ export const useBookingStore = create<BookingState>()(
   bookingId: null,
   bookedGymId: null,
   bookedGymName: null,
+  bookedGymAddress: null,
+  bookedGymImage: null,
   bookedDate: null,
   bookedVisitDateIso: null,
   bookedCreatedAt: null,
@@ -240,6 +251,7 @@ export const useBookingStore = create<BookingState>()(
             id: b.id,
             gymId: b.gymId,
             gymName: b.gym?.name || "Gym",
+            gymAddress: [b.gym?.address, b.gym?.city].filter(Boolean).join(", ") || null,
             date: new Date(b.visitDate).toLocaleDateString(),
             time: b.timeSlot,
             status,
@@ -263,11 +275,17 @@ export const useBookingStore = create<BookingState>()(
           ? "Checked In"
           : "Booked";
 
+        const upcomingImages = Array.isArray(upcoming.gym?.imageUrls) ? upcoming.gym.imageUrls : [];
+        const upcomingAddress = [upcoming.gym?.address, upcoming.gym?.city].filter(Boolean).join(", ") || null;
+        const upcomingImage = (typeof upcomingImages[0] === "string" && upcomingImages[0]) || null;
+
         const next = {
           bookingStatus: effectiveBookingStatus as BookingStatus,
           bookingId: upcoming.id as string,
           bookedGymId: upcoming.gymId as string,
           bookedGymName: (upcoming.gym?.name || "Gym") as string,
+          bookedGymAddress: upcomingAddress,
+          bookedGymImage: upcomingImage,
           bookedDate: new Date(upcoming.visitDate).toLocaleDateString(),
           bookedVisitDateIso: upcoming.visitDate as string,
           bookedCreatedAt: (upcoming.createdAt as string) || null,
@@ -285,6 +303,8 @@ export const useBookingStore = create<BookingState>()(
           bookingId: null,
           bookedGymId: null,
           bookedGymName: null,
+          bookedGymAddress: null,
+          bookedGymImage: null,
           bookedDate: null,
           bookedVisitDateIso: null,
           bookedCreatedAt: null,
@@ -388,6 +408,8 @@ export const useBookingStore = create<BookingState>()(
         bookingId,
         bookedGymId: gymId,
         bookedGymName: gymName,
+        bookedGymAddress: [data.booking?.gym?.address, data.booking?.gym?.city].filter(Boolean).join(", ") || null,
+        bookedGymImage: (Array.isArray(data.booking?.gym?.imageUrls) && typeof data.booking.gym.imageUrls[0] === "string" ? data.booking.gym.imageUrls[0] : null),
         bookedDate: date,
         bookedVisitDateIso: visitDateIso,
         bookedCreatedAt: new Date().toISOString(),
@@ -489,14 +511,17 @@ export const useBookingStore = create<BookingState>()(
         bookingId: null,
         bookedGymId: null,
         bookedGymName: null,
+        bookedGymAddress: null,
+        bookedGymImage: null,
         bookedDate: null,
         bookedTime: null,
         bookedCost: 0,
         pastBookings: [
           {
             id: Date.now().toString(),
-            gymId: bookedGymId || "gym-1",
+            gymId: bookedGymId || "",
             gymName: bookedGymName || "Partner Gym",
+            gymAddress: get().bookedGymAddress,
             date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
             time: "Cancelled",
             status: "Cancelled",
@@ -523,6 +548,8 @@ export const useBookingStore = create<BookingState>()(
         bookingId: state.bookingId,
         bookedGymId: state.bookedGymId,
         bookedGymName: state.bookedGymName,
+        bookedGymAddress: state.bookedGymAddress,
+        bookedGymImage: state.bookedGymImage,
         bookedDate: state.bookedDate,
         bookedVisitDateIso: state.bookedVisitDateIso,
         bookedCreatedAt: state.bookedCreatedAt,
@@ -536,6 +563,8 @@ export const useBookingStore = create<BookingState>()(
           state.bookingId = null;
           state.bookedGymId = null;
           state.bookedGymName = null;
+          state.bookedGymAddress = null;
+          state.bookedGymImage = null;
           state.bookedDate = null;
           state.bookedVisitDateIso = null;
           state.bookedCreatedAt = null;
