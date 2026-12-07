@@ -11,6 +11,7 @@ const {
   resolveRequestedGymKey,
 } = require("../dist/lib/visitMath.js");
 const { inferStateFromCity } = require("../dist/lib/invoices.js");
+const { visitPayoutInr } = require("../dist/lib/gymCommercial.js");
 
 test("plan size is the stored total, otherwise 10 then 15", () => {
   assert.equal(mandatoryVisitTotal(10, 1), 10);
@@ -73,4 +74,10 @@ test("city state inference maps Udaipur to Rajasthan and Mumbai to Maharashtra",
   assert.equal(inferStateFromCity("Udaipur"), "Rajasthan");
   assert.equal(inferStateFromCity("Mumbai"), "Maharashtra");
   assert.equal(inferStateFromCity(""), "Rajasthan");
+});
+
+test("visitPayoutInr honors 0 and 500 monthlyPrice instead of falling back to 3000", () => {
+  assert.equal(visitPayoutInr({ monthlyPrice: 0, creditCost: 0, payoutCommissionRate: 20 }), 0);
+  assert.equal(Math.round(visitPayoutInr({ monthlyPrice: 500, payoutCommissionRate: 20 }) * 100) / 100, 13.33);
+  assert.equal(visitPayoutInr({ monthlyPrice: null, creditCost: 0 }), 80);
 });

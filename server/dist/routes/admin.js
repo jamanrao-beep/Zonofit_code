@@ -731,7 +731,7 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
         const finalMaxSlot = finalCappingMode === "PER_SLOT" ? asInt(maxSlotVisits, existingGym.maxSlotVisits ?? 5) : null;
         const finalPayoutModel = payoutMode(payoutModel, existingGym.payoutModel);
         const finalCommRate = finalPayoutModel === "COMMISSION_PERCENTAGE" ? asFloat(payoutCommissionRate, existingGym.payoutCommissionRate ?? 20) : null;
-        const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT" ? asFloat(payoutFixedPerVisit, existingGym.payoutFixedPerVisit ?? Math.round(((priceM || 3000) / 30) * 0.8)) : null;
+        const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT" ? asFloat(payoutFixedPerVisit, existingGym.payoutFixedPerVisit ?? Math.round(((priceM ?? 3000) / 30) * 0.8)) : null;
         const latVal = lat !== undefined ? parseFloat(lat) : existingGym.lat;
         const lngVal = lng !== undefined ? parseFloat(lng) : existingGym.lng;
         let ownerId = linkOwnerId || existingGym.ownerId;
@@ -1069,6 +1069,10 @@ router.get("/finance", auth_1.requireAuth, requireAdmin, async (req, res) => {
                         city: true,
                         state: true,
                         monthlyPrice: true,
+                        creditCost: true,
+                        payoutModel: true,
+                        payoutCommissionRate: true,
+                        payoutFixedPerVisit: true,
                         bankDetailsJson: true,
                     },
                 },
@@ -1087,7 +1091,11 @@ router.get("/finance", auth_1.requireAuth, requireAdmin, async (req, res) => {
                     city: mem.primaryGym.city,
                     state: mem.primaryGym.state,
                     bankDetailsJson: mem.primaryGym.bankDetailsJson,
-                    monthlyPrice: mem.primaryGym.monthlyPrice || 1500,
+                    monthlyPrice: mem.primaryGym.monthlyPrice ?? 1500,
+                    creditCost: mem.primaryGym.creditCost,
+                    payoutModel: mem.primaryGym.payoutModel,
+                    payoutCommissionRate: mem.primaryGym.payoutCommissionRate,
+                    payoutFixedPerVisit: mem.primaryGym.payoutFixedPerVisit,
                     activeMembers: 0,
                     upfrontVisitsPaid: 0,
                     visitsUtilized: 0,
@@ -1100,9 +1108,9 @@ router.get("/finance", auth_1.requireAuth, requireAdmin, async (req, res) => {
             entry.visitsUtilized += mem.completedVisits || 0;
         }
         const gymAdvanceTracking = Array.from(gymMap.values()).map((item) => {
-            const perVisitRate = Math.round((item.monthlyPrice || 1500) / 15);
+            const perVisitRate = Math.round((0, gymCommercial_1.visitPayoutInr)(item) * 100) / 100;
             const advanceVisitsRemaining = Math.max(0, item.upfrontVisitsPaid - item.visitsUtilized);
-            const advanceFundsBalanceINR = advanceVisitsRemaining * perVisitRate;
+            const advanceFundsBalanceINR = Math.round(advanceVisitsRemaining * perVisitRate * 100) / 100;
             return {
                 ...item,
                 advanceVisitsRemaining,

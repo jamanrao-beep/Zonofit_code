@@ -76,6 +76,7 @@ export default function EligibilityScreen() {
   const currentGymId = params.gymId || selectedGymId || primaryGymId || "";
   const [liveName, setLiveName] = useState("");
   const [livePlace, setLivePlace] = useState("");
+  const [liveCity, setLiveCity] = useState("");
   const [livePhone, setLivePhone] = useState("");
   const [livePrice, setLivePrice] = useState("");
 
@@ -100,8 +101,9 @@ export default function EligibilityScreen() {
         const place = [data.landmark, data.address].filter((part) => typeof part === "string" && part.trim()).join(", ");
         if (place) setLivePlace(place);
         else if (typeof data.city === "string") setLivePlace(data.city);
+        if (typeof data.city === "string" && data.city.trim()) setLiveCity(data.city.trim());
         if (typeof data.contactPhone === "string") setLivePhone(data.contactPhone);
-        if (typeof data.monthlyPrice === "number" && data.monthlyPrice > 0) setLivePrice(String(data.monthlyPrice));
+        if (typeof data.monthlyPrice === "number" && data.monthlyPrice >= 0) setLivePrice(String(data.monthlyPrice));
       })
       .catch(() => {});
     return () => {
@@ -110,7 +112,7 @@ export default function EligibilityScreen() {
   }, [currentGymId]);
 
   const gymName = liveName || params.gymName || selectedGymName || primaryGymName || "Your gym";
-  const gymPlace = livePlace || params.address || (params.city ? params.city : "Udaipur");
+  const gymPlace = livePlace || params.address || liveCity || params.city || "";
   const initial = gymName.trim().charAt(0).toUpperCase() || "Z";
   const selected = OPTIONS.find((option) => option.id === selectedId) || null;
 
@@ -177,17 +179,21 @@ export default function EligibilityScreen() {
       return;
     }
     if (leaving.current) return;
+    if (!currentGymId) {
+      Alert.alert("Choose a gym", "Please go back and select your primary gym first.");
+      return;
+    }
     leaving.current = true;
     setSheetOpen(false);
     setDone(true);
-    const city = selectedAddress?.city || params.city || "Udaipur";
-    const price = params.price || livePrice;
+    const city = liveCity || params.city || selectedAddress?.city || "";
+    const price = livePrice || params.price || "";
     const started = ackPush(router, {
       pathname: "/onboarding/order-summary",
       params: {
         mode: "purchase",
         isFirstTime: "true",
-        gymId: currentGymId || "gym-being-fit",
+        gymId: currentGymId,
         gymName,
         city,
         address: gymPlace,

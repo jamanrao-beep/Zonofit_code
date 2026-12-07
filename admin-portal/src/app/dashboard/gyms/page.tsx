@@ -214,8 +214,8 @@ export default function AdminGymsPage() {
                   <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-white p-3 border border-gray-100 text-xs">
                     <div>
                       <div className="text-[10px] font-bold uppercase text-gray-400">Monthly Price</div>
-                      <div className="font-bold text-gray-900 text-sm mt-0.5">₹{gym.monthlyPrice || 3000}</div>
-                      <div className="text-[11px] text-emerald-700 font-medium">{gym.creditCost || 12} Credits/visit</div>
+                      <div className="font-bold text-gray-900 text-sm mt-0.5">₹{gym.monthlyPrice ?? 3000}</div>
+                      <div className="text-[11px] text-emerald-700 font-medium">{gym.creditCost ?? 12} Credits/visit</div>
                     </div>
                     <div>
                       <div className="text-[10px] font-bold uppercase text-gray-400">Cap &amp; Bookings</div>
@@ -229,8 +229,8 @@ export default function AdminGymsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 px-2.5 py-1 rounded-lg">
                       {gym.payoutModel === "FIXED_PER_VISIT"
-                        ? `Fixed ₹${gym.payoutFixedPerVisit || 80}/visit`
-                        : `${gym.payoutCommissionRate || 20}% Comm.`}
+                        ? `Fixed ₹${gym.payoutFixedPerVisit ?? 80}/visit`
+                        : `${gym.payoutCommissionRate ?? 20}% Comm.`}
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -321,8 +321,8 @@ export default function AdminGymsPage() {
                         ) : null}
                       </td>
                       <td className="py-4 px-3 whitespace-nowrap">
-                        <div className="font-bold text-gray-900">₹{gym.monthlyPrice || 3000}</div>
-                        <div className="text-xs text-emerald-700 font-medium">{gym.creditCost || 12} Credits/visit</div>
+                        <div className="font-bold text-gray-900">₹{gym.monthlyPrice ?? 3000}</div>
+                        <div className="text-xs text-emerald-700 font-medium">{gym.creditCost ?? 12} Credits/visit</div>
                       </td>
                       <td className="py-4 px-3 whitespace-nowrap">
                         {gym.cappingMode === "PER_SLOT" ? (
@@ -338,11 +338,11 @@ export default function AdminGymsPage() {
                       <td className="py-4 px-3 whitespace-nowrap">
                         {gym.payoutModel === "FIXED_PER_VISIT" ? (
                           <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2.5 py-1 rounded-lg inline-block">
-                            Fixed ₹{gym.payoutFixedPerVisit || 80}/visit
+                            Fixed ₹{gym.payoutFixedPerVisit ?? 80}/visit
                           </span>
                         ) : (
                           <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 px-2.5 py-1 rounded-lg inline-block">
-                            {gym.payoutCommissionRate || 20}% Comm.
+                            {gym.payoutCommissionRate ?? 20}% Comm.
                           </span>
                         )}
                       </td>

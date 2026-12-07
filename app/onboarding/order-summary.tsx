@@ -133,7 +133,7 @@ export default function OrderSummaryScreen() {
           null;
         setLiveGym({
           name: typeof data.name === "string" ? data.name : undefined,
-          monthlyPrice: typeof data.monthlyPrice === "number" && data.monthlyPrice > 0 ? data.monthlyPrice : undefined,
+          monthlyPrice: typeof data.monthlyPrice === "number" && data.monthlyPrice >= 0 ? data.monthlyPrice : undefined,
           address: typeof data.address === "string" ? data.address : undefined,
           city: typeof data.city === "string" ? data.city : undefined,
           landmark: typeof data.landmark === "string" ? data.landmark : undefined,
@@ -162,7 +162,7 @@ export default function OrderSummaryScreen() {
     user?.primaryGym ||
     matchedGym?.name ||
     selectedGymName ||
-    "Being Fit Fitness";
+    "Your Primary Gym";
   const gymInitial = displayGymName.trim().charAt(0).toUpperCase() || "B";
   const liveLocationText = [liveGym?.landmark, liveGym?.address, liveGym?.city].filter(Boolean).join(", ");
   const storeLocationText = [
@@ -183,14 +183,14 @@ export default function OrderSummaryScreen() {
   // Dynamic formula calculation for any membership price and cycle
   // Months 1-4: 10 mandatory visits | Months 5-12: 15 mandatory visits
   const currentCycle = isFirstTime ? 1 : ((membershipInfo?.cycleNumber || 1) + (isRepurchaseMode ? 1 : 0));
-  const quotedBillInr = appliedCode?.billPaise && appliedCode.billPaise > 0 ? Math.round(appliedCode.billPaise / 100) : undefined;
-  const parsedParamPrice = params.price && Number(params.price) > 0 ? Number(params.price) : undefined;
+  const quotedBillInr = typeof appliedCode?.billPaise === "number" && appliedCode.billPaise >= 0 ? Math.round(appliedCode.billPaise / 100) : undefined;
+  const parsedParamPrice = params.price !== undefined && params.price !== "" && Number.isFinite(Number(params.price)) && Number(params.price) >= 0 ? Number(params.price) : undefined;
   const storeMembershipPrice =
-    typeof membershipInfo?.gymMonthlyPrice === "number" && membershipInfo.gymMonthlyPrice > 0
+    typeof membershipInfo?.gymMonthlyPrice === "number" && membershipInfo.gymMonthlyPrice >= 0
       ? membershipInfo.gymMonthlyPrice
       : undefined;
   const userStoreMonthlyPrice =
-    typeof primaryGymMonthlyPrice === "number" && primaryGymMonthlyPrice > 0
+    typeof primaryGymMonthlyPrice === "number" && primaryGymMonthlyPrice >= 0
       ? primaryGymMonthlyPrice
       : undefined;
   const resolvedGymPrice =
@@ -281,8 +281,12 @@ export default function OrderSummaryScreen() {
     afterPaint(() => {
       void (async () => {
         try {
-          const city = selectedAddress?.city || params.city || matchedGym?.city || "Udaipur";
-          const targetGymId = params.gymId || currentGymId || "gym-being-fit";
+          const city = liveGym?.city || membershipInfo?.gymCity || params.city || selectedAddress?.city || matchedGym?.city || "Udaipur";
+          const targetGymId = params.gymId || currentGymId;
+          if (!targetGymId) {
+            Alert.alert("Select a gym", "Please choose your primary gym before checking out.");
+            return;
+          }
 
           const paid = await completeOnboarding(city, targetGymId, "Monthly", {
             price: membershipTotal,

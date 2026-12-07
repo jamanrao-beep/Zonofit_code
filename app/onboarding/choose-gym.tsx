@@ -83,8 +83,9 @@ export default function ChooseGymScreen() {
       params: {
         name: gym.name,
         address: gym.address,
+        city: gym.city,
         image: gym.image,
-        price: gym.membershipPrice ? String(gym.membershipPrice) : "",
+        price: typeof gym.membershipPrice === "number" ? String(gym.membershipPrice) : "",
       },
     });
   };

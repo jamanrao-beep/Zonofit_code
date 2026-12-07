@@ -93,7 +93,7 @@ export default function BookingHistoryScreen() {
 
     setCancelPrompt({
       isMandatory,
-      refundAmount: Math.max(0, (bookedCost || 8) - 2),
+      refundAmount: Math.max(0, (bookedCost ?? 0) - 2),
     });
   };
 

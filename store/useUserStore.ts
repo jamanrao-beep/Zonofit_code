@@ -200,7 +200,7 @@ export const useUserStore = create<UserState>()(
           planName: plan?.name || (membership ? "Monthly Membership" : state.planName),
           primaryGymId: resolvedId,
           primaryGymName: resolvedName,
-          primaryGymMonthlyPrice: typeof membership?.monthlyPrice === "number" && membership.monthlyPrice > 0
+          primaryGymMonthlyPrice: typeof membership?.monthlyPrice === "number" && membership.monthlyPrice >= 0
             ? membership.monthlyPrice
             : state.primaryGymMonthlyPrice,
           primaryGymCreditCost: typeof membership?.creditCost === "number" && membership.creditCost >= 0

@@ -591,9 +591,9 @@ export default function GymDetailScreen() {
                 params: {
                   gymId: live.id,
                   gymName: live.name,
-                  city: live.city || 'Udaipur',
+                  city: live.city || params.city || '',
                   address: place || live.city || '',
-                  price: String(live.monthlyPrice || params.price || ''),
+                  price: typeof live.monthlyPrice === "number" ? String(live.monthlyPrice) : (params.price || ''),
                 },
               } as any);
             }, () => {
