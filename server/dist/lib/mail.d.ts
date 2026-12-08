@@ -8,4 +8,17 @@ export declare function createEmailCode(): string;
 export declare function sendEmailOTP(to: string, code: string): Promise<boolean>;
 /** Emails a plain notice to the ZonoFit inbox. Never logs the body or the app password. */
 export declare function sendInboxNotice(subject: string, text: string): Promise<boolean>;
+export declare function sendInvoiceEmail(input: {
+    to: string;
+    customerName?: string | null;
+    invoiceNumber: string;
+    totalLabel: string;
+    issuedOn: string;
+    description: string;
+    pdfBuffer: Buffer;
+    isCreditNote?: boolean;
+}): Promise<{
+    sent: boolean;
+    error?: string;
+}>;
 //# sourceMappingURL=mail.d.ts.map

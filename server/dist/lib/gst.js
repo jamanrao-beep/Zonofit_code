@@ -15,6 +15,8 @@ exports.extractInclusiveGst = extractInclusiveGst;
 exports.applyInclusiveDiscount = applyInclusiveDiscount;
 exports.validateGstin = validateGstin;
 exports.percentOfPaise = percentOfPaise;
+exports.caGst5Breakdown = caGst5Breakdown;
+exports.paiseToInrWords = paiseToInrWords;
 const RATE_SCALE = 10000n;
 const MAX_PAISE = 100_000_000_00;
 exports.MEMBERSHIP_GST_PERCENT = 5;
@@ -117,5 +119,83 @@ function percentOfPaise(grossPaise, percent) {
         throw new Error("Percent must be a whole number from 0 to 100.");
     }
     return Number(divRoundHalfUp(BigInt(gross) * BigInt(percent), 100n));
+}
+/**
+ * ZonoFit CA Bill Build Sheet (7 Dec 2026) GST formula:
+ * Always CGST (2.5%) + SGST (2.5%), no IGST for now.
+ * taxable = round(paid / 1.05, 2)
+ * gst = paid - taxable
+ * cgst = round(gst / 2, 2)
+ * sgst = gst - cgst
+ */
+function caGst5Breakdown(paidPaise) {
+    return extractInclusiveGst(paidPaise, exports.MEMBERSHIP_GST_PERCENT, true, "CGST");
+}
+const ONES = [
+    "",
+    "One",
+    "Two",
+    "Three",
+    "Four",
+    "Five",
+    "Six",
+    "Seven",
+    "Eight",
+    "Nine",
+    "Ten",
+    "Eleven",
+    "Twelve",
+    "Thirteen",
+    "Fourteen",
+    "Fifteen",
+    "Sixteen",
+    "Seventeen",
+    "Eighteen",
+    "Nineteen",
+];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+function twoDigitsToWords(n) {
+    if (n === 0)
+        return "";
+    if (n < 20)
+        return ONES[n];
+    const t = Math.floor(n / 10);
+    const o = n % 10;
+    return o > 0 ? `${TENS[t]} ${ONES[o]}` : TENS[t];
+}
+function integerToIndianWords(num) {
+    if (num === 0)
+        return "Zero";
+    let n = Math.floor(num);
+    const parts = [];
+    const crore = Math.floor(n / 10_000_000);
+    n %= 10_000_000;
+    if (crore > 0)
+        parts.push(`${integerToIndianWords(crore)} Crore`);
+    const lakh = Math.floor(n / 100_000);
+    n %= 100_000;
+    if (lakh > 0)
+        parts.push(`${twoDigitsToWords(lakh)} Lakh`);
+    const thousand = Math.floor(n / 1000);
+    n %= 1000;
+    if (thousand > 0)
+        parts.push(`${twoDigitsToWords(thousand)} Thousand`);
+    const hundred = Math.floor(n / 100);
+    n %= 100;
+    if (hundred > 0)
+        parts.push(`${ONES[hundred]} Hundred`);
+    if (n > 0)
+        parts.push(twoDigitsToWords(n));
+    return parts.join(" ");
+}
+function paiseToInrWords(paise) {
+    const safe = assertPaise(paise, "Amount");
+    const rupees = Math.floor(safe / 100);
+    const remPaise = safe % 100;
+    const rupeeWords = `Rupees ${integerToIndianWords(rupees)}`;
+    if (remPaise === 0) {
+        return `${rupeeWords} Only`;
+    }
+    return `${rupeeWords} and ${twoDigitsToWords(remPaise)} Paise Only`;
 }
 //# sourceMappingURL=gst.js.map

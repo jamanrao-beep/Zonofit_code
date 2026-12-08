@@ -8,6 +8,7 @@ exports.emailOtpKey = emailOtpKey;
 exports.createEmailCode = createEmailCode;
 exports.sendEmailOTP = sendEmailOTP;
 exports.sendInboxNotice = sendInboxNotice;
+exports.sendInvoiceEmail = sendInvoiceEmail;
 const crypto_1 = require("crypto");
 const tls_1 = __importDefault(require("tls"));
 const GMAIL_USER = "zonofitofficial@gmail.com";
@@ -261,6 +262,115 @@ async function sendInboxNotice(subject, text) {
     catch (err) {
         console.error("[Mail] Could not send the inbox notice.", err instanceof Error ? err.message : "SMTP error");
         return false;
+    }
+}
+function wrapBase64(b64) {
+    const chunks = [];
+    for (let i = 0; i < b64.length; i += 76) {
+        chunks.push(b64.slice(i, i + 76));
+    }
+    return chunks.join("\r\n");
+}
+async function sendInvoiceEmail(input) {
+    const to = input.to.trim();
+    if (!isSafeEmail(to)) {
+        return { sent: false, error: "InvalidEmail" };
+    }
+    const password = normalizeAppPassword(process.env.GMAIL_APP_PASSWORD);
+    if (!password) {
+        return { sent: false, error: "GmailNotConfigured" };
+    }
+    const from = process.env.GMAIL_USER?.trim() || GMAIL_USER;
+    if (!isSafeEmail(from)) {
+        return { sent: false, error: "InvalidSender" };
+    }
+    const docKind = input.isCreditNote ? "Credit Note" : "Tax Invoice";
+    const safeName = oneLine(input.customerName || "Member", 80);
+    const safeDesc = oneLine(input.description, 160);
+    const safeNumber = oneLine(input.invoiceNumber, 32);
+    const filename = `${safeNumber.replace(/[^A-Za-z0-9._-]/g, "-")}.pdf`;
+    const subject = `ZonoFit ${docKind} ${safeNumber}`;
+    const mixedBoundary = `zonofit-inv-mixed-${(0, crypto_1.createHash)("sha256").update(`${safeNumber}:${Date.now()}`).digest("hex").slice(0, 12)}`;
+    const altBoundary = `zonofit-inv-alt-${(0, crypto_1.createHash)("sha256").update(`${to}:${safeNumber}`).digest("hex").slice(0, 12)}`;
+    const plainBody = [
+        `Hi ${safeName},`,
+        "",
+        `Your ZonoFit ${docKind} is attached as a PDF.`,
+        "",
+        `Document No: ${safeNumber}`,
+        `Date: ${oneLine(input.issuedOn, 60)}`,
+        `Item: ${safeDesc}`,
+        `Total: ${oneLine(input.totalLabel, 32)}`,
+        "",
+        "You can also view or download this document anytime in the ZonoFit app.",
+        "",
+        "FLEX LIFESTYLE VENTURES (ZonoFit)",
+        "https://zonofit.com",
+    ].join("\r\n");
+    const htmlBody = [
+        "<!DOCTYPE html><html lang=\"en\"><body style=\"margin:0;padding:0;background:#F4F7F2;font-family:Arial,Helvetica,sans-serif;\">",
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"padding:28px 16px;background:#F4F7F2;\"><tr><td align=\"center\">",
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:520px;background:#ffffff;border:1px solid #E4EAE1;border-radius:14px;overflow:hidden;\">",
+        "<tr><td style=\"background:#166534;padding:22px 28px;color:#ffffff;\">",
+        "<div style=\"font-size:20px;font-weight:700;\">ZonoFit</div>",
+        `<div style=\"font-size:12px;color:#DCFCE7;margin-top:4px;\">${docKind} · FLEX LIFESTYLE VENTURES</div>`,
+        "</td></tr>",
+        "<tr><td style=\"padding:24px 28px;color:#111827;font-size:14px;line-height:22px;\">",
+        `<p style=\"margin:0 0 12px;\">Hi <strong>${safeName}</strong>,</p>`,
+        `<p style=\"margin:0 0 18px;color:#374151;\">Thank you for your payment. Your official ${docKind.toLowerCase()} is attached as a PDF.</p>`,
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"8\" cellspacing=\"0\" style=\"background:#F8FAFC;border:1px solid #E5E7EB;border-radius:10px;font-size:13px;\">",
+        `<tr><td style=\"color:#6B7280;\">${docKind} No.</td><td align=\"right\" style=\"font-weight:700;\">${safeNumber}</td></tr>`,
+        `<tr><td style=\"color:#6B7280;\">Date</td><td align=\"right\">${oneLine(input.issuedOn, 60)}</td></tr>`,
+        `<tr><td style=\"color:#6B7280;\">Details</td><td align=\"right\">${safeDesc}</td></tr>`,
+        `<tr><td style=\"color:#6B7280;border-top:1px solid #E5E7EB;\">Total</td><td align=\"right\" style=\"font-weight:700;color:#166534;border-top:1px solid #E5E7EB;\">${oneLine(input.totalLabel, 32)}</td></tr>`,
+        "</table>",
+        "<p style=\"margin:18px 0 0;color:#6B7280;font-size:12px;\">You can also view and download your invoice anytime in the ZonoFit mobile app.</p>",
+        "</td></tr></table></td></tr></table></body></html>",
+    ].join("\r\n");
+    const stamp = (0, crypto_1.createHash)("sha256").update(`${to}:${Date.now()}:${safeNumber}`).digest("hex").slice(0, 24);
+    const mime = [
+        `From: ZonoFit <${from}>`,
+        `To: ${to}`,
+        `Date: ${new Date().toUTCString()}`,
+        `Message-ID: <${stamp}@zonofit.com>`,
+        `Subject: ${subject}`,
+        "MIME-Version: 1.0",
+        `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
+        "",
+        `--${mixedBoundary}`,
+        `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+        "",
+        `--${altBoundary}`,
+        "Content-Type: text/plain; charset=utf-8",
+        "Content-Transfer-Encoding: 8bit",
+        "",
+        plainBody,
+        "",
+        `--${altBoundary}`,
+        "Content-Type: text/html; charset=utf-8",
+        "Content-Transfer-Encoding: 8bit",
+        "",
+        htmlBody,
+        "",
+        `--${altBoundary}--`,
+        "",
+        `--${mixedBoundary}`,
+        `Content-Type: application/pdf; name="${filename}"`,
+        "Content-Transfer-Encoding: base64",
+        `Content-Disposition: attachment; filename="${filename}"`,
+        "",
+        wrapBase64(input.pdfBuffer.toString("base64")),
+        "",
+        `--${mixedBoundary}--`,
+    ].join("\r\n");
+    try {
+        await sendRawThroughGmail(to, password, mime);
+        return { sent: true };
+    }
+    catch (err) {
+        const msg = err instanceof Error ? err.message : "SMTP error";
+        console.error(`[Mail] Could not send ${docKind} ${safeNumber}:`, msg);
+        return { sent: false, error: msg };
     }
 }
 //# sourceMappingURL=mail.js.map

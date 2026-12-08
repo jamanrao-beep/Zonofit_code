@@ -22,6 +22,14 @@ const creatorCodes_1 = require("../lib/creatorCodes");
 const deleteAccount_1 = require("../lib/deleteAccount");
 const settings_1 = require("../services/settings");
 const geofence_1 = require("../lib/geofence");
+function optionalRupees(value) {
+    if (value === null || value === undefined || value === "")
+        return null;
+    const n = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+    if (!Number.isFinite(n) || n <= 0)
+        return null;
+    return Math.round(n);
+}
 function asInt(value, fallback) {
     if (typeof value === "number" && Number.isFinite(value))
         return Math.round(value);
@@ -536,9 +544,9 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
                 return;
             }
         }
-        const priceM = Math.max(0, asInt(monthlyPrice, 3000));
+        const priceM = optionalRupees(monthlyPrice);
         // Derive credit cost using PRD v2.0 Formula: U = M / 25, 1 Credit = ₹10
-        const derivedCreditCost = priceM > 0 ? Math.max(1, Math.round(priceM / 25 / 10)) : 0;
+        const derivedCreditCost = priceM ? Math.max(1, Math.round(priceM / 25 / 10)) : 0;
         // One cap is stored. The other side is cleared.
         const finalCappingMode = capMode(cappingMode, null);
         const finalMaxDaily = finalCappingMode === "DAILY_TOTAL" ? asInt(maxDailyVisits, 25) : null;
@@ -546,7 +554,9 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
         // One payout model is stored. The other side is cleared.
         const finalPayoutModel = payoutMode(payoutModel, null);
         const finalCommRate = finalPayoutModel === "COMMISSION_PERCENTAGE" ? asFloat(payoutCommissionRate, 20) : null;
-        const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT" ? asFloat(payoutFixedPerVisit, Math.round((priceM / 30) * 0.8)) : null;
+        const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT"
+            ? asFloat(payoutFixedPerVisit, priceM ? Math.round((priceM / 30) * 0.8) : 0)
+            : null;
         const latVal = lat ? parseFloat(lat) : 24.5854;
         const lngVal = lng ? parseFloat(lng) : 73.7125;
         let finalCustomId = customGymId?.trim();
@@ -622,19 +632,21 @@ router.post("/gyms", auth_1.requireAuth, requireAdmin, async (req, res) => {
                         partnerSince: new Date(),
                     },
                 });
-                await tx.gymPlan.create({
-                    data: {
-                        gymId: createdGym.id,
-                        name: `${createdGym.name} Monthly Membership`,
-                        description: `Full access to ${createdGym.name} facilities with ZonoFit credits.`,
-                        priceInPaise: priceM * 100,
-                        billingCycle: "MONTHLY",
-                        initialPeriodMonths: 4,
-                        initialCutoffDays: 10,
-                        subsequentCutoffDays: 15,
-                        isActive: true,
-                    },
-                });
+                if (priceM) {
+                    await tx.gymPlan.create({
+                        data: {
+                            gymId: createdGym.id,
+                            name: `${createdGym.name} Monthly Membership`,
+                            description: `Full access to ${createdGym.name} facilities with ZonoFit credits.`,
+                            priceInPaise: priceM * 100,
+                            billingCycle: "MONTHLY",
+                            initialPeriodMonths: 4,
+                            initialCutoffDays: 10,
+                            subsequentCutoffDays: 15,
+                            isActive: true,
+                        },
+                    });
+                }
                 return { gym: createdGym, owner: gymOwner };
             });
             gym = created.gym;
@@ -722,7 +734,7 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
                 return;
             }
         }
-        const priceM = monthlyPrice !== undefined ? Math.max(0, asInt(monthlyPrice, existingGym.monthlyPrice ?? 3000)) : existingGym.monthlyPrice;
+        const priceM = monthlyPrice !== undefined ? optionalRupees(monthlyPrice) : existingGym.monthlyPrice;
         const derivedCreditCost = typeof priceM === "number"
             ? (priceM > 0 ? Math.max(1, Math.round(priceM / 25 / 10)) : 0)
             : existingGym.creditCost;
@@ -731,7 +743,10 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
         const finalMaxSlot = finalCappingMode === "PER_SLOT" ? asInt(maxSlotVisits, existingGym.maxSlotVisits ?? 5) : null;
         const finalPayoutModel = payoutMode(payoutModel, existingGym.payoutModel);
         const finalCommRate = finalPayoutModel === "COMMISSION_PERCENTAGE" ? asFloat(payoutCommissionRate, existingGym.payoutCommissionRate ?? 20) : null;
-        const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT" ? asFloat(payoutFixedPerVisit, existingGym.payoutFixedPerVisit ?? Math.round(((priceM ?? 3000) / 30) * 0.8)) : null;
+        const pricedMonth = typeof priceM === "number" && priceM > 0 ? priceM : 0;
+        const finalFixedPayout = finalPayoutModel === "FIXED_PER_VISIT"
+            ? asFloat(payoutFixedPerVisit, existingGym.payoutFixedPerVisit ?? Math.round((pricedMonth / 30) * 0.8))
+            : null;
         const latVal = lat !== undefined ? parseFloat(lat) : existingGym.lat;
         const lngVal = lng !== undefined ? parseFloat(lng) : existingGym.lng;
         let ownerId = linkOwnerId || existingGym.ownerId;
@@ -871,7 +886,7 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
                         owner: { select: { id: true, name: true, portalUsername: true } },
                     },
                 });
-                if (monthlyPrice !== undefined && typeof priceM === "number" && priceM >= 0) {
+                if (monthlyPrice !== undefined && priceM) {
                     const synced = await tx.gymPlan.updateMany({
                         where: { gymId, isActive: true, billingCycle: "MONTHLY" },
                         data: {
@@ -894,6 +909,12 @@ router.put("/gyms/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
                             },
                         });
                     }
+                }
+                else if (monthlyPrice !== undefined) {
+                    await tx.gymPlan.updateMany({
+                        where: { gymId, isActive: true, billingCycle: "MONTHLY" },
+                        data: { isActive: false },
+                    });
                 }
                 return updatedGym;
             });
@@ -1091,7 +1112,7 @@ router.get("/finance", auth_1.requireAuth, requireAdmin, async (req, res) => {
                     city: mem.primaryGym.city,
                     state: mem.primaryGym.state,
                     bankDetailsJson: mem.primaryGym.bankDetailsJson,
-                    monthlyPrice: mem.primaryGym.monthlyPrice ?? 1500,
+                    monthlyPrice: mem.primaryGym.monthlyPrice,
                     creditCost: mem.primaryGym.creditCost,
                     payoutModel: mem.primaryGym.payoutModel,
                     payoutCommissionRate: mem.primaryGym.payoutCommissionRate,
@@ -1290,13 +1311,15 @@ router.post("/creators", auth_1.requireAuth, requireAdmin, async (req, res) => {
             city,
             discountPercent: req.body?.discountPercent,
             commissionPercent: req.body?.commissionPercent,
+            validDays: req.body?.validDays,
+            expiresAt: req.body?.expiresAt,
         });
         await prisma_1.default.adminAuditLog.create({
             data: {
                 adminId: req.dbUserId,
                 actionType: "CREATE_CREATOR_CODE",
                 targetId: creator.id,
-                details: `Created creator code ${creator.code} for ${creator.creatorName} (${creator.discountPercent}% discount, ${creator.commissionPercent}% commission)`,
+                details: `Created creator code ${creator.code} for ${creator.creatorName} (${creator.discountPercent}% discount, ${creator.commissionPercent}% commission${creator.expiresAt ? `, expires ${creator.expiresAt}` : ""})`,
             },
         });
         res.json({ creator });
@@ -1313,13 +1336,15 @@ router.post("/creators", auth_1.requireAuth, requireAdmin, async (req, res) => {
 router.patch("/creators/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
     try {
         const id = req.params.id;
-        const { name, code, city, discountPercent, commissionPercent, isActive } = req.body ?? {};
+        const { name, code, city, discountPercent, commissionPercent, isActive, validDays, expiresAt } = req.body ?? {};
         const hasField = typeof isActive === "boolean" ||
             name !== undefined ||
             code !== undefined ||
             city !== undefined ||
             discountPercent !== undefined ||
-            commissionPercent !== undefined;
+            commissionPercent !== undefined ||
+            validDays !== undefined ||
+            expiresAt !== undefined;
         if (!hasField) {
             res.status(400).json({ error: "ValidationError", message: "Provide at least one creator field to update." });
             return;
@@ -1331,6 +1356,8 @@ router.patch("/creators/:id", auth_1.requireAuth, requireAdmin, async (req, res)
             discountPercent,
             commissionPercent,
             isActive,
+            validDays,
+            expiresAt,
         });
         await prisma_1.default.adminAuditLog.create({
             data: {
@@ -1347,6 +1374,29 @@ router.patch("/creators/:id", auth_1.requireAuth, requireAdmin, async (req, res)
         res.status(status).json({
             error: err.code || "ServerError",
             message: status === 500 ? "Could not update that creator code." : err.message,
+        });
+    }
+});
+// ─── DELETE /api/admin/creators/:id ─────────────────────────────────────────
+router.delete("/creators/:id", auth_1.requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const id = req.params.id;
+        const deleted = await (0, creatorCodes_1.deleteCreatorCode)(id);
+        await prisma_1.default.adminAuditLog.create({
+            data: {
+                adminId: req.dbUserId,
+                actionType: "DELETE_CREATOR_CODE",
+                targetId: id,
+                details: `Deleted creator code ${deleted.code}`,
+            },
+        });
+        res.json({ success: true, code: deleted.code });
+    }
+    catch (err) {
+        const status = err.statusCode || 500;
+        res.status(status).json({
+            error: err.code || "ServerError",
+            message: status === 500 ? "Could not delete that creator code." : err.message,
         });
     }
 });
@@ -2224,6 +2274,85 @@ router.put("/admins/:userId", auth_1.requireAuth, requireAdmin, async (req, res)
         },
     });
     res.json({ userId, roleType: profile.roleType });
+});
+// ─── GET /api/admin/invoices ─────────────────────────────────────────────────
+router.get("/invoices", auth_1.requireAuth, requireAdmin, async (req, res) => {
+    const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit || "50"), 10) || 50));
+    const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    const where = query
+        ? {
+            OR: [
+                { invoiceNumber: { contains: query } },
+                { originalInvoiceNumber: { contains: query } },
+                { userId: { contains: query } },
+                { gatewayOrderId: { contains: query } },
+            ],
+        }
+        : undefined;
+    const rows = await prisma_1.default.taxInvoice.findMany({
+        where,
+        orderBy: { issuedAt: "desc" },
+        take: limit,
+        select: {
+            id: true,
+            invoiceNumber: true,
+            documentType: true,
+            situation: true,
+            fyCode: true,
+            userId: true,
+            orderId: true,
+            gatewayOrderId: true,
+            originalInvoiceId: true,
+            originalInvoiceNumber: true,
+            paidPaise: true,
+            taxablePaise: true,
+            cgstPaise: true,
+            sgstPaise: true,
+            totalTaxPaise: true,
+            creditAdjustedPaise: true,
+            emailedAt: true,
+            issuedAt: true,
+            retainUntil: true,
+        },
+    });
+    res.json({ invoices: rows });
+});
+// ─── POST /api/admin/invoices/:id/credit-note ────────────────────────────────
+router.post("/invoices/:id/credit-note", auth_1.requireAuth, requireAdmin, async (req, res) => {
+    const targetId = String(req.params.id || "").trim();
+    const amountPaise = Number(req.body?.amountPaise);
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "Cancellation / refund";
+    if (!targetId || !Number.isInteger(amountPaise) || amountPaise <= 0) {
+        res.status(400).json({ error: "ValidationError", message: "Valid original invoice ID and positive integer amountPaise required." });
+        return;
+    }
+    try {
+        const creditNote = await (0, invoices_1.issueCreditNote)({
+            originalInvoiceIdOrNumber: targetId,
+            creditGrossPaise: amountPaise,
+            reason,
+        });
+        await prisma_1.default.adminAuditLog.create({
+            data: {
+                adminId: req.dbUserId,
+                actionType: "ISSUE_CREDIT_NOTE",
+                targetId: creditNote.id,
+                details: `Issued credit note ${creditNote.invoiceNumber} for ₹${(amountPaise / 100).toFixed(2)} (${reason})`,
+            },
+        });
+        res.status(201).json({
+            creditNote: creditNote.document,
+            invoiceNumber: creditNote.invoiceNumber,
+            id: creditNote.id,
+        });
+    }
+    catch (err) {
+        const coded = err;
+        res.status(coded.statusCode || 400).json({
+            error: coded.code || "CreditNoteFailed",
+            message: coded.message || "Could not issue credit note.",
+        });
+    }
 });
 exports.default = router;
 //# sourceMappingURL=admin.js.map

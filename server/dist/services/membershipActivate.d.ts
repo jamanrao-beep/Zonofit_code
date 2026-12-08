@@ -162,6 +162,8 @@ export declare function activatePaidMembership(tx: Tx, userId: string, input: Me
         mandatoryVisits: number;
         completedVisits: number;
         pendingRenewalJson: string | null;
+        gymApprovalStatus: string;
+        gymApprovedAt: Date | null;
     };
     wallet: {
         id: string;

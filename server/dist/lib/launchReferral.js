@@ -5,12 +5,16 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.rewardPercentTenths = rewardPercentTenths;
 exports.percentFromTenths = percentFromTenths;
+exports.percentTenthsOfPaise = percentTenthsOfPaise;
+exports.launchDiscountForUse = launchDiscountForUse;
 exports.normalizeReferralCode = normalizeReferralCode;
 exports.noteLaunchReferralCode = noteLaunchReferralCode;
 exports.findLaunchPercentTenths = findLaunchPercentTenths;
 exports.launchReferralTaken = launchReferralTaken;
 exports.resolveReferral = resolveReferral;
 exports.launchReferralForUser = launchReferralForUser;
+exports.launchReferralClaim = launchReferralClaim;
+exports.redeemLaunchReferral = redeemLaunchReferral;
 exports.noteLaunchReferralUse = noteLaunchReferralUse;
 const prisma_1 = __importDefault(require("./prisma"));
 /** Tenths of a percent. 12.5% is 125. Only the prizes the challenge can keep. */
@@ -24,6 +28,20 @@ function rewardPercentTenths(reward) {
 }
 function percentFromTenths(tenths) {
     return tenths / 10;
+}
+/** 12.5% is 125 tenths. Other percents are ignored so a bad row cannot change a bill. */
+function percentTenthsOfPaise(paise, tenths) {
+    if (!Number.isInteger(paise) || paise <= 0)
+        return 0;
+    if (!ALLOWED_TENTHS.has(tenths))
+        return 0;
+    return Math.floor((paise * tenths) / 1000);
+}
+/** A redeemed challenge code comes off no later bill. */
+function launchDiscountForUse(use, billPaise) {
+    if (!use || use.redeemed)
+        return 0;
+    return percentTenthsOfPaise(billPaise, use.percentTenths);
 }
 function normalizeReferralCode(value) {
     return value.trim().toUpperCase().replace(/\s+/g, "").slice(0, 32);
@@ -82,20 +100,50 @@ async function resolveReferral(raw) {
         return { kind: "none" };
     return { kind: "launch", code, percentTenths: tenths, percent: percentFromTenths(tenths) };
 }
-async function launchReferralForUser(userId) {
-    const rows = await prisma_1.default.$queryRaw `
-    SELECT code, percentTenths
-    FROM launch_referral_uses
-    WHERE userId = ${userId}
-    LIMIT 1
-  `;
-    const row = rows[0];
+function readLaunchUse(row) {
     if (!row)
         return null;
     const tenths = Number(row.percentTenths);
     if (!ALLOWED_TENTHS.has(tenths))
         return null;
-    return { code: row.code, percent: percentFromTenths(tenths) };
+    return {
+        code: row.code,
+        percentTenths: tenths,
+        percent: percentFromTenths(tenths),
+        redeemed: Boolean(row.redeemedAt),
+    };
+}
+/** The offer still waiting to come off a membership bill. */
+async function launchReferralForUser(userId) {
+    const rows = await prisma_1.default.$queryRaw `
+    SELECT code, percentTenths, redeemedAt
+    FROM launch_referral_uses
+    WHERE userId = ${userId} AND redeemedAt IS NULL
+    LIMIT 1
+  `;
+    const use = readLaunchUse(rows[0]);
+    if (!use || use.redeemed)
+        return null;
+    return { code: use.code, percentTenths: use.percentTenths, percent: use.percent };
+}
+/** Any saved challenge code, including one that already came off a bill. */
+async function launchReferralClaim(userId) {
+    const rows = await prisma_1.default.$queryRaw `
+    SELECT code, percentTenths, redeemedAt
+    FROM launch_referral_uses
+    WHERE userId = ${userId}
+    LIMIT 1
+  `;
+    return readLaunchUse(rows[0]);
+}
+/** Marks the saved challenge code used. A second payment does not take it again. */
+async function redeemLaunchReferral(db, userId) {
+    const updated = await db.$executeRaw `
+    UPDATE launch_referral_uses
+    SET redeemedAt = CURRENT_TIMESTAMP(3)
+    WHERE userId = ${userId} AND redeemedAt IS NULL
+  `;
+    return Number(updated) > 0;
 }
 /** One challenge code per member. A second insert does not replace the first. */
 async function noteLaunchReferralUse(userId, code, percentTenths) {

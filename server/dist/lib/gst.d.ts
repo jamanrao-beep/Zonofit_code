@@ -34,4 +34,14 @@ export declare function applyInclusiveDiscount(listPaise: number, discountPercen
 export declare function validateGstin(raw: string): boolean;
 /** Whole-percent cut of an inclusive rupee amount. 20% of ₹1,000 is ₹200. */
 export declare function percentOfPaise(grossPaise: number, percent: number): number;
+/**
+ * ZonoFit CA Bill Build Sheet (7 Dec 2026) GST formula:
+ * Always CGST (2.5%) + SGST (2.5%), no IGST for now.
+ * taxable = round(paid / 1.05, 2)
+ * gst = paid - taxable
+ * cgst = round(gst / 2, 2)
+ * sgst = gst - cgst
+ */
+export declare function caGst5Breakdown(paidPaise: number): InclusiveGst;
+export declare function paiseToInrWords(paise: number): string;
 //# sourceMappingURL=gst.d.ts.map

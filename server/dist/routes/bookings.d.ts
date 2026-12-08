@@ -13,5 +13,11 @@ declare const router: import("express-serve-static-core").Router;
  * 6. Return booking with passCode for QR display
  */
 export declare function getGymPrefix(gymName?: string | null): string;
+/**
+ * Applies a paid cash ₹20 cancellation fee order inside a DB transaction.
+ * Cancels the booking and refunds all deducted booking credits / restores the plan visit,
+ * without deducting credits for the fee (since it was settled in cash).
+ */
+export declare function applyCashCancellationInTx(tx: any, userId: string, bookingId: string, paymentReferenceId: string): Promise<void>;
 export default router;
 //# sourceMappingURL=bookings.d.ts.map

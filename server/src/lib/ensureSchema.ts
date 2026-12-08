@@ -26,7 +26,8 @@ const STATEMENTS = [
   "ALTER TABLE `gyms` ADD COLUMN `weekdayHours` VARCHAR(191) NULL",
   "ALTER TABLE `gyms` ADD COLUMN `weekendHours` VARCHAR(191) NULL",
   "ALTER TABLE `gyms` ADD COLUMN `googleMapsUrl` TEXT NULL",
-  "ALTER TABLE `gyms` ADD COLUMN `monthlyPrice` INTEGER NULL DEFAULT 3000",
+  "ALTER TABLE `gyms` ADD COLUMN `monthlyPrice` INTEGER NULL",
+  "ALTER TABLE `gyms` MODIFY `monthlyPrice` INTEGER NULL",
   "ALTER TABLE `gyms` ADD COLUMN `cappingMode` VARCHAR(191) NULL DEFAULT 'DAILY_TOTAL'",
   "ALTER TABLE `gyms` ADD COLUMN `maxDailyVisits` INTEGER NULL DEFAULT 25",
   "ALTER TABLE `gyms` ADD COLUMN `maxSlotVisits` INTEGER NULL",
@@ -122,8 +123,10 @@ const STATEMENTS = [
     \`code\` VARCHAR(16) NOT NULL,
     \`percentTenths\` INTEGER NOT NULL,
     \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    \`redeemedAt\` DATETIME(3) NULL,
     PRIMARY KEY (\`userId\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  "ALTER TABLE `launch_referral_uses` ADD COLUMN `redeemedAt` DATETIME(3) NULL",
   `CREATE TABLE IF NOT EXISTS \`referral_progress\` (
     \`friendId\` VARCHAR(191) NOT NULL,
     \`referrerId\` VARCHAR(191) NOT NULL,
@@ -196,11 +199,15 @@ const STATEMENTS = [
     \`discountPercent\` INTEGER NOT NULL DEFAULT 10,
     \`commissionPercent\` INTEGER NOT NULL DEFAULT 5,
     \`isActive\` TINYINT(1) NOT NULL DEFAULT 1,
+    \`expiresAt\` DATETIME(3) NULL,
     \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (\`id\`),
     UNIQUE KEY \`creator_codes_code_key\` (\`code\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  "ALTER TABLE `creator_codes` ADD COLUMN `expiresAt` DATETIME(3) NULL",
+  "ALTER TABLE `memberships` ADD COLUMN `gymApprovalStatus` VARCHAR(16) NOT NULL DEFAULT 'APPROVED'",
+  "ALTER TABLE `memberships` ADD COLUMN `gymApprovedAt` DATETIME(3) NULL",
   `CREATE TABLE IF NOT EXISTS \`creator_code_uses\` (
     \`id\` VARCHAR(191) NOT NULL,
     \`codeId\` VARCHAR(191) NOT NULL,
@@ -216,12 +223,6 @@ const STATEMENTS = [
     UNIQUE KEY \`creator_code_uses_gatewayOrderId_key\` (\`gatewayOrderId\`),
     KEY \`creator_code_uses_codeId\` (\`codeId\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
-  `INSERT INTO \`creator_codes\` (\`id\`, \`code\`, \`creatorName\`, \`city\`, \`discountPercent\`, \`commissionPercent\`, \`isActive\`, \`createdAt\`, \`updatedAt\`)
-   SELECT 'creator-aman', 'AMAN10%', 'Aman', 'Udaipur', 10, 5, 1, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3)
-   FROM DUAL
-   WHERE NOT EXISTS (
-     SELECT 1 FROM \`creator_codes\` WHERE \`code\` IN ('AMAN10%', 'AMAN10')
-   )`,
   "ALTER TABLE `system_settings` ADD COLUMN `geofenceRadiusMeters` INTEGER NOT NULL DEFAULT 30",
   "ALTER TABLE `system_settings` ADD COLUMN `geofenceMaxAccuracyMeters` INTEGER NOT NULL DEFAULT 35",
   "ALTER TABLE `system_settings` ADD COLUMN `geofenceDwellMinutes` INTEGER NOT NULL DEFAULT 10",
@@ -238,6 +239,48 @@ const STATEMENTS = [
     PRIMARY KEY (\`id\`),
     UNIQUE KEY \`geofence_dwells_userId_gymId_key\` (\`userId\`, \`gymId\`),
     KEY \`geofence_dwells_lastSeenAt_idx\` (\`lastSeenAt\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`invoice_counters\` (
+    \`id\` VARCHAR(64) NOT NULL,
+    \`series\` VARCHAR(16) NOT NULL,
+    \`fyCode\` VARCHAR(16) NOT NULL,
+    \`nextSeq\` INTEGER NOT NULL DEFAULT 1,
+    \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (\`id\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`tax_invoices\` (
+    \`id\` VARCHAR(191) NOT NULL,
+    \`invoiceNumber\` VARCHAR(32) NOT NULL,
+    \`documentType\` VARCHAR(24) NOT NULL DEFAULT 'TAX_INVOICE',
+    \`situation\` VARCHAR(48) NOT NULL,
+    \`fyCode\` VARCHAR(16) NOT NULL,
+    \`seqNumber\` INTEGER NOT NULL,
+    \`userId\` VARCHAR(191) NOT NULL,
+    \`orderId\` VARCHAR(191) NULL,
+    \`gatewayOrderId\` VARCHAR(191) NULL,
+    \`paymentReferenceId\` VARCHAR(191) NULL,
+    \`bookingId\` VARCHAR(191) NULL,
+    \`originalInvoiceId\` VARCHAR(191) NULL,
+    \`originalInvoiceNumber\` VARCHAR(32) NULL,
+    \`paidPaise\` INTEGER NOT NULL,
+    \`taxablePaise\` INTEGER NOT NULL,
+    \`cgstPaise\` INTEGER NOT NULL,
+    \`sgstPaise\` INTEGER NOT NULL,
+    \`totalTaxPaise\` INTEGER NOT NULL,
+    \`priceInclPaise\` INTEGER NOT NULL,
+    \`creditAdjustedPaise\` INTEGER NOT NULL DEFAULT 0,
+    \`documentJson\` LONGTEXT NOT NULL,
+    \`emailedAt\` DATETIME(3) NULL,
+    \`emailError\` TEXT NULL,
+    \`issuedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    \`retainUntil\` DATETIME(3) NOT NULL,
+    \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`tax_invoices_invoiceNumber_key\` (\`invoiceNumber\`),
+    UNIQUE KEY \`tax_invoices_orderId_key\` (\`orderId\`),
+    KEY \`tax_invoices_userId_issuedAt_idx\` (\`userId\`, \`issuedAt\`),
+    KEY \`tax_invoices_gatewayOrderId_idx\` (\`gatewayOrderId\`),
+    KEY \`tax_invoices_originalInvoiceId_idx\` (\`originalInvoiceId\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
 ];
 

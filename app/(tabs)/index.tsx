@@ -10,7 +10,13 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  Modal,
+  TextInput,
+  Image,
+  Animated,
+  Easing,
 } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import * as Haptics from "expo-haptics";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -62,14 +68,25 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { user, token } = useAuthStore();
   const { 
+    name: storeName,
+    email: storeEmail,
+    phone: storePhone,
+    dob: storeDob,
+    address: storeAddress,
+    avatarUrl: storeAvatarUrl,
     visitsRemaining, 
     membershipStatus,
+    gymApprovalStatus,
+    gymApprovedAt,
+    perVisitRupees,
     primaryGymName: userPrimaryGymName,
     primaryGymId: userPrimaryGymId,
     primaryGymCreditCost,
     totalWorkouts, 
     currentMonth, 
     identityStage, 
+    uploadAvatar,
+    updateVerificationDetails,
   } = useUserStore();
   const { credits, membershipInfo } = useCreditsStore();
   const { isGuest, checkExpiry, endGuestSession, selectedGymName, selectedGymId, getHoursRemaining } = useGuestStore();
@@ -83,6 +100,15 @@ export default function HomeScreen() {
   } | null>(null);
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [showConfirmedModal, setShowConfirmedModal] = useState(false);
+  const [showReviewTimingSheet, setShowReviewTimingSheet] = useState(false);
+  const [showProfileStatusSheet, setShowProfileStatusSheet] = useState(false);
+  const [showEditDetailsModal, setShowEditDetailsModal] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [editForm, setEditForm] = useState({ name: "", phone: "", dob: "", address: "" });
+  const [editError, setEditError] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
+  const pulseAnim = useRef(new Animated.Value(0)).current;
   const [confirmedBookingData, setConfirmedBookingData] = useState<{
     timeSlot: string;
     dateIso?: string;
@@ -91,6 +117,45 @@ export default function HomeScreen() {
     creditsDeducted: number;
     remainingCredits: number;
   } | null>(null);
+
+  const hasActiveMem = !isGuest && membershipStatus === "ACTIVE";
+  const resolvedApprovalStatus = !isGuest ? (membershipInfo?.gymApprovalStatus || gymApprovalStatus || null) : null;
+  const isGymPending = hasActiveMem && resolvedApprovalStatus === "PENDING";
+  const resolvedApprovedAt = membershipInfo?.gymApprovedAt || gymApprovedAt;
+  const approvedAtMs = resolvedApprovedAt ? new Date(resolvedApprovedAt).getTime() : 0;
+  const isNewlyApproved =
+    hasActiveMem &&
+    resolvedApprovalStatus === "APPROVED" &&
+    approvedAtMs > 0 &&
+    Date.now() - approvedAtMs < 72 * 60 * 60 * 1000;
+
+  const displayName = storeName && storeName !== "Member" ? storeName : (user?.username || "Member");
+  const displayEmail = storeEmail || user?.email || "";
+  const displayPhone = storePhone || user?.phone || "";
+  const displayDob = storeDob || "";
+  const displayAddress = storeAddress || "";
+
+  const triggerToast = (msg: string) => {
+    setStatusToast(msg);
+    setTimeout(() => {
+      setStatusToast((prev) => (prev === msg ? null : prev));
+    }, 2200);
+  };
+
+  useEffect(() => {
+    if (!isGymPending && !isNewlyApproved) return;
+    pulseAnim.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(pulseAnim, {
+        toValue: 1,
+        duration: 2400,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isGymPending, isNewlyApproved, pulseAnim]);
 
   const resolvedGymName = (
     membershipInfo?.gymName && 
@@ -130,6 +195,10 @@ export default function HomeScreen() {
     React.useCallback(() => {
       openingLock.current = null;
       setOpening(null);
+      if (token) {
+        useUserStore.getState().fetchProfile(token);
+        useCreditsStore.getState().fetchWallet(token);
+      }
       const onBackPress = () => {
         const now = Date.now();
         if (now - lastBackPressTime.current < 2000) {
@@ -188,6 +257,11 @@ export default function HomeScreen() {
   const handleOpenPrimaryBooking = () => {
     if (isGuest) {
       promptGuestAccount(router, endGuestSession, "Activate your membership to book visits at partner gyms.");
+      return;
+    }
+
+    if (isGymPending) {
+      setShowReviewTimingSheet(true);
       return;
     }
 
@@ -316,6 +390,76 @@ export default function HomeScreen() {
     setOpening("gym");
   };
 
+  const handleOpenEditDetails = () => {
+    setEditForm({
+      name: displayName === "Member" ? "" : displayName,
+      phone: displayPhone,
+      dob: displayDob,
+      address: displayAddress,
+    });
+    setEditError(null);
+    setShowEditDetailsModal(true);
+  };
+
+  const handleSaveDetails = async () => {
+    const trimmedName = editForm.name.trim();
+    const digitsPhone = editForm.phone.replace(/\D/g, "");
+    if (trimmedName.length < 2) {
+      setEditError("Enter your full name (at least 2 characters).");
+      return;
+    }
+    if (editForm.phone.trim() && digitsPhone.length < 10) {
+      setEditError("Enter a valid 10-digit mobile number.");
+      return;
+    }
+    setSavingDetails(true);
+    setEditError(null);
+    const result = await updateVerificationDetails({
+      name: trimmedName,
+      ...(editForm.phone.trim() ? { phone: editForm.phone.trim() } : {}),
+      ...(editForm.dob.trim() ? { dob: editForm.dob.trim() } : {}),
+      address: editForm.address.trim(),
+    });
+    setSavingDetails(false);
+    if (!result.success) {
+      setEditError(result.message || "Could not update details.");
+      return;
+    }
+    setShowEditDetailsModal(false);
+    triggerToast("Details updated");
+    if (token) {
+      void useUserStore.getState().fetchProfile(token, { force: true });
+    }
+  };
+
+  const handlePickPhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert("Permission Needed", "Allow photo library access to upload a clear profile photo.");
+        return;
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.75,
+      });
+      if (picked.canceled || !picked.assets?.[0]?.uri) return;
+      setUploadingPhoto(true);
+      const res = await uploadAvatar(picked.assets[0].uri);
+      setUploadingPhoto(false);
+      if (res.success) {
+        triggerToast("Photo added");
+      } else {
+        Alert.alert("Upload Failed", res.message || "Could not upload photo.");
+      }
+    } catch (err: any) {
+      setUploadingPhoto(false);
+      Alert.alert("Photo Error", err?.message || "Could not pick image.");
+    }
+  };
+
   return (
     <SwipeableTabScreen currentTab="index">
       <SafeAreaView style={homeStyles.container} edges={["top"]}>
@@ -351,6 +495,46 @@ export default function HomeScreen() {
             </View>
           </View>
 
+          {/* APPROVAL STATUS BANNER */}
+          {(isGymPending || isNewlyApproved) && (
+            <Pressable
+              style={[homeStyles.reviewBanner, isNewlyApproved && homeStyles.reviewBannerOk]}
+              onPress={() => setShowProfileStatusSheet(true)}
+            >
+              <View style={[homeStyles.reviewDotWrap, isNewlyApproved && { borderColor: "#1F7A3F" }]}>
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    homeStyles.reviewDotPulse,
+                    { borderColor: isNewlyApproved ? "#1F7A3F" : "#B7791F" },
+                    {
+                      opacity: pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [0.65, 0] }),
+                      transform: [{ scale: pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.5] }) }],
+                    },
+                  ]}
+                />
+                <Ionicons
+                  name={isNewlyApproved ? "checkmark" : "time-outline"}
+                  size={18}
+                  color={isNewlyApproved ? "#1F7A3F" : "#B7791F"}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={homeStyles.reviewBannerTitle}>
+                  {isNewlyApproved
+                    ? "You're approved. Let's train!"
+                    : "Almost there. Your gym is confirming your details."}
+                </Text>
+                <Text style={homeStyles.reviewBannerSub}>
+                  {isNewlyApproved
+                    ? "Your gym confirmed your profile. Booking is open."
+                    : "You can explore the app. Booking opens once approved, usually ~2 hrs, max 24."}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#76867B" />
+            </Pressable>
+          )}
+
           {/* HERO CARD */}
           <View style={homeStyles.hero}>
             <View style={homeStyles.heroDecoCircle} pointerEvents="none" />
@@ -359,7 +543,7 @@ export default function HomeScreen() {
               <Text style={homeStyles.eye}>
                 Primary gym{" "}
                 <Text style={homeStyles.sam}>
-                  {isGuest ? "SAMPLE" : (membershipStatus || "ACTIVE")}
+                  {isGuest ? "SAMPLE" : (isGymPending ? "PENDING" : (membershipStatus || "ACTIVE"))}
                 </Text>
               </Text>
             </View>
@@ -436,36 +620,61 @@ export default function HomeScreen() {
               </View>
             ) : null}
 
-            {/* White Action Button */}
+            {/* Primary Hero Action Button */}
             <Pressable
-              style={homeStyles.wbtn}
-              disabled={opening === "gym" || (!isGuest && bookingStatus === "Booked" && opening === "pass")}
+              style={[homeStyles.wbtn, isGymPending && homeStyles.wbtnWait]}
+              disabled={opening === "gym" || (!isGuest && !isGymPending && bookingStatus === "Booked" && opening === "pass")}
               onPress={
                 isGuest 
                   ? openGymPick 
-                  : (bookingStatus === "Booked" 
-                      ? () => openScreen("pass", "/booking-pass") 
-                      : handleOpenPrimaryBooking)
+                  : isGymPending
+                    ? () => setShowReviewTimingSheet(true)
+                    : (bookingStatus === "Booked" 
+                        ? () => openScreen("pass", "/booking-pass") 
+                        : handleOpenPrimaryBooking)
               }
             >
-              <Text style={homeStyles.wbtnText}>
-                {isGuest
-                  ? (opening === "gym"
-                      ? "Opening..."
-                      : selectedGymName
-                        ? `Continue with ${selectedGymName}`
-                        : "Choose your primary gym")
-                  : (bookingStatus === "Booked"
-                      ? (opening === "pass" ? "Opening..." : "View Today's Pass")
-                      : "Book Today's Visit")}
-              </Text>
+              {isGymPending ? (
+                <View style={homeStyles.wbtnWaitInner}>
+                  <Ionicons name="time-outline" size={17} color="#FFFFFF" />
+                  <Text style={homeStyles.wbtnWaitText}>Booking opens after approval</Text>
+                </View>
+              ) : (
+                <Text style={homeStyles.wbtnText}>
+                  {isGuest
+                    ? (opening === "gym"
+                        ? "Opening..."
+                        : selectedGymName
+                          ? `Continue with ${selectedGymName}`
+                          : "Choose your primary gym")
+                    : (bookingStatus === "Booked"
+                        ? (opening === "pass" ? "Opening..." : "View Today's Pass")
+                        : "Book Today's Visit")}
+                </Text>
+              )}
             </Pressable>
           </View>
 
           {/* CARD 1: TODAY */}
           <View style={homeStyles.card}>
             <Text style={homeStyles.lab}>Today</Text>
-            {bookingStatus === "Not Booked" ? (
+            {isGymPending ? (
+              <View style={homeStyles.todayRow}>
+                <View style={[homeStyles.todayIconWrap, { backgroundColor: "#FFF4DF" }]}>
+                  <Ionicons name="time-outline" size={22} color="#B7791F" />
+                </View>
+                <View style={{ flex: 1, marginRight: 8 }}>
+                  <Text style={homeStyles.todayTitle}>Waiting for your gym</Text>
+                  <Text style={homeStyles.todaySub}>We’ll notify you when approved</Text>
+                </View>
+                <Pressable
+                  style={[homeStyles.btn, homeStyles.btnWaitTint]}
+                  onPress={() => setShowProfileStatusSheet(true)}
+                >
+                  <Text style={[homeStyles.btnText, { color: "#1F7A3F" }]}>View status</Text>
+                </Pressable>
+              </View>
+            ) : bookingStatus === "Not Booked" ? (
               <View style={homeStyles.todayRow}>
                 <View style={homeStyles.todayIconWrap}>
                   <Ionicons name="calendar-outline" size={22} color="#0F2417" />
@@ -574,7 +783,7 @@ export default function HomeScreen() {
               <View>
                 <Text style={homeStyles.twoLab}>Value Protected</Text>
                 <Text style={homeStyles.twoVal}>
-                  ₹{((completedVisits || 1) * 120).toLocaleString()}
+                  ₹{Math.round(completedVisits * (perVisitRupees || 0)).toLocaleString()}
                 </Text>
               </View>
             </View>
@@ -799,6 +1008,248 @@ export default function HomeScreen() {
           onConfirm={confirmCancelToday}
           onDone={() => setCancelPrompt(null)}
         />
+
+        {/* SHEET 1: ALMOST READY TO TRAIN */}
+        <Modal
+          visible={showReviewTimingSheet}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowReviewTimingSheet(false)}
+        >
+          <Pressable style={homeStyles.sheetBackdrop} onPress={() => setShowReviewTimingSheet(false)}>
+            <Pressable style={homeStyles.sheetContainer} onPress={() => {}}>
+              <View style={homeStyles.sheetHandle} />
+              <View style={homeStyles.sheetClockBadge}>
+                <Ionicons name="time-outline" size={28} color="#B7791F" />
+              </View>
+              <Text style={homeStyles.sheetTitle}>Almost ready to train</Text>
+              <Text style={homeStyles.sheetSub}>
+                Your gym is confirming your details. Booking opens the moment you’re approved.
+              </Text>
+              <View style={homeStyles.etaGrid}>
+                <View style={homeStyles.etaCard}>
+                  <Text style={homeStyles.etaLabel}>Usually</Text>
+                  <Text style={homeStyles.etaVal}>~2 hours</Text>
+                </View>
+                <View style={homeStyles.etaCard}>
+                  <Text style={homeStyles.etaLabel}>At most</Text>
+                  <Text style={homeStyles.etaVal}>24 hours</Text>
+                </View>
+              </View>
+              <View style={homeStyles.noticeTint}>
+                <Ionicons name="notifications-outline" size={18} color="#1F7A3F" />
+                <Text style={homeStyles.noticeTintText}>
+                  We’ll notify you as soon as you’re approved.
+                </Text>
+              </View>
+              <Pressable
+                style={homeStyles.sheetPrimaryBtn}
+                onPress={() => setShowReviewTimingSheet(false)}
+              >
+                <Text style={homeStyles.sheetPrimaryBtnText}>Got it, I’ll explore</Text>
+              </Pressable>
+              <Pressable
+                style={homeStyles.sheetSecondaryBtn}
+                onPress={() => {
+                  setShowReviewTimingSheet(false);
+                  setTimeout(() => setShowProfileStatusSheet(true), 220);
+                }}
+              >
+                <Text style={homeStyles.sheetSecondaryBtnText}>Check my details</Text>
+              </Pressable>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* SHEET 2: PROFILE STATUS / DETAILS */}
+        <Modal
+          visible={showProfileStatusSheet}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowProfileStatusSheet(false)}
+        >
+          <Pressable style={homeStyles.sheetBackdrop} onPress={() => setShowProfileStatusSheet(false)}>
+            <Pressable style={[homeStyles.sheetContainer, { maxHeight: "90%" }]} onPress={() => {}}>
+              <View style={homeStyles.sheetHandle} />
+              <ScrollView showsVerticalScrollIndicator={false}>
+                <Text style={homeStyles.sheetTitle}>
+                  {isNewlyApproved && !isGymPending ? "You’re approved" : "Profile status"}
+                </Text>
+                <Text style={homeStyles.sheetSub}>
+                  {isNewlyApproved && !isGymPending
+                    ? `${resolvedGymName} confirmed your profile.`
+                    : "Usually ~2 hours, at most 24. Nothing else needed."}
+                </Text>
+
+                {isGymPending && (
+                  <View style={homeStyles.timelineBox}>
+                    <View style={homeStyles.timelineRow}>
+                      <View style={[homeStyles.tlDot, homeStyles.tlDotDone]}>
+                        <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                      </View>
+                      <Text style={homeStyles.tlTextDone}>Payment received</Text>
+                    </View>
+                    <View style={homeStyles.timelineRow}>
+                      <View style={[homeStyles.tlDot, homeStyles.tlDotDone]}>
+                        <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                      </View>
+                      <Text style={homeStyles.tlTextDone}>Details sent to the gym</Text>
+                    </View>
+                    <View style={homeStyles.timelineRow}>
+                      <View style={[homeStyles.tlDot, homeStyles.tlDotCurrent]} />
+                      <Text style={homeStyles.tlTextCurrent}>Gym is confirming you as a new member</Text>
+                    </View>
+                    <View style={homeStyles.timelineRow}>
+                      <View style={homeStyles.tlDot} />
+                      <Text style={homeStyles.tlTextMuted}>Approved. Booking opens</Text>
+                    </View>
+                  </View>
+                )}
+
+                <View style={homeStyles.secHeaderRow}>
+                  <Text style={homeStyles.secHeaderText}>Your details</Text>
+                  <Pressable onPress={handleOpenEditDetails}>
+                    <Text style={homeStyles.secEditBtn}>Edit</Text>
+                  </Pressable>
+                </View>
+
+                {[
+                  { label: "Full name", val: displayName || "Not provided", icon: "person-outline" as const },
+                  { label: "Email", val: displayEmail || "Not provided", icon: "mail-outline" as const },
+                  { label: "Mobile number", val: displayPhone || "Not provided", icon: "phone-portrait-outline" as const },
+                  { label: "Date of birth", val: displayDob || "Not provided", icon: "calendar-outline" as const },
+                  { label: "Address", val: displayAddress || "Not provided", icon: "location-outline" as const },
+                ].map((item, idx, arr) => (
+                  <View
+                    key={item.label}
+                    style={[homeStyles.detailRow, idx === arr.length - 1 && { borderBottomWidth: 0 }]}
+                  >
+                    <Ionicons name={item.icon} size={18} color="#1F7A3F" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={homeStyles.detailLabel}>{item.label}</Text>
+                      <Text style={homeStyles.detailVal}>{item.val}</Text>
+                    </View>
+                  </View>
+                ))}
+
+                <Text style={[homeStyles.secHeaderText, { marginTop: 18 }]}>Optional</Text>
+                <Pressable
+                  style={homeStyles.photoPickCard}
+                  onPress={handlePickPhoto}
+                  disabled={uploadingPhoto}
+                >
+                  <View style={[homeStyles.photoAvatarWrap, !!storeAvatarUrl && homeStyles.photoAvatarWrapHas]}>
+                    {uploadingPhoto ? (
+                      <ActivityIndicator color="#1F7A3F" />
+                    ) : storeAvatarUrl ? (
+                      <Image source={{ uri: storeAvatarUrl }} style={homeStyles.photoAvatarImg} />
+                    ) : (
+                      <Ionicons name="camera-outline" size={22} color="#1F7A3F" />
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={homeStyles.photoCardTitle}>
+                      {storeAvatarUrl ? "Photo added. Thank you" : "Add a clear photo"}
+                    </Text>
+                    <Text style={homeStyles.photoCardSub}>Helps the gym approve you faster.</Text>
+                  </View>
+                </Pressable>
+
+                <Pressable
+                  style={homeStyles.sheetPrimaryBtn}
+                  onPress={() => setShowProfileStatusSheet(false)}
+                >
+                  <Text style={homeStyles.sheetPrimaryBtnText}>
+                    {isNewlyApproved && !isGymPending ? "Start booking" : "Done"}
+                  </Text>
+                </Pressable>
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* SHEET 3: CHECK / EDIT YOUR DETAILS */}
+        <Modal
+          visible={showEditDetailsModal}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowEditDetailsModal(false)}
+        >
+          <Pressable style={homeStyles.sheetBackdrop} onPress={() => setShowEditDetailsModal(false)}>
+            <Pressable style={[homeStyles.sheetContainer, { maxHeight: "90%" }]} onPress={() => {}}>
+              <View style={homeStyles.sheetHandle} />
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <Text style={homeStyles.sheetTitle}>Check your details</Text>
+                <Text style={homeStyles.sheetSub}>These go to the gym for verification.</Text>
+
+                {editError && (
+                  <View style={homeStyles.editErrorBox}>
+                    <Text style={homeStyles.editErrorText}>{editError}</Text>
+                  </View>
+                )}
+
+                <Text style={homeStyles.inputLabel}>Full name</Text>
+                <TextInput
+                  style={homeStyles.inputField}
+                  value={editForm.name}
+                  onChangeText={(v) => setEditForm((p) => ({ ...p, name: v }))}
+                  placeholder="Full name"
+                  placeholderTextColor="#8A9B8F"
+                />
+
+                <Text style={homeStyles.inputLabel}>Email</Text>
+                <View style={[homeStyles.inputField, { justifyContent: "center", opacity: 0.7 }]}>
+                  <Text style={{ color: "#4A5C50", fontSize: 14 }}>{displayEmail || "No email"}</Text>
+                </View>
+
+                <Text style={homeStyles.inputLabel}>Mobile number</Text>
+                <TextInput
+                  style={homeStyles.inputField}
+                  value={editForm.phone}
+                  onChangeText={(v) => setEditForm((p) => ({ ...p, phone: v }))}
+                  placeholder="+91 98765 43210"
+                  placeholderTextColor="#8A9B8F"
+                  keyboardType="phone-pad"
+                />
+
+                <Text style={homeStyles.inputLabel}>Date of birth (DD/MM/YYYY)</Text>
+                <TextInput
+                  style={homeStyles.inputField}
+                  value={editForm.dob}
+                  onChangeText={(v) => setEditForm((p) => ({ ...p, dob: v }))}
+                  placeholder="14/08/1998"
+                  placeholderTextColor="#8A9B8F"
+                />
+
+                <Text style={homeStyles.inputLabel}>Address</Text>
+                <TextInput
+                  style={[homeStyles.inputField, { height: 72, textAlignVertical: "top", paddingTop: 12 }]}
+                  value={editForm.address}
+                  onChangeText={(v) => setEditForm((p) => ({ ...p, address: v }))}
+                  placeholder="House/street, city, state"
+                  placeholderTextColor="#8A9B8F"
+                  multiline
+                />
+
+                <Pressable
+                  style={[homeStyles.sheetPrimaryBtn, savingDetails && { opacity: 0.65 }]}
+                  onPress={handleSaveDetails}
+                  disabled={savingDetails}
+                >
+                  <Text style={homeStyles.sheetPrimaryBtnText}>
+                    {savingDetails ? "Saving..." : "Save details"}
+                  </Text>
+                </Pressable>
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {statusToast && (
+          <View style={homeStyles.statusToast} pointerEvents="none">
+            <Text style={homeStyles.statusToastText}>{statusToast}</Text>
+          </View>
+        )}
       </SafeAreaView>
     </SwipeableTabScreen>
   );
@@ -1353,5 +1804,340 @@ const homeStyles = StyleSheet.create({
     color: "#0F2417",
     fontWeight: "700",
     fontSize: 13,
+  },
+
+  // APPROVAL STATUS BANNER & PENDING STATES
+  reviewBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#FFF4DF",
+    borderWidth: 1,
+    borderColor: "#F3DCAA",
+    borderRadius: 22,
+    paddingVertical: 14,
+    paddingHorizontal: 15,
+    marginBottom: 14,
+  },
+  reviewBannerOk: {
+    backgroundColor: "#E9F6EC",
+    borderColor: "#C7E8CE",
+  },
+  reviewDotWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#B7791F",
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  reviewDotPulse: {
+    position: "absolute",
+    inset: -3,
+    borderRadius: 22,
+    borderWidth: 1.5,
+  },
+  reviewBannerTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#0F2417",
+    letterSpacing: -0.2,
+  },
+  reviewBannerSub: {
+    fontSize: 12,
+    color: "#66756B",
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  wbtnWait: {
+    backgroundColor: "rgba(255,255,255,0.16)",
+  },
+  wbtnWaitInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  wbtnWaitText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  btnWaitTint: {
+    backgroundColor: "#E9F6EC",
+  },
+
+  // REVIEW / PROFILE STATUS SHEETS
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(8,20,12,0.55)",
+    justifyContent: "flex-end",
+  },
+  sheetContainer: {
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 28,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 9,
+    backgroundColor: "#E2E9E3",
+    alignSelf: "center",
+    marginBottom: 18,
+  },
+  sheetClockBadge: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    backgroundColor: "#FFF4DF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+  },
+  sheetTitle: {
+    fontSize: 23,
+    fontWeight: "700",
+    color: "#0F2417",
+    letterSpacing: -0.6,
+  },
+  sheetSub: {
+    fontSize: 14,
+    color: "#66756B",
+    marginTop: 6,
+    marginBottom: 16,
+    lineHeight: 20,
+  },
+  etaGrid: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 14,
+  },
+  etaCard: {
+    flex: 1,
+    backgroundColor: "#F5F8F4",
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  etaLabel: {
+    fontSize: 11,
+    color: "#76867B",
+    letterSpacing: 1.1,
+    textTransform: "uppercase",
+    fontWeight: "600",
+  },
+  etaVal: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: "#0F2417",
+    marginTop: 2,
+  },
+  noticeTint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#E9F6EC",
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  noticeTintText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: "600",
+    color: "#1F7A3F",
+  },
+  sheetPrimaryBtn: {
+    height: 54,
+    borderRadius: 18,
+    backgroundColor: "#1F7A3F",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 16,
+  },
+  sheetPrimaryBtnText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  sheetSecondaryBtn: {
+    height: 50,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: "#E2E9E3",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 8,
+  },
+  sheetSecondaryBtnText: {
+    color: "#1F7A3F",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  timelineBox: {
+    gap: 10,
+    marginBottom: 4,
+  },
+  timelineRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  tlDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#E2E9E3",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tlDotDone: {
+    backgroundColor: "#1F7A3F",
+  },
+  tlDotCurrent: {
+    backgroundColor: "#B7791F",
+  },
+  tlTextDone: {
+    fontSize: 14,
+    color: "#0F2417",
+    fontWeight: "500",
+  },
+  tlTextCurrent: {
+    fontSize: 14,
+    color: "#0F2417",
+    fontWeight: "700",
+  },
+  tlTextMuted: {
+    fontSize: 14,
+    color: "#76867B",
+  },
+  secHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 20,
+    marginBottom: 6,
+  },
+  secHeaderText: {
+    fontSize: 11,
+    letterSpacing: 1.5,
+    textTransform: "uppercase",
+    color: "#76867B",
+    fontWeight: "700",
+  },
+  secEditBtn: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#1F7A3F",
+  },
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E9E3",
+  },
+  detailLabel: {
+    fontSize: 11.5,
+    color: "#76867B",
+  },
+  detailVal: {
+    fontSize: 14.5,
+    fontWeight: "600",
+    color: "#0F2417",
+    marginTop: 1,
+  },
+  photoPickCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    backgroundColor: "#F5F8F4",
+    borderRadius: 18,
+    padding: 12,
+    marginTop: 8,
+  },
+  photoAvatarWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: "#E9F6EC",
+    borderWidth: 2,
+    borderStyle: "dashed",
+    borderColor: "#6BCB77",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  photoAvatarWrapHas: {
+    borderStyle: "solid",
+    borderColor: "#1F7A3F",
+  },
+  photoAvatarImg: {
+    width: "100%",
+    height: "100%",
+  },
+  photoCardTitle: {
+    fontSize: 14.5,
+    fontWeight: "700",
+    color: "#0F2417",
+  },
+  photoCardSub: {
+    fontSize: 12.5,
+    color: "#76867B",
+    marginTop: 2,
+  },
+  inputLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
+    color: "#76867B",
+    marginTop: 12,
+    marginBottom: 4,
+  },
+  inputField: {
+    height: 48,
+    borderWidth: 1.5,
+    borderColor: "#E2E9E3",
+    borderRadius: 14,
+    backgroundColor: "#F5F8F4",
+    paddingHorizontal: 14,
+    fontSize: 15,
+    color: "#0F2417",
+  },
+  editErrorBox: {
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 4,
+  },
+  editErrorText: {
+    fontSize: 13,
+    color: "#B91C1C",
+    fontWeight: "600",
+  },
+  statusToast: {
+    position: "absolute",
+    bottom: 95,
+    alignSelf: "center",
+    backgroundColor: "#0F2417",
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 99,
+  },
+  statusToastText: {
+    color: "#FFFFFF",
+    fontSize: 13.5,
+    fontWeight: "700",
   },
 });

@@ -97,6 +97,8 @@ export interface MembershipLifecycleInfo {
   canRepurchase: boolean;
   canBuyAdditionalCredits: boolean;
   pendingRenewal?: PendingRenewalInfo | null;
+  gymApprovalStatus?: "PENDING" | "APPROVED";
+  gymApprovedAt?: string | null;
   creditExpiryDate?: string;
 }
 
@@ -224,6 +226,8 @@ export const useCreditsStore = create<CreditsState>()(
         mandatoryVisitsRemaining: userStore.visitsRemaining || (activeCycleNumber <= 4 ? 10 : 15),
         canRepurchase: false,
         canBuyAdditionalCredits: true,
+        gymApprovalStatus: userStore.gymApprovalStatus || "APPROVED",
+        gymApprovedAt: userStore.gymApprovedAt || null,
       } : currentMembership);
 
       if (epoch !== walletEpoch) return;

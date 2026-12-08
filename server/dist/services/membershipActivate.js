@@ -73,6 +73,9 @@ async function rolloverPendingRenewalInTx(tx, userId) {
             mandatoryVisits: pending.mandatoryVisits,
             completedVisits: 0,
             pendingRenewalJson: null,
+            ...(existing.primaryGymId !== pending.primaryGymId
+                ? { gymApprovalStatus: "PENDING", gymApprovedAt: null }
+                : {}),
         },
     });
     if (pending.creditsToGrant > 0) {
@@ -234,7 +237,9 @@ async function activatePaidMembership(tx, userId, input) {
             where: { userId },
             data: { balance: { decrement: actualRedeem } },
         });
-        const discountRupees = actualRedeem * constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION;
+        const leftoverRupees = actualRedeem * constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_DISPLAY;
+        const expiryDeductionRupees = actualRedeem * (constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_DISPLAY - constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION);
+        const carriedForwardRupees = actualRedeem * constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION;
         await tx.creditTransaction.create({
             data: {
                 userId,
@@ -242,7 +247,7 @@ async function activatePaidMembership(tx, userId, input) {
                 type: "CONVERSION",
                 amount: -actualRedeem,
                 balanceAfter: wallet.balance,
-                description: `Applied ${actualRedeem} credits (₹${discountRupees} at ₹${constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION}/credit) toward Cycle ${nextCycleNumber} renewal at ${gym.name}.`,
+                description: `Leftover ${actualRedeem} credits (₹${leftoverRupees}) — 20% expiry deduction (₹${expiryDeductionRupees}), ₹${carriedForwardRupees} carried forward & adjusted toward Cycle ${nextCycleNumber} renewal at ${gym.name}.`,
                 ...(input.paymentReferenceId ? { referenceId: input.paymentReferenceId } : {}),
             },
         });
@@ -288,6 +293,9 @@ async function activatePaidMembership(tx, userId, input) {
             }),
         };
     }
+    const needsGymApproval = !existing || nextCycleNumber === 1 || existing.primaryGymId !== gym.id;
+    const nextGymApprovalStatus = needsGymApproval ? "PENDING" : (existing.gymApprovalStatus || "APPROVED");
+    const nextGymApprovedAt = needsGymApproval ? null : (existing.gymApprovedAt ?? null);
     const membership = await tx.membership.upsert({
         where: { userId },
         create: {
@@ -303,6 +311,8 @@ async function activatePaidMembership(tx, userId, input) {
             mandatoryVisits: initialVisits,
             completedVisits: 0,
             pendingRenewalJson: null,
+            gymApprovalStatus: "PENDING",
+            gymApprovedAt: null,
         },
         update: {
             planId,
@@ -316,6 +326,8 @@ async function activatePaidMembership(tx, userId, input) {
             mandatoryVisits: initialVisits,
             completedVisits: 0,
             pendingRenewalJson: null,
+            gymApprovalStatus: nextGymApprovalStatus,
+            gymApprovedAt: nextGymApprovedAt,
         },
         include: { plan: true, gymPlan: true, primaryGym: true },
     });

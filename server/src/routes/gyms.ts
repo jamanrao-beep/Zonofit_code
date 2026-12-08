@@ -18,7 +18,11 @@ import {
   visitPayoutInr,
 } from "../lib/gymCommercial";
 import { deskCodeFromBookingId, isBookingSlotPast, kolkataDayBounds, kolkataWeekdayShort } from "../lib/bookingTime";
+import bcrypt from "bcryptjs";
+import { cleanOwnerPassword, updateGymOwnerLogin } from "../lib/gymOwner";
+import { rateLimit } from "../lib/rateLimit";
 import { requireAuth, optionalAuth } from "../middleware/auth";
+import { sendPushNotification } from "../services/notifications";
 
 const router = Router();
 
@@ -1149,6 +1153,12 @@ router.get(
               id: true,
               name: true,
               email: true,
+              phone: true,
+              dob: true,
+              address: true,
+              city: true,
+              state: true,
+              avatarUrl: true,
               createdAt: true,
               systemRole: true,
             },
@@ -1174,6 +1184,12 @@ router.get(
               id: true,
               name: true,
               email: true,
+              phone: true,
+              dob: true,
+              address: true,
+              city: true,
+              state: true,
+              avatarUrl: true,
               createdAt: true,
               systemRole: true,
               membership: {
@@ -1190,11 +1206,33 @@ router.get(
         orderBy: { visitDate: "desc" },
       });
 
+      const formatDobShort = (dob?: Date | null) => {
+        if (!dob) return null;
+        const d = new Date(dob);
+        if (isNaN(d.getTime())) return null;
+        const dd = String(d.getUTCDate()).padStart(2, "0");
+        const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+        return `${dd}/${mm}/${d.getUTCFullYear()}`;
+      };
+
+      const formatAddressFull = (u: { address?: string | null; city?: string | null; state?: string | null }) => {
+        const parts = [u.address, u.city, u.state].map((s) => (s || "").trim()).filter(Boolean);
+        return parts.length > 0 ? parts.join(", ") : null;
+      };
+
       // Aggregate into memberMap
       const memberMap: Record<string, {
         id: string;
         name: string;
+        email: string | null;
+        phone: string | null;
+        dob: string | null;
+        address: string | null;
+        avatarUrl: string | null;
         plan: string;
+        gymApprovalStatus: string;
+        gymApprovedAt: string | null;
+        isPrimaryMember: boolean;
         joined: string;
         joinedTimestamp: number;
         visits: number;
@@ -1215,7 +1253,15 @@ router.get(
         memberMap[m.user.id] = {
           id: m.user.id,
           name,
+          email: m.user.email || null,
+          phone: m.user.phone || null,
+          dob: formatDobShort(m.user.dob),
+          address: formatAddressFull(m.user),
+          avatarUrl: m.user.avatarUrl || null,
           plan,
+          gymApprovalStatus: (m as any).gymApprovalStatus || "APPROVED",
+          gymApprovedAt: (m as any).gymApprovedAt ? new Date((m as any).gymApprovedAt).toISOString() : null,
+          isPrimaryMember: Boolean(m.primaryGymId && gymIds.includes(m.primaryGymId)),
           joined,
           joinedTimestamp,
           visits: 0,
@@ -1245,7 +1291,15 @@ router.get(
           memberMap[b.userId] = {
             id: b.userId,
             name,
+            email: b.user.email || null,
+            phone: (b.user as any).phone || null,
+            dob: formatDobShort((b.user as any).dob),
+            address: formatAddressFull(b.user as any),
+            avatarUrl: (b.user as any).avatarUrl || null,
             plan,
+            gymApprovalStatus: userMem?.gymApprovalStatus || "APPROVED",
+            gymApprovedAt: userMem?.gymApprovedAt ? new Date(userMem.gymApprovedAt).toISOString() : null,
+            isPrimaryMember: Boolean(userMem?.primaryGymId && gymIds.includes(userMem.primaryGymId)),
             joined,
             joinedTimestamp,
             visits: 0,
@@ -1269,9 +1323,12 @@ router.get(
         }
       }
 
-      // Sort: Members with visits/scheduled visits at this gym first, then by joined date descending
+      // Sort: Pending approval members first, then members with visits/scheduled visits, then by joined date descending
       const members = Object.values(memberMap)
         .sort((a, b) => {
+          const aPending = a.gymApprovalStatus === "PENDING" ? 1 : 0;
+          const bPending = b.gymApprovalStatus === "PENDING" ? 1 : 0;
+          if (bPending !== aPending) return bPending - aPending;
           if (b.visits !== a.visits) return b.visits - a.visits;
           if (b.hasScheduled && !a.hasScheduled) return -1;
           if (!b.hasScheduled && a.hasScheduled) return 1;
@@ -1295,7 +1352,15 @@ router.get(
           return {
             id: m.id,
             name: m.name,
+            email: m.email,
+            phone: m.phone,
+            dob: m.dob,
+            address: m.address,
+            avatarUrl: m.avatarUrl,
             plan: m.plan,
+            gymApprovalStatus: m.gymApprovalStatus,
+            gymApprovedAt: m.gymApprovedAt,
+            isPrimaryMember: m.isPrimaryMember,
             joined: m.joined,
             visits: m.visits,
             lastVisit,
@@ -1306,6 +1371,69 @@ router.get(
         members,
         selectedGymId,
         branches: allGyms.map((g) => ({ id: g.id, name: g.name })),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: "ServerError", message: err.message });
+    }
+  }
+);
+
+// ─── POST /api/gyms/members/:userId/approve ───────────────────────────────────
+router.post(
+  "/members/:userId/approve",
+  requireAuth,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const allGyms = await gymsOwnedBy(req.dbUserId, req.systemRole);
+      if (allGyms.length === 0 && req.systemRole !== "ADMIN") {
+        res.status(403).json({ error: "Forbidden", message: "User is not a gym owner." });
+        return;
+      }
+
+      const targetUserId = String(req.params.userId || "").trim();
+      const membership = await prisma.membership.findUnique({
+        where: { userId: targetUserId },
+        include: {
+          primaryGym: { select: { id: true, name: true } },
+        },
+      });
+
+      if (!membership) {
+        res.status(404).json({ error: "NotFound", message: "Member subscription not found." });
+        return;
+      }
+
+      const ownedGymIds = allGyms.map((g) => g.id);
+      if (
+        req.systemRole !== "ADMIN" &&
+        (!membership.primaryGymId || !ownedGymIds.includes(membership.primaryGymId))
+      ) {
+        res.status(403).json({ error: "Forbidden", message: "This member belongs to a different primary gym." });
+        return;
+      }
+
+      const approvedAt = new Date();
+      await prisma.membership.update({
+        where: { userId: targetUserId },
+        data: {
+          gymApprovalStatus: "APPROVED",
+          gymApprovedAt: approvedAt,
+        } as any,
+      });
+
+      const gymLabel = membership.primaryGym?.name || "Your gym";
+      await sendPushNotification(
+        targetUserId,
+        "You're approved! Let's train",
+        `${gymLabel} confirmed your profile. Booking is open.`,
+        { type: "GYM_APPROVED" }
+      ).catch(() => {});
+
+      res.json({
+        approved: true,
+        userId: targetUserId,
+        gymApprovalStatus: "APPROVED",
+        gymApprovedAt: approvedAt.toISOString(),
       });
     } catch (err: any) {
       res.status(500).json({ error: "ServerError", message: err.message });
@@ -1456,6 +1584,67 @@ router.post(
     }
   }
 );
+
+// ─── POST /api/gyms/password ────────────────────────────────────────────────
+// The signed-in gym login changes its own password. The desk PIN is left as it is.
+router.post("/password", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (req.systemRole !== "GYM_OWNER" || !req.dbUserId) {
+      res.status(403).json({ error: "Forbidden", message: "Only a gym login can change this password." });
+      return;
+    }
+
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const nextPassword = cleanOwnerPassword(req.body?.newPassword);
+    if (!currentPassword) {
+      res.status(400).json({ error: "ValidationError", message: "Enter your current password." });
+      return;
+    }
+    if (!nextPassword) {
+      res.status(400).json({ error: "ValidationError", message: "New password must be 8 to 72 characters." });
+      return;
+    }
+    if (nextPassword === currentPassword) {
+      res.status(400).json({ error: "ValidationError", message: "Choose a password that is different from the current one." });
+      return;
+    }
+    if (!(await rateLimit(`gym-password:${req.dbUserId}`, 8, 15 * 60 * 1000))) {
+      res.status(429).json({
+        error: "TooManyRequests",
+        message: "Too many password attempts. Wait a few minutes and try again.",
+      });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: req.dbUserId },
+      select: { id: true, systemRole: true, passwordHash: true },
+    });
+    if (!user || user.systemRole !== "GYM_OWNER") {
+      res.status(403).json({ error: "Forbidden", message: "Only a gym login can change this password." });
+      return;
+    }
+    if (!user.passwordHash) {
+      res.status(400).json({
+        error: "NoPassword",
+        message: "This login has no password yet. Ask ZonoFit to set one from the admin console.",
+      });
+      return;
+    }
+
+    const matches = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!matches) {
+      res.status(401).json({ error: "InvalidCredentials", message: "Current password is not right." });
+      return;
+    }
+
+    await updateGymOwnerLogin(prisma, user.id, { password: nextPassword });
+    res.json({ success: true, message: "Password updated. Use it the next time you sign in." });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Could not update the password.";
+    res.status(500).json({ error: "ServerError", message });
+  }
+});
 
 // ─── GET /api/gyms/analytics/performance ──────────────────────────────────────
 router.get(

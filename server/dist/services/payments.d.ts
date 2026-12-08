@@ -3,6 +3,7 @@ export interface PaymentMeta {
     gymPlanId?: string | null;
     primaryGymId?: string;
     gymName?: string | null;
+    bookingId?: string;
     freeMonthId?: string | null;
     waiverPaise?: number;
     creatorCodeId?: string;
@@ -23,6 +24,7 @@ export interface PaymentMeta {
 /**
  * Applies a confirmed Pine Labs order once.
  * `paidPaise` must match the order when the gateway reports an amount.
+ * Issues a sequential Tax Invoice (when cash paid > ₹0) and emails the PDF asynchronously.
  */
 export declare function fulfillPaymentOrder(input: {
     gatewayOrderId: string;

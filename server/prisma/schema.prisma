@@ -224,10 +224,12 @@ model Membership {
   primaryGym       Gym?         @relation("PrimaryGym", fields: [primaryGymId], references: [id])
   gymPayments      GymPayment[]
 
-  cycleNumber        Int     @default(1) // 1 to 12 cycles per plan
-  mandatoryVisits    Int     @default(10) // Applicable mandatory visits for this cycle
-  completedVisits    Int     @default(0) // Completed visits in this cycle
-  pendingRenewalJson String? @db.Text // Queued next cycle scheduled for old endDate
+  cycleNumber        Int       @default(1) // 1 to 12 cycles per plan
+  mandatoryVisits    Int       @default(10) // Applicable mandatory visits for this cycle
+  completedVisits    Int       @default(0) // Completed visits in this cycle
+  pendingRenewalJson String?   @db.Text // Queued next cycle scheduled for old endDate
+  gymApprovalStatus  String    @default("APPROVED") @db.VarChar(16) // PENDING | APPROVED
+  gymApprovedAt      DateTime?
 
   @@map("memberships")
 }
@@ -360,7 +362,7 @@ model Gym {
 
   // Location & Reference Price
   googleMapsUrl        String?   @db.Text
-  monthlyPrice         Int?      @default(3000)
+  monthlyPrice         Int?
 
   // Visit Capping Model (* internal - exclusive options)
   cappingMode          String?   @default("DAILY_TOTAL") // "DAILY_TOTAL" | "PER_SLOT"
@@ -1003,4 +1005,48 @@ model GeofenceDwell {
   @@unique([userId, gymId])
   @@index([lastSeenAt])
   @@map("geofence_dwells")
+}
+
+model InvoiceCounter {
+  id        String   @id @db.VarChar(64)
+  series    String   @db.VarChar(16)
+  fyCode    String   @db.VarChar(16)
+  nextSeq   Int      @default(1)
+  updatedAt DateTime @updatedAt
+
+  @@map("invoice_counters")
+}
+
+model TaxInvoice {
+  id                    String    @id @default(uuid())
+  invoiceNumber         String    @unique @db.VarChar(32)
+  documentType          String    @default("TAX_INVOICE") @db.VarChar(24) // TAX_INVOICE | CREDIT_NOTE
+  situation             String    @db.VarChar(48) // NEW_MEMBERSHIP | RENEWAL_MEMBERSHIP | CANCELLATION_FEE | CREDITS | CASH | CREDIT_NOTE
+  fyCode                String    @db.VarChar(16)
+  seqNumber             Int
+  userId                String    @db.VarChar(191) // Retained for 6 years independently of user account deletion
+  orderId               String?   @unique @db.VarChar(191)
+  gatewayOrderId        String?   @db.VarChar(191)
+  paymentReferenceId    String?   @db.VarChar(191)
+  bookingId             String?   @db.VarChar(191)
+  originalInvoiceId     String?   @db.VarChar(191)
+  originalInvoiceNumber String?   @db.VarChar(32)
+  paidPaise             Int
+  taxablePaise          Int
+  cgstPaise             Int
+  sgstPaise             Int
+  totalTaxPaise         Int
+  priceInclPaise        Int
+  creditAdjustedPaise   Int       @default(0)
+  documentJson          String    @db.LongText
+  emailedAt             DateTime?
+  emailError            String?   @db.Text
+  issuedAt              DateTime  @default(now())
+  retainUntil           DateTime
+  createdAt             DateTime  @default(now())
+
+  @@index([userId, issuedAt])
+  @@index([gatewayOrderId])
+  @@index([originalInvoiceId])
+  @@map("tax_invoices")
 }

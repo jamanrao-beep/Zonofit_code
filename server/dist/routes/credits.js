@@ -110,6 +110,8 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
                 canRepurchase,
                 canBuyAdditionalCredits,
                 pendingRenewal,
+                gymApprovalStatus: membership.gymApprovalStatus || "APPROVED",
+                gymApprovedAt: membership.gymApprovedAt || null,
                 creditExpiryDate: new Date(membership.endDate.getTime() +
                     constants_1.CREDIT_CONSTANTS.CREDITS_EXPIRE_DAYS_AFTER_MEMBERSHIP *
                         24 *

@@ -9,6 +9,7 @@ const prisma_1 = __importDefault(require("../lib/prisma"));
 const auth_1 = require("../middleware/auth");
 const taxDocuments_1 = require("../lib/taxDocuments");
 const creatorCodes_1 = require("../lib/creatorCodes");
+const launchReferral_1 = require("../lib/launchReferral");
 const referralRewards_1 = require("../lib/referralRewards");
 const membershipActivate_1 = require("../services/membershipActivate");
 const constants_1 = require("../lib/constants");
@@ -24,7 +25,7 @@ function hideSupplierGstin(membership) {
     return { ...membership, primaryGym };
 }
 /** Activates a cycle and redeems a free month in the same transaction. Visit math stays on the full price. */
-async function activateAndMaybeRedeem(userId, input, freeMonthId) {
+async function activateAndMaybeRedeem(userId, input, freeMonthId, redeemLaunch) {
     return prisma_1.default.$transaction(async (tx) => {
         const activated = await (0, membershipActivate_1.activatePaidMembership)(tx, userId, input);
         if (freeMonthId) {
@@ -32,8 +33,70 @@ async function activateAndMaybeRedeem(userId, input, freeMonthId) {
             if (!redeemed)
                 console.warn("[referral] free month was not redeemed");
         }
+        if (redeemLaunch) {
+            const redeemed = await (0, launchReferral_1.redeemLaunchReferral)(tx, userId);
+            if (!redeemed)
+                console.warn("[referral] launch offer was not redeemed");
+        }
         return activated;
     });
+}
+function offerPayload(priced) {
+    return {
+        billPaise: priced.billPaise,
+        creatorName: priced.creator?.creatorName ?? null,
+        code: priced.creator?.code ?? null,
+        discountPaise: priced.creator?.discountPaise ?? 0,
+        discountPercent: priced.creator?.discountPercent ?? 0,
+        launchCode: priced.launch?.code ?? null,
+        launchPercent: priced.launch?.percent ?? 0,
+        launchDiscountPaise: priced.launch?.discountPaise ?? 0,
+        waiverPaise: priced.waiverPaise,
+        chargePaise: priced.chargePaise,
+        friendNote: priced.friendNote,
+    };
+}
+/** Preview and payment use this same quote. Visits and credits stay on the full gym price. */
+async function quoteMembershipCheckout(userId, input) {
+    const quoted = await (0, membershipActivate_1.quotePaidMembership)(userId, input);
+    const priced = await (0, creatorCodes_1.priceMembershipWithCreator)({
+        userId,
+        billPaise: quoted.pricePaise,
+        creatorCode: input.creatorCode,
+    });
+    const existingMembership = await prisma_1.default.membership.findUnique({
+        where: { userId },
+        select: { id: true },
+    });
+    const walletForDiscount = existingMembership && priced.chargePaise > 100
+        ? await prisma_1.default.creditWallet.findUnique({
+            where: { userId },
+            select: { balance: true },
+        })
+        : null;
+    const creditDiscount = existingMembership && priced.chargePaise > 100
+        ? (0, constants_1.calculateRepurchaseCreditDiscountPaise)(priced.chargePaise, walletForDiscount?.balance || 0)
+        : {
+            redeemCredits: 0,
+            creditDiscountPaise: 0,
+            netPayablePaise: priced.chargePaise,
+            remainingCredits: 0,
+        };
+    const grant = (0, membershipActivate_1.cycleMembershipAllocation)(quoted.pricePaise / 100, quoted.nextCycleNumber);
+    return { quoted, priced, creditDiscount, grant };
+}
+function checkoutPayload(priced, creditDiscount, grant) {
+    return {
+        ...offerPayload(priced),
+        mandatoryVisits: grant.initialVisits,
+        perVisitRupees: grant.perVisitCost,
+        visitAllocationPaise: Math.round(grant.mandatoryAllocation * 100),
+        creditsToGrant: grant.remainingCreditsToAdd,
+        redeemCredits: creditDiscount.redeemCredits,
+        creditDiscountPaise: creditDiscount.creditDiscountPaise,
+        remainingCredits: creditDiscount.remainingCredits,
+        netPayablePaise: creditDiscount.netPayablePaise,
+    };
 }
 // ─── GET /api/membership/plans ────────────────────────────────────────────────
 /**
@@ -110,6 +173,8 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
             canRepurchase,
             canBuyAdditionalCredits,
             pendingRenewal,
+            gymApprovalStatus: membership.gymApprovalStatus || "APPROVED",
+            gymApprovedAt: membership.gymApprovedAt || null,
         },
     });
 });
@@ -129,31 +194,53 @@ router.post("/creator-code", auth_1.requireAuth, [
     }
     const { primaryGymId, gymName, planId, gymPlanId, creatorCode } = req.body;
     try {
-        const quote = await (0, membershipActivate_1.quotePaidMembership)(req.dbUserId, { primaryGymId, gymName, planId, gymPlanId });
-        const priced = await (0, creatorCodes_1.priceMembershipWithCreator)({
-            userId: req.dbUserId,
-            billPaise: quote.pricePaise,
+        const checkout = await quoteMembershipCheckout(req.dbUserId, {
+            primaryGymId,
+            gymName,
+            planId,
+            gymPlanId,
             creatorCode,
         });
-        if (!priced.creator) {
-            res.status(400).json({ error: "CreatorCodeInvalid", message: "Check the creator code and try again." });
-            return;
-        }
-        res.status(200).json({
-            creatorName: priced.creator.creatorName,
-            code: priced.creator.code,
-            billPaise: priced.creator.billPaise,
-            discountPaise: priced.creator.discountPaise,
-            discountPercent: priced.creator.discountPercent,
-            waiverPaise: priced.waiverPaise,
-            chargePaise: priced.chargePaise,
-        });
+        res.status(200).json(checkoutPayload(checkout.priced, checkout.creditDiscount, checkout.grant));
     }
     catch (err) {
         const status = err.statusCode || err.status || 500;
         res.status(status).json({
             error: err.code || "CreatorCodeFailed",
             message: err.message || "Could not apply that creator code.",
+        });
+    }
+});
+// ─── POST /api/membership/quote ──────────────────────────────────────────────
+/** Prices the membership from the gym record, including saved offers and wallet credits. */
+router.post("/quote", auth_1.requireAuth, [
+    (0, express_validator_1.body)("primaryGymId").isString().notEmpty().withMessage("A gym is required."),
+    (0, express_validator_1.body)("gymName").optional().isString(),
+    (0, express_validator_1.body)("planId").optional().isString(),
+    (0, express_validator_1.body)("gymPlanId").optional().isString(),
+    (0, express_validator_1.body)("creatorCode").optional({ values: "falsy" }).isString().isLength({ max: 32 }),
+], async (req, res) => {
+    const errors = (0, express_validator_1.validationResult)(req);
+    if (!errors.isEmpty()) {
+        res.status(400).json({ error: "ValidationError", details: errors.array() });
+        return;
+    }
+    const { primaryGymId, gymName, planId, gymPlanId, creatorCode } = req.body;
+    try {
+        const checkout = await quoteMembershipCheckout(req.dbUserId, {
+            primaryGymId,
+            gymName,
+            planId,
+            gymPlanId,
+            creatorCode,
+        });
+        res.status(200).json(checkoutPayload(checkout.priced, checkout.creditDiscount, checkout.grant));
+    }
+    catch (err) {
+        const status = err.statusCode || err.status || 500;
+        res.status(status).json({
+            error: err.code || "MembershipQuoteFailed",
+            message: err.message || "Could not price this membership.",
         });
     }
 });
@@ -180,35 +267,21 @@ router.post("/create-order", auth_1.requireAuth, [
     }
     const { primaryGymId, gymName, planId, gymPlanId, address, city, state, pincode, creatorCode } = req.body;
     try {
-        const quote = await (0, membershipActivate_1.quotePaidMembership)(req.dbUserId, {
+        const checkout = await quoteMembershipCheckout(req.dbUserId, {
             primaryGymId,
             gymName,
             planId,
             gymPlanId,
-        });
-        const priced = await (0, creatorCodes_1.priceMembershipWithCreator)({
-            userId: req.dbUserId,
-            billPaise: quote.pricePaise,
             creatorCode,
         });
+        const quote = checkout.quoted;
+        const priced = checkout.priced;
+        const creditDiscount = checkout.creditDiscount;
         const offer = {
             chargePaise: priced.chargePaise,
             waiverPaise: priced.waiverPaise,
             freeMonthId: priced.freeMonthId,
         };
-        const existingMembership = await prisma_1.default.membership.findUnique({
-            where: { userId: req.dbUserId },
-            select: { id: true },
-        });
-        const walletForDiscount = existingMembership && offer.chargePaise > 100
-            ? await prisma_1.default.creditWallet.findUnique({
-                where: { userId: req.dbUserId },
-                select: { balance: true },
-            })
-            : null;
-        const creditDiscount = existingMembership && offer.chargePaise > 100
-            ? (0, constants_1.calculateRepurchaseCreditDiscountPaise)(offer.chargePaise, walletForDiscount?.balance || 0)
-            : { redeemCredits: 0, creditDiscountPaise: 0, netPayablePaise: offer.chargePaise, remainingCredits: 0 };
         const chargePaise = creditDiscount.netPayablePaise;
         const creatorMeta = priced.creator && chargePaise > 0
             ? {
@@ -233,7 +306,7 @@ router.post("/create-order", auth_1.requireAuth, [
             gymPlanId: quote.gymPlanId,
         };
         if (chargePaise === 0) {
-            const activationResult = await activateAndMaybeRedeem(req.dbUserId, activationInput, offer.waiverPaise > 0 ? offer.freeMonthId : null);
+            const activationResult = await activateAndMaybeRedeem(req.dbUserId, activationInput, offer.waiverPaise > 0 ? offer.freeMonthId : null, (priced.launch?.discountPaise ?? 0) > 0);
             await (0, notifications_1.sendPushNotification)(req.dbUserId, "Membership activated", `Your membership at ${activationResult.gym.name} is active! ${activationResult.initialVisits} primary visits and ${activationResult.remainingCreditsToAdd} credits added to your wallet.`).catch(() => { });
             res.status(200).json({
                 directAccepted: true,
@@ -300,6 +373,8 @@ router.post("/create-order", auth_1.requireAuth, [
             customerState,
             customerPincode,
         });
+        const leftoverAtExpiryPaise = creditDiscount.redeemCredits * constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_DISPLAY * 100;
+        const expiryDeductionPaise = Math.max(0, leftoverAtExpiryPaise - creditDiscount.creditDiscountPaise);
         await prisma_1.default.paymentOrder.create({
             data: {
                 userId: req.dbUserId,
@@ -316,13 +391,28 @@ router.post("/create-order", auth_1.requireAuth, [
                     primaryGymId: quote.gym.id,
                     gymName: gymName || quote.gym.name,
                     billPaise: quote.pricePaise,
+                    cycleNumber: quote.nextCycleNumber,
+                    isRenewal: quote.nextCycleNumber > 1 || creditDiscount.redeemCredits > 0,
+                    creditsToGrant: checkout.grant.remainingCreditsToAdd,
                     redeemCredits: creditDiscount.redeemCredits,
                     creditDiscountPaise: creditDiscount.creditDiscountPaise,
+                    leftoverAtExpiryPaise,
+                    expiryDeductionPaise,
                     tax,
                     ...(offer.freeMonthId && offer.waiverPaise > 0
                         ? { freeMonthId: offer.freeMonthId, waiverPaise: offer.waiverPaise }
                         : {}),
+                    ...(priced.launch
+                        ? {
+                            launchCode: priced.launch.code,
+                            launchPercent: priced.launch.percent,
+                            launchDiscountPaise: priced.launch.discountPaise,
+                        }
+                        : {}),
                     ...(creatorMeta ?? {}),
+                    ...([priced.launch?.code, priced.creator?.code].filter(Boolean).length > 0
+                        ? { offerCode: [priced.launch?.code, priced.creator?.code].filter(Boolean).join(", ") }
+                        : {}),
                 }),
                 status: "CREATED",
             },
@@ -336,6 +426,9 @@ router.post("/create-order", auth_1.requireAuth, [
             waiverPaise: offer.waiverPaise,
             billPaise: quote.pricePaise,
             discountPaise: priced.creator?.discountPaise ?? 0,
+            launchCode: priced.launch?.code ?? null,
+            launchPercent: priced.launch?.percent ?? 0,
+            launchDiscountPaise: priced.launch?.discountPaise ?? 0,
             redeemCredits: creditDiscount.redeemCredits,
             creditDiscountPaise: creditDiscount.creditDiscountPaise,
             creatorName: priced.creator?.creatorName ?? null,

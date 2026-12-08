@@ -4,6 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getGymPrefix = getGymPrefix;
+exports.applyCashCancellationInTx = applyCashCancellationInTx;
 const express_1 = require("express");
 const express_validator_1 = require("express-validator");
 const uuid_1 = require("uuid");
@@ -17,6 +18,7 @@ const notifications_1 = require("../services/notifications");
 const bookingTime_1 = require("../lib/bookingTime");
 const errorHandler_1 = require("../middleware/errorHandler");
 const taxDocuments_1 = require("../lib/taxDocuments");
+const plural_1 = require("../services/plural");
 const referralRewards_1 = require("../lib/referralRewards");
 const membershipActivate_1 = require("../services/membershipActivate");
 const router = (0, express_1.Router)();
@@ -71,6 +73,9 @@ router.post("/", auth_1.requireAuth, [
         });
         if (!membership || membership.status !== "ACTIVE" || membership.endDate < new Date()) {
             throw (0, errorHandler_1.createError)("An active ZonoFit membership is required to book a visit.", 403, "ActiveMembershipRequired");
+        }
+        if (membership.gymApprovalStatus === "PENDING") {
+            throw (0, errorHandler_1.createError)("Your gym is still confirming your details. Booking opens right after they approve you.", 403, "GymApprovalPending");
         }
         // 2. Get gym strictly by requested ID (or user's own active Primary Gym if legacy placeholder)
         const targetGymKey = (0, visitMath_1.resolveRequestedGymKey)(gymId, membership.primaryGymId);
@@ -632,6 +637,26 @@ async function restoreOnePlanVisit(tx, membershipId) {
  * Cancel a booking and refund credits.
  * Only allowed if visit is > 2 hours away (to prevent abuse).
  */
+function bookingWorkoutTime(visitDate, timeSlot) {
+    const bookingDateKey = (0, bookingTime_1.kolkataDateKey)(visitDate);
+    let workoutTime = new Date(`${bookingDateKey}T12:00:00+05:30`);
+    try {
+        const slotPart = (timeSlot || "").split(/[-–—]/)[0].trim();
+        const timeParts = slotPart.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+        if (timeParts) {
+            let h = parseInt(timeParts[1], 10);
+            const m = parseInt(timeParts[2], 10);
+            const meridian = timeParts[3]?.toUpperCase();
+            if (meridian === "PM" && h < 12)
+                h += 12;
+            if (meridian === "AM" && h === 12)
+                h = 0;
+            workoutTime = new Date(`${bookingDateKey}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+05:30`);
+        }
+    }
+    catch { }
+    return workoutTime;
+}
 const cancelBookingHandler = async (req, res) => {
     const bookingId = req.params.id;
     const result = await prisma_1.default.$transaction(async (tx) => {
@@ -664,24 +689,7 @@ const cancelBookingHandler = async (req, res) => {
         if (!["PENDING", "CONFIRMED"].includes(booking.status)) {
             throw (0, errorHandler_1.createError)("Only pending or confirmed bookings can be cancelled.", 400, "CancellationNotAllowed");
         }
-        // Calculate the exact workout time in Asia/Kolkata
-        const bookingDateKey = (0, bookingTime_1.kolkataDateKey)(booking.visitDate);
-        let workoutTime = new Date(`${bookingDateKey}T12:00:00+05:30`);
-        try {
-            const slotPart = (booking.timeSlot || "").split(/[-–—]/)[0].trim();
-            const timeParts = slotPart.match(/(\d+):(\d+)\s*(AM|PM)?/i);
-            if (timeParts) {
-                let h = parseInt(timeParts[1], 10);
-                const m = parseInt(timeParts[2], 10);
-                const meridian = timeParts[3]?.toUpperCase();
-                if (meridian === "PM" && h < 12)
-                    h += 12;
-                if (meridian === "AM" && h === 12)
-                    h = 0;
-                workoutTime = new Date(`${bookingDateKey}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+05:30`);
-            }
-        }
-        catch { }
+        const workoutTime = bookingWorkoutTime(booking.visitDate, booking.timeSlot);
         const now = new Date();
         if ((0, couponMath_1.isCancellationTooLate)(workoutTime, now)) {
             throw (0, errorHandler_1.createError)("Bookings can only be cancelled more than 2 hours before the visit.", 400, "CancellationTooLate");
@@ -769,5 +777,134 @@ const cancelBookingHandler = async (req, res) => {
 };
 router.delete("/:id", auth_1.requireAuth, cancelBookingHandler);
 router.post("/:id/cancel", auth_1.requireAuth, cancelBookingHandler);
+const CASH_CANCELLATION_FEE_PAISE = 2000;
+/**
+ * Applies a paid cash ₹20 cancellation fee order inside a DB transaction.
+ * Cancels the booking and refunds all deducted booking credits / restores the plan visit,
+ * without deducting credits for the fee (since it was settled in cash).
+ */
+async function applyCashCancellationInTx(tx, userId, bookingId, paymentReferenceId) {
+    const booking = await tx.booking.findUnique({
+        where: { id: bookingId },
+        include: { gym: true },
+    });
+    if (!booking || booking.userId !== userId) {
+        throw (0, errorHandler_1.createError)("Booking not found.", 404, "BookingNotFound");
+    }
+    if (!["PENDING", "CONFIRMED"].includes(booking.status)) {
+        return; // Already cancelled or completed
+    }
+    const updated = await tx.booking.updateMany({
+        where: { id: booking.id, status: { in: ["PENDING", "CONFIRMED"] } },
+        data: { status: "CANCELLED" },
+    });
+    if (updated.count !== 1)
+        return;
+    const membership = await tx.membership.findUnique({ where: { userId } });
+    const gymName = booking.gym.name;
+    if (booking.creditsDeducted > 0) {
+        const updatedWallet = await tx.creditWallet.update({
+            where: { userId },
+            data: { balance: { increment: booking.creditsDeducted } },
+        });
+        await tx.creditTransaction.create({
+            data: {
+                userId,
+                walletId: updatedWallet.id,
+                type: "REFUND",
+                amount: booking.creditsDeducted,
+                balanceAfter: updatedWallet.balance,
+                description: `Cancellation at ${gymName} — ${booking.creditsDeducted} credits refunded (₹20 fee paid in cash).`,
+                bookingId: booking.id,
+                referenceId: paymentReferenceId,
+            },
+        });
+        await reverseOneExtraVisit(tx, booking.gymId, booking.gym);
+        return;
+    }
+    const originalTx = await tx.creditTransaction.findFirst({
+        where: { bookingId: booking.id, type: "VISIT_SPEND" },
+        select: { description: true },
+    });
+    const wasPrimaryVisit = originalTx
+        ? (0, visitMath_1.isPrimaryVisitBooking)(booking.creditsDeducted, originalTx.description)
+        : Boolean(membership && membership.primaryGymId === booking.gymId);
+    if (wasPrimaryVisit && membership) {
+        await restoreOnePlanVisit(tx, membership.id);
+    }
+    else if (!wasPrimaryVisit) {
+        await reverseOneExtraVisit(tx, booking.gymId, booking.gym);
+    }
+}
+router.post("/:id/cancel-cash-order", auth_1.requireAuth, async (req, res) => {
+    if (!(0, plural_1.isPluralConfigured)()) {
+        res.status(503).json({
+            error: "PaymentsNotConfigured",
+            message: "Card payments are not configured.",
+        });
+        return;
+    }
+    const bookingId = String(req.params.id || "");
+    const booking = await prisma_1.default.booking.findUnique({
+        where: { id: bookingId },
+        include: { gym: true },
+    });
+    if (!booking || booking.userId !== req.dbUserId) {
+        res.status(404).json({ error: "BookingNotFound", message: "Booking not found." });
+        return;
+    }
+    if (!["PENDING", "CONFIRMED"].includes(booking.status)) {
+        res.status(400).json({ error: "CancellationNotAllowed", message: "Only pending or confirmed bookings can be cancelled." });
+        return;
+    }
+    const workoutTime = bookingWorkoutTime(booking.visitDate, booking.timeSlot);
+    if ((0, couponMath_1.isCancellationTooLate)(workoutTime, new Date())) {
+        res.status(400).json({ error: "CancellationTooLate", message: "Bookings can only be cancelled more than 2 hours before the visit." });
+        return;
+    }
+    const user = await prisma_1.default.user.findUnique({
+        where: { id: req.dbUserId },
+        select: { phone: true, email: true, name: true, address: true, city: true, state: true, pincode: true },
+    });
+    const merchantReference = `can_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const pluralOrder = await (0, plural_1.createPluralOrder)({
+        merchantReference,
+        amountPaise: CASH_CANCELLATION_FEE_PAISE,
+        userId: req.dbUserId,
+        customerPhone: user?.phone || undefined,
+        customerEmail: user?.email || undefined,
+        customerName: user?.name || undefined,
+        customerAddress: user?.address || undefined,
+        customerCity: user?.city || undefined,
+        customerState: user?.state || undefined,
+        customerPincode: user?.pincode || undefined,
+    });
+    await prisma_1.default.paymentOrder.create({
+        data: {
+            userId: req.dbUserId,
+            gatewayOrderId: pluralOrder.orderId,
+            amountPaise: CASH_CANCELLATION_FEE_PAISE,
+            creditsToAdd: 0,
+            cashToAddPaise: 0,
+            purpose: "CANCELLATION_FEE",
+            metaJson: JSON.stringify({
+                merchantReference,
+                gateway: "PLURAL",
+                bookingId: booking.id,
+                primaryGymId: booking.gymId,
+                gymName: booking.gym.name,
+            }),
+            status: "CREATED",
+        },
+    });
+    res.status(200).json({
+        gateway: "PLURAL",
+        orderId: pluralOrder.orderId,
+        redirectUrl: pluralOrder.redirectUrl,
+        amount: CASH_CANCELLATION_FEE_PAISE,
+        currency: "INR",
+        bookingId: booking.id,
+    });
+});
 exports.default = router;
 //# sourceMappingURL=bookings.js.map

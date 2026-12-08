@@ -35,13 +35,30 @@ export declare function creatorLedgerAmounts(input: {
     commissionPaise: number;
     chargedPaise: number;
 } | null;
-/** Quotes a membership bill with an optional creator code, then applies any free month. */
+export declare function parseExpiresAt(input: {
+    validDays?: unknown;
+    expiresAt?: unknown;
+}): Date | null | undefined;
+export declare function isRowExpired(expiresAt: unknown): boolean;
+export type LaunchBillDiscount = {
+    code: string;
+    percent: number;
+    discountPaise: number;
+};
+/**
+ * Quotes a membership bill.
+ * A saved Lucky Challenge or launch code and a creator code each come off the
+ * original bill. A free referral month then comes off what is left.
+ */
 export declare function priceMembershipWithCreator(input: {
     userId: string;
     billPaise: number;
     creatorCode?: string | null;
 }): Promise<{
+    billPaise: number;
     creator: CreatorSnapshot | null;
+    launch: LaunchBillDiscount | null;
+    friendNote: string | null;
     payablePaise: number;
     waiverPaise: number;
     chargePaise: number;
@@ -66,6 +83,8 @@ export declare function createCreatorCode(input: {
     city?: string | null;
     discountPercent?: unknown;
     commissionPercent?: unknown;
+    validDays?: unknown;
+    expiresAt?: unknown;
 }): Promise<{
     id: `${string}-${string}-${string}-${string}-${string}`;
     code: string;
@@ -74,6 +93,7 @@ export declare function createCreatorCode(input: {
     discountPercent: number;
     commissionPercent: number;
     isActive: boolean;
+    expiresAt: string | null;
 }>;
 export declare function setCreatorActive(id: string, isActive: boolean): Promise<void>;
 export declare function updateCreatorCode(id: string, input: {
@@ -83,6 +103,8 @@ export declare function updateCreatorCode(id: string, input: {
     discountPercent?: unknown;
     commissionPercent?: unknown;
     isActive?: unknown;
+    validDays?: unknown;
+    expiresAt?: unknown;
 }): Promise<{
     id: string;
     code: string;
@@ -91,6 +113,10 @@ export declare function updateCreatorCode(id: string, input: {
     discountPercent: number;
     commissionPercent: number;
     isActive: boolean;
+    expiresAt: string | null;
+}>;
+export declare function deleteCreatorCode(id: string): Promise<{
+    code: string;
 }>;
 /** Admin ledger. Older marketing-coupon counters are listed beside a creator and are not added into commission. */
 export declare function listCreatorsForAdmin(): Promise<{
@@ -101,6 +127,8 @@ export declare function listCreatorsForAdmin(): Promise<{
     discountPercent: number;
     commissionPercent: number;
     isActive: boolean;
+    expiresAt: string | null;
+    isExpired: boolean;
     paidUses: number;
     billPaise: number;
     discountPaise: number;

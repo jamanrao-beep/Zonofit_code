@@ -166,6 +166,10 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
         name: user.name,
         phone: user.phone,
         dob: formatDob(user.dob),
+        address: user.address ?? null,
+        city: user.city ?? null,
+        state: user.state ?? null,
+        pincode: user.pincode ?? null,
         referralApplied: !!user.referredByUserId || !!launchReferral,
         referralPercent: launchReferral?.percent ?? null,
         referralCodeUsed: launchReferral?.code ?? null,
@@ -217,6 +221,14 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
                     return Math.max(0, cap - clampedLeft);
                 })(),
                 pendingRenewal: (0, membershipActivate_1.parsePendingRenewal)(user.membership.pendingRenewalJson),
+                gymApprovalStatus: user.membership.gymApprovalStatus || "APPROVED",
+                gymApprovedAt: user.membership.gymApprovedAt || null,
+                perVisitRupees: (() => {
+                    const cycle = user.membership.cycleNumber || 1;
+                    const monthlyPrice = user.membership.primaryGym?.monthlyPrice ??
+                        (user.membership.plan ? user.membership.plan.priceInPaise / 100 : 0);
+                    return monthlyPrice > 0 ? (0, membershipActivate_1.cycleMembershipAllocation)(monthlyPrice, cycle).perVisitCost : 0;
+                })(),
             }
             : null,
         stats: {
@@ -298,11 +310,6 @@ router.post("/referral/apply", auth_1.requireAuth, async (req, res) => {
         res.status(404).json({ error: "UserNotFound", message: "Account not found." });
         return;
     }
-    const alreadyNoted = await (0, launchReferral_1.launchReferralForUser)(req.dbUserId);
-    if (me.referredByUserId || alreadyNoted) {
-        res.json({ applied: true, already: true, percent: alreadyNoted?.percent ?? null });
-        return;
-    }
     const resolved = await (0, launchReferral_1.resolveReferral)(code);
     if (resolved.kind === "none") {
         res.status(404).json({ error: "InvalidCode", message: "That referral code isn't valid." });
@@ -313,15 +320,52 @@ router.post("/referral/apply", auth_1.requireAuth, async (req, res) => {
             res.status(400).json({ error: "InvalidCode", message: "You can't use your own referral code." });
             return;
         }
-        await prisma_1.default.user.update({
-            where: { id: req.dbUserId },
-            data: { referredByUserId: resolved.userId },
+        if (me.referredByUserId && me.referredByUserId !== resolved.userId) {
+            res.status(400).json({ error: "InvalidCode", message: "A referral is already saved on this account." });
+            return;
+        }
+        if (!me.referredByUserId) {
+            await prisma_1.default.user.update({
+                where: { id: req.dbUserId },
+                data: { referredByUserId: resolved.userId },
+            });
+        }
+        const launch = await (0, launchReferral_1.launchReferralForUser)(req.dbUserId);
+        res.json({
+            applied: true,
+            kind: "friend",
+            already: Boolean(me.referredByUserId),
+            percent: launch?.percent ?? null,
         });
-        res.json({ applied: true });
         return;
     }
-    await (0, launchReferral_1.noteLaunchReferralUse)(req.dbUserId, resolved.code, resolved.percentTenths);
-    res.json({ applied: true, percent: resolved.percent });
+    const existing = await (0, launchReferral_1.launchReferralClaim)(req.dbUserId);
+    if (existing?.redeemed) {
+        res.status(400).json({ error: "OfferCodeUsed", message: "That offer code was already used on a membership." });
+        return;
+    }
+    if (existing && existing.code !== resolved.code) {
+        res.status(400).json({ error: "OfferCodeUsed", message: "A different offer code is already saved on this account." });
+        return;
+    }
+    let alreadySaved = Boolean(existing);
+    if (!existing) {
+        const noted = await (0, launchReferral_1.noteLaunchReferralUse)(req.dbUserId, resolved.code, resolved.percentTenths);
+        if (noted !== "ok") {
+            const saved = await (0, launchReferral_1.launchReferralClaim)(req.dbUserId);
+            if (!saved || saved.redeemed || saved.code !== resolved.code) {
+                res.status(400).json({ error: "OfferCodeUsed", message: "A different offer code is already saved on this account." });
+                return;
+            }
+            alreadySaved = true;
+        }
+    }
+    res.json({
+        applied: true,
+        kind: "launch",
+        already: alreadySaved,
+        percent: resolved.percent,
+    });
 });
 // ─── PATCH /api/users/me ──────────────────────────────────────────────────────
 /**

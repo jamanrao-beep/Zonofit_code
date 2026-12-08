@@ -121,6 +121,8 @@ router.get(
             canRepurchase,
             canBuyAdditionalCredits,
             pendingRenewal,
+            gymApprovalStatus: (membership as any).gymApprovalStatus || "APPROVED",
+            gymApprovedAt: (membership as any).gymApprovedAt || null,
             creditExpiryDate: new Date(
               membership.endDate.getTime() +
                 CREDIT_CONSTANTS.CREDITS_EXPIRE_DAYS_AFTER_MEMBERSHIP *

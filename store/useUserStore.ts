@@ -44,9 +44,14 @@ interface UserState {
   name: string;
   email: string;
   phone: string | null;
+  dob: string | null;
+  address: string | null;
   avatarUrl: string | null;
   visitsRemaining: number;
   membershipStatus: string;
+  gymApprovalStatus: "PENDING" | "APPROVED" | null;
+  gymApprovedAt: string | null;
+  perVisitRupees: number;
   planName: string;
   primaryGymId: string | null;
   primaryGymName: string | null;
@@ -65,7 +70,7 @@ interface UserState {
   memberSince: string;
   
   // Actions
-  fetchProfile: (token: string) => Promise<void>;
+  fetchProfile: (token: string, options?: { force?: boolean }) => Promise<void>;
   setPrimaryGym: (gymId: string, gymName: string) => void;
   decrementVisits: () => void;
   holdProfileSnapshot: () => void;
@@ -74,6 +79,12 @@ interface UserState {
   updatePlan: (planId: string, amountPaidPaise: number, primaryGymId?: string) => Promise<{ success: boolean; message?: string }>;
   purchaseGymPlan: (gymPlanId: string, amountPaidPaise: number) => Promise<{ success: boolean; message?: string }>;
   uploadAvatar: (uri: string) => Promise<{ success: boolean; message?: string }>;
+  updateVerificationDetails: (payload: {
+    name?: string;
+    phone?: string;
+    dob?: string;
+    address?: string;
+  }) => Promise<{ success: boolean; message?: string }>;
   reset: () => void;
 }
 
@@ -83,9 +94,14 @@ export const useUserStore = create<UserState>()(
   name: "Member",
   email: "",
   phone: null,
+  dob: null,
+  address: null,
   avatarUrl: null,
   visitsRemaining: 10,
   membershipStatus: "No Active Membership",
+  gymApprovalStatus: null,
+  gymApprovedAt: null,
+  perVisitRupees: 0,
   planName: "Monthly Membership",
   primaryGymId: "",
   primaryGymName: "",
@@ -125,9 +141,14 @@ export const useUserStore = create<UserState>()(
     name: "Member",
     email: "",
     phone: null,
+    dob: null,
+    address: null,
     avatarUrl: null,
     visitsRemaining: 10,
     membershipStatus: "No Active Membership",
+    gymApprovalStatus: null,
+    gymApprovedAt: null,
+    perVisitRupees: 0,
     planName: "Monthly Membership",
     primaryGymId: "",
     primaryGymName: "",
@@ -146,10 +167,12 @@ export const useUserStore = create<UserState>()(
     memberSince: "Recently",
   }),
 
-  fetchProfile: async (token) => {
+  fetchProfile: async (token, options) => {
     if (!token) return;
-    if (profileFlight) return profileFlight;
-    if (profileFetchedAt && Date.now() - profileFetchedAt < PROFILE_FRESH_MS) return;
+    const force = options?.force === true;
+    if (force) profileEpoch += 1;
+    if (!force && profileFlight) return profileFlight;
+    if (!force && profileFetchedAt && Date.now() - profileFetchedAt < PROFILE_FRESH_MS) return;
 
     const epoch = profileEpoch;
     const run = (async () => {
@@ -192,11 +215,16 @@ export const useUserStore = create<UserState>()(
           name: data.name || "Member",
           email: data.email || "",
           phone: data.phone || null,
+          dob: data.dob || null,
+          address: data.address || null,
           avatarUrl: finalAvatarUrl,
           visitsRemaining: typeof membership?.primaryGymVisits === "number"
             ? membership.primaryGymVisits
             : (typeof plan?.visitsPerMonth === "number" ? plan.visitsPerMonth : (membership ? 10 : state.visitsRemaining)),
           membershipStatus: membership ? membership.status : "No Active Membership",
+          gymApprovalStatus: membership ? (membership.gymApprovalStatus || "APPROVED") : null,
+          gymApprovedAt: membership?.gymApprovedAt || null,
+          perVisitRupees: typeof membership?.perVisitRupees === "number" ? membership.perVisitRupees : 0,
           planName: plan?.name || (membership ? "Monthly Membership" : state.planName),
           primaryGymId: resolvedId,
           primaryGymName: resolvedName,
@@ -222,9 +250,14 @@ export const useUserStore = create<UserState>()(
           state.name === next.name &&
           state.email === next.email &&
           state.phone === next.phone &&
+          state.dob === next.dob &&
+          state.address === next.address &&
           state.avatarUrl === next.avatarUrl &&
           state.visitsRemaining === next.visitsRemaining &&
           state.membershipStatus === next.membershipStatus &&
+          state.gymApprovalStatus === next.gymApprovalStatus &&
+          state.gymApprovedAt === next.gymApprovedAt &&
+          state.perVisitRupees === next.perVisitRupees &&
           state.planName === next.planName &&
           state.primaryGymId === next.primaryGymId &&
           state.primaryGymName === next.primaryGymName &&
@@ -306,6 +339,29 @@ export const useUserStore = create<UserState>()(
       return { success: false, message: err.message || "Upload failed" };
     }
   },
+
+  updateVerificationDetails: async (payload) => {
+    try {
+      const token = useAuthStore.getState().token;
+      if (!token) throw new Error("Not authenticated");
+      const data = await apiFetch("/api/users/me", {
+        method: "PATCH",
+        token,
+        body: JSON.stringify(payload),
+      });
+      noteProfileMutation();
+      const updated = data?.user || {};
+      set((state) => ({
+        name: updated.name ?? state.name,
+        phone: updated.phone !== undefined ? updated.phone : state.phone,
+        dob: updated.dob !== undefined ? updated.dob : state.dob,
+        address: updated.address !== undefined ? updated.address : state.address,
+      }));
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, message: err?.message || "Could not update details." };
+    }
+  },
 }),
     {
       name: "zonofit_user_state",
@@ -314,9 +370,14 @@ export const useUserStore = create<UserState>()(
         name: state.name,
         email: state.email,
         phone: state.phone,
+        dob: state.dob,
+        address: state.address,
         avatarUrl: state.avatarUrl,
         visitsRemaining: state.visitsRemaining,
         membershipStatus: state.membershipStatus,
+        gymApprovalStatus: state.gymApprovalStatus,
+        gymApprovedAt: state.gymApprovedAt,
+        perVisitRupees: state.perVisitRupees,
         planName: state.planName,
         primaryGymId: state.primaryGymId,
         primaryGymName: state.primaryGymName,
