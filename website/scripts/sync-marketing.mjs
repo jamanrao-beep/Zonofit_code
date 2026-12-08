@@ -14,17 +14,33 @@ if (!existsSync(WEB_DIR)) {
   throw new Error(`Missing website/web directory at ${WEB_DIR}`);
 }
 
+const cleanEnv = { ...process.env };
+delete cleanEnv.NODE_ENV;
+delete cleanEnv.NPM_CONFIG_PRODUCTION;
+delete cleanEnv.npm_config_production;
+delete cleanEnv.NPM_CONFIG_OMIT;
+delete cleanEnv.npm_config_omit;
+
+const tsxCli = join(WEB_DIR, "node_modules", "tsx", "dist", "cli.mjs");
 const hasTools =
   existsSync(join(WEB_DIR, "node_modules", "esbuild")) &&
-  existsSync(join(WEB_DIR, "node_modules", "tsx"));
+  existsSync(tsxCli);
 
 if (!hasTools) {
   console.log("[sync-marketing] Installing website/web build dependencies...");
-  execSync("npm install --no-audit --no-fund", { cwd: WEB_DIR, stdio: "inherit" });
+  execSync("npm install --include=dev --no-audit --no-fund", {
+    cwd: WEB_DIR,
+    stdio: "inherit",
+    env: { ...cleanEnv, NODE_ENV: "development" },
+  });
 }
 
 console.log("[sync-marketing] Building static site from website/web...");
-execSync("npm run build", { cwd: WEB_DIR, stdio: "inherit" });
+execSync(`"${process.execPath}" "${tsxCli}" scripts/build.ts`, {
+  cwd: WEB_DIR,
+  stdio: "inherit",
+  env: cleanEnv,
+});
 
 for (const folder of ["assets", "css", "js", "data"]) {
   const src = join(SITE_DIR, folder);

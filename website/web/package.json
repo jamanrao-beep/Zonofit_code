@@ -17,10 +17,12 @@
     "test": "npm run typecheck && npm run test:security",
     "sync-hosting": "tsx scripts/sync-hosting.ts"
   },
+  "dependencies": {
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0"
+  },
   "devDependencies": {
     "@types/node": "^22.10.0",
-    "esbuild": "^0.25.0",
-    "tsx": "^4.19.0",
     "typescript": "^5.7.0"
   }
 }
