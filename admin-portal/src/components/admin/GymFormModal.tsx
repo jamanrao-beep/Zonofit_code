@@ -115,7 +115,9 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
   const [lat, setLat] = useState(initialData?.lat || 24.5854);
   const [lng, setLng] = useState(initialData?.lng || 73.7125);
   const [contactPhone, setContactPhone] = useState(initialData?.contactPhone || "");
-  const [monthlyPrice, setMonthlyPrice] = useState<number | string>(initialData?.monthlyPrice ?? 3000);
+  const [monthlyPrice, setMonthlyPrice] = useState<number | string>(
+    typeof initialData?.monthlyPrice === "number" && initialData.monthlyPrice > 0 ? initialData.monthlyPrice : ""
+  );
   const [weekdayHours, setWeekdayHours] = useState(initialData?.weekdayHours || "06:00 AM - 10:00 PM");
   const [weekendHours, setWeekendHours] = useState(initialData?.weekendHours || "07:00 AM - 08:00 PM");
 
@@ -352,7 +354,7 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
         lat: Number(lat) || 24.5854,
         lng: Number(lng) || 73.7125,
         contactPhone: contactPhone.trim() || null,
-        monthlyPrice: numericPrice,
+        monthlyPrice: numericPrice > 0 ? numericPrice : null,
         weekdayHours: weekdayHours.trim(),
         weekendHours: weekendHours.trim(),
         facilities,
@@ -947,14 +949,15 @@ export default function GymFormModal({ isOpen, onClose, onSuccess, initialData }
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">
-                  Monthly Membership Cost (M) <span className="text-red-500">*</span>
+                  Monthly Membership Cost (M)
                 </label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-gray-500 text-sm">₹</span>
                   <input
                     type="number"
-                    min="0"
+                    min="1"
                     step="1"
+                    placeholder="Enter the gym's monthly price"
                     value={monthlyPrice}
                     onChange={(e) => {
                       const raw = e.target.value;

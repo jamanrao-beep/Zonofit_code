@@ -200,7 +200,6 @@ export const FALLBACK_NETWORK_GYMS: NetworkGym[] = [
     isVerified: true,
     reviewCount: 128,
     rank: 1,
-    membershipPrice: 3000,
     policies: [
       "Clean athletic footwear & gym apparel mandatory.",
       "Personal workout towel required for equipment contact.",
@@ -271,7 +270,6 @@ export const FALLBACK_NETWORK_GYMS: NetworkGym[] = [
     type: "gym",
     isVerified: true,
     reviewCount: 112,
-    membershipPrice: 3000,
     policies: [
       "Proper gym shoes and clothing compulsory.",
       "Sanitize equipment after every use.",

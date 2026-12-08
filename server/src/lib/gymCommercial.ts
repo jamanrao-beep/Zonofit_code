@@ -19,10 +19,14 @@ export function visitPayoutInr(gym: PayoutGym): number {
     gym.monthlyPrice !== undefined &&
     Number.isFinite(Number(gym.monthlyPrice)) &&
     Number(gym.monthlyPrice) >= 0;
-  const creditCost = Number(gym.creditCost);
-  const monthValue = hasMonthly
-    ? Number(gym.monthlyPrice)
-    : (Number.isFinite(creditCost) && creditCost > 0 ? (creditCost * 10 * 30) / 8 : 3000);
+  let monthValue: number | null = null;
+  if (hasMonthly) {
+    monthValue = Number(gym.monthlyPrice);
+  } else {
+    const creditCost = Number(gym.creditCost);
+    if (Number.isFinite(creditCost) && creditCost > 0) monthValue = (creditCost * 10 * 30) / 8;
+  }
+  if (monthValue === null) return 0;
   return (monthValue / 30) * ((100 - commission) / 100);
 }
 

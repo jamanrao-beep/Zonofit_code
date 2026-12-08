@@ -437,7 +437,11 @@ function AppProfilePreview({ gym }: { gym: any }) {
         <div className="flex flex-wrap gap-6">
           <div>
             <p className="text-xs font-bold uppercase text-gray-500">Monthly price</p>
-            <p className="mt-1 font-bold text-black">₹{Number(gym.monthlyPrice || 0).toLocaleString("en-IN")}</p>
+            <p className="mt-1 font-bold text-black">
+              {typeof gym.monthlyPrice === "number" && gym.monthlyPrice > 0
+                ? `₹${gym.monthlyPrice.toLocaleString("en-IN")}`
+                : "Not set"}
+            </p>
           </div>
           <div>
             <p className="text-xs font-bold uppercase text-gray-500">Credits per visit</p>

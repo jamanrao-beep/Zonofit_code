@@ -16,10 +16,10 @@ export default function BuyCreditsMapScreen() {
   const [selectedGym, setSelectedGym] = useState<any>(null);
   const mapRef = useRef<MapView>(null);
 
-  // Initial region roughly covers the mock gyms in Bengaluru
+  // Initial region defaults to Udaipur before GPS fix
   const initialRegion = {
-    latitude: 12.9352,
-    longitude: 77.6245,
+    latitude: 24.5854,
+    longitude: 73.7125,
     latitudeDelta: 0.1,
     longitudeDelta: 0.1,
   };

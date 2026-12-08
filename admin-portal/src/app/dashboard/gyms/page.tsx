@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Search, CheckCircle, XCircle, TrendingUp, Ban, Check, X, Trash, Plus, Edit3, Shield, Clock } from "lucide-react";
+import { Search, CheckCircle, XCircle, TrendingUp, Ban, Check, X, Trash, Plus, Edit3, Shield, Clock, KeyRound } from "lucide-react";
 import GymFormModal from "@/components/admin/GymFormModal";
+import GymPasswordModal from "@/components/admin/GymPasswordModal";
 import SlotManagerModal from "@/components/admin/SlotManagerModal";
 
 export default function AdminGymsPage() {
@@ -13,6 +14,7 @@ export default function AdminGymsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingGym, setEditingGym] = useState<any>(null);
   const [slotGym, setSlotGym] = useState<any>(null);
+  const [passwordGym, setPasswordGym] = useState<any>(null);
 
   const fetchGyms = async () => {
     try {
@@ -214,8 +216,14 @@ export default function AdminGymsPage() {
                   <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-white p-3 border border-gray-100 text-xs">
                     <div>
                       <div className="text-[10px] font-bold uppercase text-gray-400">Monthly Price</div>
-                      <div className="font-bold text-gray-900 text-sm mt-0.5">₹{gym.monthlyPrice ?? 3000}</div>
-                      <div className="text-[11px] text-emerald-700 font-medium">{gym.creditCost ?? 12} Credits/visit</div>
+                      <div className="font-bold text-gray-900 text-sm mt-0.5">
+                        {typeof gym.monthlyPrice === "number" && gym.monthlyPrice > 0
+                          ? `₹${gym.monthlyPrice.toLocaleString("en-IN")}`
+                          : "Not set"}
+                      </div>
+                      <div className="text-[11px] text-emerald-700 font-medium">
+                        {typeof gym.creditCost === "number" ? `${gym.creditCost} Credits/visit` : "Credits/visit not set"}
+                      </div>
                     </div>
                     <div>
                       <div className="text-[10px] font-bold uppercase text-gray-400">Cap &amp; Bookings</div>
@@ -229,10 +237,19 @@ export default function AdminGymsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 px-2.5 py-1 rounded-lg">
                       {gym.payoutModel === "FIXED_PER_VISIT"
-                        ? `Fixed ₹${gym.payoutFixedPerVisit ?? 80}/visit`
+                        ? (typeof gym.payoutFixedPerVisit === "number"
+                          ? `Fixed ₹${gym.payoutFixedPerVisit}/visit`
+                          : "Fixed payout not set")
                         : `${gym.payoutCommissionRate ?? 20}% Comm.`}
                     </span>
                     <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => setPasswordGym(gym)}
+                        className="p-2 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                        title="Change gym password"
+                      >
+                        <KeyRound size={16} />
+                      </button>
                       <button
                         onClick={() => setSlotGym(gym)}
                         className="p-2 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
@@ -321,8 +338,14 @@ export default function AdminGymsPage() {
                         ) : null}
                       </td>
                       <td className="py-4 px-3 whitespace-nowrap">
-                        <div className="font-bold text-gray-900">₹{gym.monthlyPrice ?? 3000}</div>
-                        <div className="text-xs text-emerald-700 font-medium">{gym.creditCost ?? 12} Credits/visit</div>
+                        <div className="font-bold text-gray-900">
+                          {typeof gym.monthlyPrice === "number" && gym.monthlyPrice > 0
+                            ? `₹${gym.monthlyPrice.toLocaleString("en-IN")}`
+                            : "Not set"}
+                        </div>
+                        <div className="text-xs text-emerald-700 font-medium">
+                          {typeof gym.creditCost === "number" ? `${gym.creditCost} Credits/visit` : "Credits/visit not set"}
+                        </div>
                       </td>
                       <td className="py-4 px-3 whitespace-nowrap">
                         {gym.cappingMode === "PER_SLOT" ? (
@@ -338,7 +361,9 @@ export default function AdminGymsPage() {
                       <td className="py-4 px-3 whitespace-nowrap">
                         {gym.payoutModel === "FIXED_PER_VISIT" ? (
                           <span className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2.5 py-1 rounded-lg inline-block">
-                            Fixed ₹{gym.payoutFixedPerVisit ?? 80}/visit
+                            {typeof gym.payoutFixedPerVisit === "number"
+                              ? `Fixed ₹${gym.payoutFixedPerVisit}/visit`
+                              : "Fixed payout not set"}
                           </span>
                         ) : (
                           <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-100 px-2.5 py-1 rounded-lg inline-block">
@@ -362,6 +387,13 @@ export default function AdminGymsPage() {
                       </td>
                       <td className="py-4 pl-3 whitespace-nowrap">
                         <div className="flex justify-end gap-1.5">
+                          <button
+                            onClick={() => setPasswordGym(gym)}
+                            className="p-2 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                            title="Change gym password"
+                          >
+                            <KeyRound size={16} />
+                          </button>
                           <button
                             onClick={() => setSlotGym(gym)}
                             className="p-2 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
@@ -453,6 +485,11 @@ export default function AdminGymsPage() {
         gym={slotGym}
         onClose={() => setSlotGym(null)}
         onSaved={fetchGyms}
+      />
+      <GymPasswordModal
+        key={passwordGym?.id || "closed"}
+        gym={passwordGym}
+        onClose={() => setPasswordGym(null)}
       />
     </div>
   );

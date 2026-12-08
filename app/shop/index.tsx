@@ -62,16 +62,20 @@ export default function ShopHomeScreen() {
   const primaryGym = primaryGymName || membershipGymName || user?.primaryGym || selectedGymName || "";
   const cycleNumber = membershipInfo?.cycleNumber || 1;
   const includedVisits = (cycleNumber > 4 || membershipInfo?.mandatoryVisits === 15) ? 15 : 10;
-  const planCostCredits = Math.round(
-    ((membershipInfo as any)?.priceINR ||
-      (membershipInfo as any)?.planPriceINR ||
-      membershipInfo?.gymMonthlyPrice ||
-      primaryGymMonthlyPrice ||
-      1500) / 10
-  );
-  const hasEnoughCredits = !isGuest && credits >= planCostCredits;
-  const creditShortfall = Math.max(0, planCostCredits - (isGuest ? 0 : credits));
-  const fillPercent = planCostCredits > 0 ? Math.min(100, Math.round(((isGuest ? 0 : credits) / planCostCredits) * 100)) : 0;
+  const resolvedMonthlyPriceInr =
+    (membershipInfo as any)?.priceINR ||
+    (membershipInfo as any)?.planPriceINR ||
+    membershipInfo?.gymMonthlyPrice ||
+    primaryGymMonthlyPrice ||
+    0;
+  const hasPlanPrice = resolvedMonthlyPriceInr > 0;
+  const planCostCredits = hasPlanPrice ? Math.round(resolvedMonthlyPriceInr / 10) : 0;
+  const hasEnoughCredits = !isGuest && hasPlanPrice && credits >= planCostCredits;
+  const creditShortfall = hasPlanPrice ? Math.max(0, planCostCredits - (isGuest ? 0 : credits)) : 0;
+  const fillPercent =
+    hasPlanPrice && planCostCredits > 0
+      ? Math.min(100, Math.round(((isGuest ? 0 : credits) / planCostCredits) * 100))
+      : 0;
   const gymDisplayName = primaryGym || "Your Primary Gym";
   const q = search.trim().toLowerCase();
   const matchesSearch = products.filter((product) => {
@@ -195,7 +199,9 @@ export default function ShopHomeScreen() {
                 </View>
                 <View style={{ alignItems: "flex-end" }}>
                   <Text style={heroStyles.crSmall}>Monthly plan</Text>
-                  <Text style={heroStyles.crCostVal}>{planCostCredits} credits</Text>
+                  <Text style={heroStyles.crCostVal}>
+                    {hasPlanPrice ? `${planCostCredits} credits` : "Select gym"}
+                  </Text>
                 </View>
               </View>
 
@@ -206,7 +212,14 @@ export default function ShopHomeScreen() {
 
               {/* Dynamic Note */}
               <View style={heroStyles.note}>
-                {hasEnoughCredits ? (
+                {!hasPlanPrice ? (
+                  <>
+                    <Ionicons name="information-circle-outline" size={15} color="#A7F3D0" />
+                    <Text style={heroStyles.noteText}>
+                      Choose a primary gym to see your renewal credits requirement.
+                    </Text>
+                  </>
+                ) : hasEnoughCredits ? (
                   <>
                     <Ionicons name="checkmark-circle" size={15} color="#6BCB77" />
                     <Text style={heroStyles.noteText}>

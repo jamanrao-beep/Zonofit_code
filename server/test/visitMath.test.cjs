@@ -77,10 +77,11 @@ test("city state inference maps Udaipur to Rajasthan and Mumbai to Maharashtra",
   assert.equal(inferStateFromCity(""), "Rajasthan");
 });
 
-test("visitPayoutInr honors 0 and 500 monthlyPrice instead of falling back to 3000", () => {
+test("visitPayoutInr uses the stored monthly price and does not invent one", () => {
   assert.equal(visitPayoutInr({ monthlyPrice: 0, creditCost: 0, payoutCommissionRate: 20 }), 0);
   assert.equal(Math.round(visitPayoutInr({ monthlyPrice: 500, payoutCommissionRate: 20 }) * 100) / 100, 13.33);
-  assert.equal(visitPayoutInr({ monthlyPrice: null, creditCost: 0 }), 80);
+  assert.equal(visitPayoutInr({ monthlyPrice: null, creditCost: 0 }), 0);
+  assert.equal(visitPayoutInr({}), 0);
 });
 
 test("cycleMembershipAllocation matches frontend breakdown rounding across cycles and edge prices", () => {

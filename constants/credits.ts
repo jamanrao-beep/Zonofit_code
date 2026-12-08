@@ -59,7 +59,7 @@ export interface MembershipPricingBreakdown {
  * - Wallet Credits = Remaining Wallet Allocation / 10 (1 Credit = ₹10 nominal)
  */
 export function calculateMembershipBreakdown(
-  membershipPrice: number = 3000,
+  membershipPrice: number,
   cycleNumber: number = 1
 ): MembershipPricingBreakdown {
   const M = Math.max(0, Math.round(membershipPrice));
@@ -114,7 +114,7 @@ export function calculateMembershipBreakdown(
  * - Extra ZonoFit Gross Spread = E × (U - G)
  */
 export function calculateExtraVisitsBreakdown(
-  membershipPrice: number = 3000,
+  membershipPrice: number,
   eligibleCompletedVisits: number = 0,
   cycleNumber: number = 1
 ) {

@@ -41,7 +41,7 @@ export default function WelcomeScreen() {
       year: "numeric",
     });
   })();
-  const nextVisitsCount = params.nextVisits || params.visits || "10";
+  const nextVisitsCount = params.nextVisits || params.visits || "";
 
   // Dynamic variable credits: strictly reflect the exact credits allocated/remaining
   const resolvedCredits = params.credits !== undefined && params.credits !== ""
@@ -83,7 +83,7 @@ export default function WelcomeScreen() {
           </Text>
           <Text style={styles.subtitle}>
             {isScheduledRenewal
-              ? `Your current visits stay active until expiry. Next ${nextVisitsCount} visits start on ${scheduledDateLabel || "your renewal date"}.`
+              ? `Your current visits stay active until expiry. Next ${nextVisitsCount ? `${nextVisitsCount} visits` : "visits"} start on ${scheduledDateLabel || "your renewal date"}.`
               : "Your membership is now active."}
           </Text>
           
@@ -116,7 +116,9 @@ export default function WelcomeScreen() {
                 </Text>
                 <Text style={styles.cardDetail}>
                   {isScheduledRenewal
-                    ? `0 / ${nextVisitsCount} completed · ${nextVisitsCount} visits left`
+                    ? nextVisitsCount
+                      ? `0 / ${nextVisitsCount} completed · ${nextVisitsCount} visits left`
+                      : "Visits reset when this cycle starts"
                     : displayPlan}
                 </Text>
               </View>
