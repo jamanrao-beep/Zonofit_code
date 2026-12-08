@@ -30,7 +30,38 @@ export const SHARED = {
 
   footer: {
     tagline: 'Gym fees,\n*never wasted.*',
-    findLink: 'Find a gym',
+    description:
+      'Commit monthly at your primary gym. Unused days turn into credits you can use across partner gyms, products, and recovery.',
+    columns: [
+      {
+        title: 'Explore',
+        links: [
+          { label: 'Find a gym', href: '/find-gym' },
+          { label: 'How it works', href: '/#how' },
+          { label: 'Why credits', href: '/#credits' },
+          { label: 'Credit calculator', href: '/#calc' },
+          { label: 'FAQ', href: '/#faq' },
+        ],
+      },
+      {
+        title: 'Company',
+        links: [
+          { label: 'Partner with us', href: '/#partner' },
+          { label: 'Plans & pricing', href: 'https://zonofit.com/plans' },
+          { label: 'Partner agreement', href: 'https://zonofit.com/partner-agreement' },
+          { label: 'Contact & support', href: 'https://zonofit.com/support' },
+        ],
+      },
+      {
+        title: 'Legal',
+        links: [
+          { label: 'Privacy policy', href: 'https://zonofit.com/privacy-policy' },
+          { label: 'Terms & conditions', href: 'https://zonofit.com/terms-and-conditions' },
+          { label: 'Refund policy', href: 'https://zonofit.com/refund-policy' },
+          { label: 'Delete account', href: 'https://zonofit.com/delete-account' },
+        ],
+      },
+    ],
     instagramLabel: 'ZonoFit on Instagram',
     whatsappLabel: 'Chat with ZonoFit on WhatsApp',
   },

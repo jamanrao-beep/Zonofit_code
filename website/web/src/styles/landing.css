@@ -7,7 +7,7 @@
 .hero { padding: 36px 0 0; overflow: hidden; position: relative; text-align: center; }
 .tag { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--muted); background: #fff; border: 1px solid var(--line); padding: 7px 14px; border-radius: 999px; }
 .tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
-.hero h1 { font-size: clamp(52px, 11vw, 124px); margin: 22px auto 0; max-width: 1000px; }
+.hero h1 { font-size: clamp(42px, 11vw, 124px); margin: 22px auto 0; max-width: 1000px; }
 .hero h1 .line { display: block; overflow: hidden; padding-bottom: .08em; }
 .hero h1 .line > span { display: inline-block; animation: rise 1s var(--ease-out) both; }
 .hero h1 .line:nth-child(2) > span { animation-delay: .12s; }
@@ -248,6 +248,14 @@
   .ctas .play { height: 52px; padding: 0 12px 0 10px; gap: 7px; }
   .ctas .play svg { width: 20px; height: 20px; }
   .ctas .play b { font-size: 14px; }
+  .calc { padding: 40px 0 30px; border-radius: 30px; }
+  .calc .h2 { font-size: clamp(28px, 7.2vw, 36px); max-width: 70%; }
+  .calc-box { padding: 20px; }
+  .days { font-size: clamp(56px, 15vw, 72px); }
+  .res > div { padding: 14px; }
+  .res span { white-space: normal; }
+  .tiles { gap: 10px; }
+  .tile { min-height: 225px; padding: 18px 14px 0; }
 }
 @media (max-width: 359px) { .ctas { flex-wrap: wrap; } }
 

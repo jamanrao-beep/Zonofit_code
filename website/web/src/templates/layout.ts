@@ -101,21 +101,35 @@ export function footer(): Safe {
 <footer class="footer on-dark">
   <div class="wrap">
     <div class="footer-grid">
-      <div>
+      <div class="footer-brand">
         <a class="brand" href="/" aria-label="${SITE.name} home"><img src="/assets/brand/logo-96.webp" width="34" height="34" alt="">${SITE.name}</a>
         <p class="footer-tag">${rich(f.tagline)}</p>
+        <p class="footer-desc">${f.description}</p>
         <div class="social">
           <a class="icon-btn" href="${LINKS.instagram}" ${EXT} aria-label="${f.instagramLabel} (@${SITE.contact.instagramHandle})"><svg aria-hidden="true"><use href="#i-ig"/></svg></a>
           <a class="icon-btn" href="${LINKS.whatsapp}" ${EXT} aria-label="${f.whatsappLabel}"><svg aria-hidden="true"><use href="#i-wa"/></svg></a>
           ${playBadge()}
         </div>
       </div>
-      <nav class="footer-links" aria-label="Footer">
-        <a href="${LINKS.find()}">${f.findLink}</a>
-        ${SITE.policyLinks.map(l => html`<a href="${l.href}">${l.label}</a>`)}
-      </nav>
+      <div class="footer-cols">
+        ${f.columns.map(
+          col => html`<nav class="footer-col" aria-label="${col.title}">
+            <p class="footer-col-title">${col.title}</p>
+            <ul>
+              ${col.links.map(l => html`<li><a href="${l.href}">${l.label}</a></li>`)}
+            </ul>
+          </nav>`
+        )}
+      </div>
     </div>
-    <p class="copy">© <span data-year>${new Date().getFullYear()}</span> ${SITE.name} · ${SITE.contact.location} · WhatsApp ${SITE.contact.whatsappDisplay}</p>
+    <div class="footer-bottom">
+      <p class="copy">© <span data-year>${new Date().getFullYear()}</span> ${SITE.name} · ${SITE.contact.location}</p>
+      <div class="footer-meta">
+        <a href="${LINKS.whatsapp}" ${EXT}>WhatsApp ${SITE.contact.whatsappDisplay}</a>
+        <span aria-hidden="true">·</span>
+        <a href="${LINKS.instagram}" ${EXT}>@${SITE.contact.instagramHandle}</a>
+      </div>
+    </div>
   </div>
 </footer>
 <div class="sticky-wa" data-sticky-wa>${whatsappButton(SHARED.buttons.chatWhatsapp)}</div>`;
