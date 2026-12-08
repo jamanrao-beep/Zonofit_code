@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { 
   View, 
   Text, 
@@ -20,25 +20,105 @@ import { useAddressStore } from "@/store/useAddressStore";
 import { useCreditsStore } from "@/store/useCreditsStore";
 import { useUserStore } from "@/store/useUserStore";
 import DeliveryAddressModal from "@/components/DeliveryAddressModal";
-import {
-  CREDIT_CASH_VALUE,
-  calculateMembershipBreakdown,
-  calculateRepurchaseCreditDiscount,
-} from "@/constants/credits";
+import { CREDIT_CASH_VALUE, CREDIT_FITNESS_VALUE } from "@/constants/credits";
 import { apiFetch } from "@/lib/api";
 import { ackBack } from "@/lib/tapAck";
 import { afterPaint } from "@/lib/afterPaint";
 import { usePatientHint } from "@/lib/usePatientHint";
 
-type AppliedCreatorCode = {
-  code: string;
-  creatorName: string;
+type MembershipOffer = {
   billPaise: number;
+  launchCode: string | null;
+  launchPercent: number;
+  launchDiscountPaise: number;
+  creatorName: string | null;
+  code: string | null;
   discountPaise: number;
+  discountPercent: number;
   waiverPaise: number;
   chargePaise: number;
-  discountPercent: number;
+  friendNote: string | null;
+  mandatoryVisits: number;
+  perVisitRupees: number;
+  visitAllocationPaise: number;
+  creditsToGrant: number;
+  redeemCredits: number;
+  creditDiscountPaise: number;
+  remainingCredits: number;
+  netPayablePaise: number;
 };
+
+function wholeNumber(value: unknown): number | null {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(n) ? n : null;
+}
+
+function readOffer(quote: any): MembershipOffer {
+  const billPaise = wholeNumber(quote?.billPaise);
+  const chargePaise = wholeNumber(quote?.chargePaise);
+  const netPayablePaise = wholeNumber(quote?.netPayablePaise);
+  const visitAllocationPaise = wholeNumber(quote?.visitAllocationPaise);
+  const mandatoryVisits = wholeNumber(quote?.mandatoryVisits);
+  const creditsToGrant = wholeNumber(quote?.creditsToGrant);
+  const redeemCredits = wholeNumber(quote?.redeemCredits);
+  const creditDiscountPaise = wholeNumber(quote?.creditDiscountPaise);
+  const remainingCredits = wholeNumber(quote?.remainingCredits);
+  const launchDiscountPaise = wholeNumber(quote?.launchDiscountPaise) ?? 0;
+  const discountPaise = wholeNumber(quote?.discountPaise) ?? 0;
+  const waiverPaise = wholeNumber(quote?.waiverPaise) ?? 0;
+  const perVisitRupees = Number(quote?.perVisitRupees);
+  if (
+    billPaise === null || billPaise < 100 ||
+    chargePaise === null || chargePaise < 0 ||
+    netPayablePaise === null || netPayablePaise < 0 ||
+    visitAllocationPaise === null || visitAllocationPaise < 0 ||
+    mandatoryVisits === null || mandatoryVisits <= 0 ||
+    creditsToGrant === null || creditsToGrant < 0 ||
+    redeemCredits === null || redeemCredits < 0 ||
+    creditDiscountPaise === null || creditDiscountPaise < 0 ||
+    remainingCredits === null || remainingCredits < 0 ||
+    !Number.isFinite(perVisitRupees) || perVisitRupees < 0
+  ) {
+    throw new Error("Could not load the membership price.");
+  }
+  const expectedCharge = Math.max(0, billPaise - launchDiscountPaise - discountPaise - waiverPaise);
+  if (chargePaise !== expectedCharge || netPayablePaise !== chargePaise - creditDiscountPaise) {
+    throw new Error("Could not load the membership price.");
+  }
+  if (netPayablePaise > 0 && netPayablePaise < 100) {
+    throw new Error("Could not load the membership price.");
+  }
+  return {
+    billPaise,
+    launchCode: quote?.launchCode ? String(quote.launchCode) : null,
+    launchPercent: Number(quote?.launchPercent || 0),
+    launchDiscountPaise,
+    creatorName: quote?.creatorName ? String(quote.creatorName) : null,
+    code: quote?.code ? String(quote.code) : null,
+    discountPaise,
+    discountPercent: Number(quote?.discountPercent || 0),
+    waiverPaise,
+    chargePaise,
+    friendNote: quote?.friendNote ? String(quote.friendNote) : null,
+    mandatoryVisits,
+    perVisitRupees,
+    visitAllocationPaise,
+    creditsToGrant,
+    redeemCredits,
+    creditDiscountPaise,
+    remainingCredits,
+    netPayablePaise,
+  };
+}
+
+function rupeesLabel(amount: number): string {
+  const rounded = Math.round(amount * 100) / 100;
+  const whole = Math.abs(rounded - Math.round(rounded)) < 0.001;
+  return rounded.toLocaleString("en-IN", {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 function rupeesFromPaise(paise: number): string {
   const whole = paise % 100 === 0;
@@ -69,8 +149,8 @@ export default function OrderSummaryScreen() {
 
   const { completeOnboarding, loading, token, user, isOnboarded } = useAuthStore();
   const { selectedGymName, selectedGymId } = useGuestStore();
-  const { primaryGymName, primaryGymId, primaryGymMonthlyPrice, fetchProfile } = useUserStore();
-  const { credits, membershipInfo, fetchWallet } = useCreditsStore();
+  const { primaryGymName, primaryGymId, fetchProfile } = useUserStore();
+  const { membershipInfo, fetchWallet } = useCreditsStore();
   const selectedAddress = useAddressStore((state) => {
     if (state.selectedAddressId) {
       const found = state.addresses.find((a) => a.id === state.selectedAddressId);
@@ -82,13 +162,14 @@ export default function OrderSummaryScreen() {
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [codeDraft, setCodeDraft] = useState("");
-  const [appliedCode, setAppliedCode] = useState<AppliedCreatorCode | null>(null);
+  const [offer, setOffer] = useState<MembershipOffer | null>(null);
+  const offerSeq = useRef(0);
   const [codeError, setCodeError] = useState<string | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [repricing, setRepricing] = useState(false);
   const [applyingCode, setApplyingCode] = useState(false);
-  const [gymFetchDone, setGymFetchDone] = useState(false);
   const [liveGym, setLiveGym] = useState<{
     name?: string;
-    monthlyPrice?: number;
     address?: string;
     city?: string;
     landmark?: string;
@@ -116,11 +197,9 @@ export default function OrderSummaryScreen() {
   useEffect(() => {
     if (!currentGymId) {
       setLiveGym(null);
-      setGymFetchDone(false);
       return;
     }
     let cancelled = false;
-    setGymFetchDone(false);
     apiFetch(`/api/gyms/${encodeURIComponent(currentGymId)}`, { silent: true })
       .then((data) => {
         if (cancelled || !data?.id) return;
@@ -132,17 +211,13 @@ export default function OrderSummaryScreen() {
           null;
         setLiveGym({
           name: typeof data.name === "string" ? data.name : undefined,
-          monthlyPrice: typeof data.monthlyPrice === "number" && data.monthlyPrice >= 0 ? data.monthlyPrice : undefined,
           address: typeof data.address === "string" ? data.address : undefined,
           city: typeof data.city === "string" ? data.city : undefined,
           landmark: typeof data.landmark === "string" ? data.landmark : undefined,
           image: resolvedImg,
         });
       })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setGymFetchDone(true);
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -172,80 +247,88 @@ export default function OrderSummaryScreen() {
     "Partner Gym";
   const gymImage = liveGym?.image || null;
 
-  // Dynamic formula calculation for any membership price and cycle
-  // Months 1-4: 10 mandatory visits | Months 5-12: 15 mandatory visits
-  const currentCycle = isFirstTime ? 1 : ((membershipInfo?.cycleNumber || 1) + (isRepurchaseMode ? 1 : 0));
-  const quotedBillInr = typeof appliedCode?.billPaise === "number" && appliedCode.billPaise >= 0 ? Math.round(appliedCode.billPaise / 100) : undefined;
-  const parsedParamPrice = params.price !== undefined && params.price !== "" && Number.isFinite(Number(params.price)) && Number(params.price) >= 0 ? Number(params.price) : undefined;
-  const storeMembershipPrice =
-    typeof membershipInfo?.gymMonthlyPrice === "number" && membershipInfo.gymMonthlyPrice >= 0
-      ? membershipInfo.gymMonthlyPrice
-      : undefined;
-  const userStoreMonthlyPrice =
-    typeof primaryGymMonthlyPrice === "number" && primaryGymMonthlyPrice >= 0
-      ? primaryGymMonthlyPrice
-      : undefined;
-  const resolvedGymPrice =
-    quotedBillInr ??
-    liveGym?.monthlyPrice ??
-    parsedParamPrice ??
-    storeMembershipPrice ??
-    userStoreMonthlyPrice;
-  const isPriceLoading = resolvedGymPrice === undefined && Boolean(currentGymId) && !gymFetchDone;
-  const gymPrice = resolvedGymPrice ?? 3000;
-  const breakdown = calculateMembershipBreakdown(gymPrice, currentCycle);
-  const membershipTotal = breakdown.membershipTotal;
-  const mandatoryVisitsCount = params.mandatoryVisits ? Number(params.mandatoryVisits) : breakdown.mandatoryVisitsCount;
-  const mandatoryVisitPerUnit = breakdown.mandatoryVisitPerUnit;
-  const mandatoryVisitsCost = params.mandatoryVisits
-    ? Math.round(mandatoryVisitsCount * mandatoryVisitPerUnit * 100) / 100
-    : breakdown.userMandatoryAllocation;
-  const walletCreditsValue = Math.max(0, Math.round((membershipTotal - mandatoryVisitsCost) * 100) / 100);
-  const walletCreditsCount = Math.round(walletCreditsValue / 10);
+  const quotedGymName =
+    liveGym?.name ||
+    (typeof params.gymName === "string" ? params.gymName : "") ||
+    membershipInfo?.gymName ||
+    primaryGymName ||
+    selectedGymName ||
+    "";
+  const showMoney = Boolean(offer) && !repricing;
 
-  const beforeCreditINR = appliedCode ? appliedCode.chargePaise / 100 : membershipTotal;
-  const creditDiscount = isRepurchaseMode && credits > 0 && beforeCreditINR > 1
-    ? calculateRepurchaseCreditDiscount(beforeCreditINR, credits)
-    : { creditsUsed: 0, discountINR: 0, netPayableINR: beforeCreditINR, remainingCreditsAfter: credits };
-  const finalPayableAmount = creditDiscount.netPayableINR;
-
-  const applyCreatorCode = () => {
-    const typed = codeDraft.trim();
-    if (!typed || applyingCode) return;
+  const loadOffer = async (creatorCode?: string) => {
     if (!token || token.startsWith("mock_")) {
-      setCodeError("Sign in with your phone number before using a creator code.");
+      setOffer(null);
+      setQuoteError("Sign in with your phone number before paying.");
       return;
     }
     const gymId = params.gymId || currentGymId;
     if (!gymId) {
-      setCodeError("Choose a gym before using a creator code.");
+      setOffer(null);
+      setQuoteError("Choose a gym before paying.");
+      return;
+    }
+    const seq = ++offerSeq.current;
+    try {
+      const quote = await apiFetch("/api/membership/quote", {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          primaryGymId: gymId,
+          ...(quotedGymName ? { gymName: quotedGymName } : {}),
+          ...(creatorCode ? { creatorCode } : {}),
+        }),
+      });
+      if (seq !== offerSeq.current) return;
+      const next = readOffer(quote);
+      setOffer(next);
+      setQuoteError(null);
+      return next;
+    } catch (err: unknown) {
+      if (seq !== offerSeq.current) return;
+      if (!creatorCode) {
+        setOffer(null);
+        setQuoteError(errorMessage(err, "Could not load the membership price."));
+      }
+      throw err;
+    } finally {
+      if (seq === offerSeq.current) setRepricing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!token || token.startsWith("mock_") || !currentGymId) {
+      setOffer(null);
+      return;
+    }
+    setOffer(null);
+    setQuoteError(null);
+    loadOffer().catch(() => {});
+    // The saved launch discount and free month should appear before a code is typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, currentGymId]);
+
+  const applyOfferCode = () => {
+    const typed = codeDraft.trim();
+    if (!typed || applyingCode) return;
+    if (!token || token.startsWith("mock_")) {
+      setCodeError("Sign in with your phone number before using a code.");
+      return;
+    }
+    const gymId = params.gymId || currentGymId;
+    if (!gymId) {
+      setCodeError("Choose a gym before using a code.");
       return;
     }
     setApplyingCode(true);
     setCodeError(null);
     void (async () => {
       try {
-        const quote = await apiFetch("/api/membership/creator-code", {
-          method: "POST",
-          token,
-          body: JSON.stringify({
-            primaryGymId: gymId,
-            gymName: displayGymName,
-            creatorCode: typed,
-          }),
-        });
-        setAppliedCode({
-          code: String(quote?.code || typed),
-          creatorName: String(quote?.creatorName || "Creator"),
-          billPaise: Number(quote?.billPaise || 0),
-          discountPaise: Number(quote?.discountPaise || 0),
-          waiverPaise: Number(quote?.waiverPaise || 0),
-          chargePaise: Number(quote?.chargePaise || 0),
-          discountPercent: Number(quote?.discountPercent || 10),
-        });
+        const next = await loadOffer(typed);
+        if (!next) return;
+        setCodeDraft("");
       } catch (err: unknown) {
-        setAppliedCode(null);
-        setCodeError(errorMessage(err, "Could not apply that creator code."));
+        setCodeError(errorMessage(err, "Could not apply that code."));
       } finally {
         setApplyingCode(false);
       }
@@ -253,9 +336,9 @@ export default function OrderSummaryScreen() {
   };
 
   const handleProceed = () => {
-    if (isProcessing || applyingCode) return;
-    if (codeDraft.trim() && !appliedCode) {
-      Alert.alert("Creator code", "Apply the creator code, or clear it, before you pay.");
+    if (isProcessing || applyingCode || repricing || !offer) return;
+    if (codeDraft.trim()) {
+      Alert.alert("Offer code", "Apply the code, or clear it, before you pay.");
       return;
     }
     if (!selectedAddress) {
@@ -270,11 +353,37 @@ export default function OrderSummaryScreen() {
       return;
     }
 
+    const shown = offer;
     setIsProcessing(true);
     afterPaint(() => {
       void (async () => {
         try {
-          const city = liveGym?.city || membershipInfo?.gymCity || params.city || selectedAddress?.city || "Udaipur";
+          const fresh = await loadOffer(shown.code || undefined);
+          if (!fresh) {
+            Alert.alert("Price unavailable", "Could not load the membership price.");
+            return;
+          }
+          const priceMoved =
+            fresh.netPayablePaise !== shown.netPayablePaise ||
+            fresh.billPaise !== shown.billPaise ||
+            fresh.mandatoryVisits !== shown.mandatoryVisits ||
+            fresh.creditsToGrant !== shown.creditsToGrant ||
+            fresh.creditDiscountPaise !== shown.creditDiscountPaise ||
+            fresh.launchDiscountPaise !== shown.launchDiscountPaise ||
+            fresh.discountPaise !== shown.discountPaise ||
+            fresh.waiverPaise !== shown.waiverPaise;
+          if (priceMoved) {
+            Alert.alert("Price updated", "The membership amount changed. Review it, then continue.");
+            return;
+          }
+
+          const city =
+            liveGym?.city ||
+            membershipInfo?.gymCity ||
+            selectedAddress?.city ||
+            (typeof params.city === "string" ? params.city : "") ||
+            user?.city ||
+            "";
           const targetGymId = params.gymId || currentGymId;
           if (!targetGymId) {
             Alert.alert("Select a gym", "Please choose your primary gym before checking out.");
@@ -282,36 +391,29 @@ export default function OrderSummaryScreen() {
           }
 
           const paid = await completeOnboarding(city, targetGymId, "Monthly", {
-            price: membershipTotal,
-            visits: mandatoryVisitsCount,
-            credits: walletCreditsCount,
-            gymName: displayGymName,
-            cycleNumber: currentCycle,
+            ...(quotedGymName ? { gymName: quotedGymName } : {}),
             address: selectedAddress ? `${selectedAddress.flatHouse}, ${selectedAddress.areaStreet}` : undefined,
-            city: selectedAddress?.city || city,
+            ...(selectedAddress?.city || city ? { city: selectedAddress?.city || city } : {}),
             state: selectedAddress?.state,
             pincode: selectedAddress?.pincode,
-            ...(appliedCode ? { creatorCode: appliedCode.code } : {}),
+            ...(fresh.code ? { creatorCode: fresh.code } : {}),
           });
           if (token) {
             await fetchWallet(token, { force: true });
           }
 
+          const grantedVisits = paid?.nextVisits ?? fresh.mandatoryVisits;
           router.replace({
             pathname: "/onboarding/welcome",
             params: {
-              credits: String(
-                typeof paid?.newCreditBalance === "number"
-                  ? paid.newCreditBalance
-                  : (isRepurchaseMode ? creditDiscount.remainingCreditsAfter + walletCreditsCount : walletCreditsCount)
-              ),
+              credits: typeof paid?.newCreditBalance === "number" ? String(paid.newCreditBalance) : "",
               gymName: displayGymName,
-              visits: String(paid?.nextVisits || mandatoryVisitsCount),
-              price: String(finalPayableAmount),
+              visits: String(grantedVisits),
+              price: String(fresh.netPayablePaise / 100),
               orderId: paid?.orderId || "",
               scheduledStartDate: paid?.scheduledStartDate || "",
-              nextVisits: String(paid?.nextVisits || mandatoryVisitsCount),
-              redeemedCredits: String(creditDiscount.creditsUsed || 0),
+              nextVisits: String(grantedVisits),
+              redeemedCredits: String(fresh.redeemCredits || 0),
             },
           } as any);
         } catch (e: any) {
@@ -393,8 +495,9 @@ export default function OrderSummaryScreen() {
             <View>
               <Text style={styles.planTitle}>Monthly Membership</Text>
               <Text style={styles.planPrice}>
-                {isPriceLoading ? "…" : `₹${membershipTotal.toLocaleString("en-IN")}`}
+                {showMoney && offer ? `₹${rupeesFromPaise(offer.billPaise)}` : "…"}
               </Text>
+              {quoteError ? <Text style={styles.creatorError}>{quoteError}</Text> : null}
             </View>
             <View style={styles.durationBadge}>
               <Text style={styles.durationBadgeText}>1 Month</Text>
@@ -420,15 +523,15 @@ export default function OrderSummaryScreen() {
               <View style={styles.breakdownDetails}>
                 <Text style={styles.breakdownItemTitle}>Mandatory Visits</Text>
                 <Text style={styles.breakdownItemSub}>
-                  {mandatoryVisitsCount} visits (per month)
+                  {showMoney && offer ? `${offer.mandatoryVisits} visits (per month)` : "…"}
                 </Text>
               </View>
               <View style={styles.breakdownPriceCol}>
                 <Text style={styles.breakdownItemPrice}>
-                  {isPriceLoading ? "…" : `₹${mandatoryVisitsCost.toLocaleString("en-IN")}`}
+                  {showMoney && offer ? `₹${rupeesFromPaise(offer.visitAllocationPaise)}` : "…"}
                 </Text>
                 <Text style={styles.breakdownPriceSub}>
-                  {isPriceLoading ? "(loading…)" : `(₹${mandatoryVisitPerUnit} per visit)`}
+                  {showMoney && offer ? `(₹${rupeesLabel(offer.perVisitRupees)} per visit)` : "(loading…)"}
                 </Text>
               </View>
             </View>
@@ -443,14 +546,14 @@ export default function OrderSummaryScreen() {
               <View style={styles.breakdownDetails}>
                 <Text style={styles.breakdownItemTitle}>Wallet Credits</Text>
                 <Text style={styles.breakdownItemSub}>
-                  {isPriceLoading ? "Calculating credits…" : `${walletCreditsCount} credits (added to your wallet)`}
+                  {showMoney && offer ? `${offer.creditsToGrant} credits (added to your wallet)` : "Calculating credits…"}
                 </Text>
               </View>
               <View style={styles.breakdownPriceCol}>
                 <Text style={styles.breakdownItemPrice}>
-                  {isPriceLoading ? "…" : `₹${walletCreditsValue.toLocaleString("en-IN")}`}
+                  {showMoney && offer ? `₹${(offer.creditsToGrant * CREDIT_FITNESS_VALUE).toLocaleString("en-IN")}` : "…"}
                 </Text>
-                <Text style={styles.breakdownPriceSub}>(₹10 per credit)</Text>
+                <Text style={styles.breakdownPriceSub}>(₹{CREDIT_FITNESS_VALUE} per credit)</Text>
               </View>
             </View>
 
@@ -460,26 +563,31 @@ export default function OrderSummaryScreen() {
             <View style={styles.totalValueRow}>
               <Text style={styles.totalValueLabel}>Total Membership Value</Text>
               <Text style={styles.totalValueAmount}>
-                {isPriceLoading ? "…" : `₹${membershipTotal.toLocaleString("en-IN")}`}
+                {showMoney && offer ? `₹${rupeesFromPaise(offer.billPaise)}` : "…"}
               </Text>
             </View>
           </View>
         </View>
 
         <View style={styles.creatorCard}>
-          <Text style={styles.sectionTitle}>Creator code</Text>
-          <Text style={styles.creatorHint}>Use a code from a ZonoFit creator to unlock your discount on this membership.</Text>
+          <Text style={styles.sectionTitle}>Offer code</Text>
+          <Text style={styles.creatorHint}>
+            Use a creator code, a Lucky Challenge code, or a launch code. A friend's invite is saved for them and does not cut this bill.
+          </Text>
           <View style={styles.creatorRow}>
             <TextInput
               value={codeDraft}
               onChangeText={(value) => {
                 setCodeDraft(value.toUpperCase());
-                setAppliedCode(null);
                 setCodeError(null);
+                if (offer?.code) {
+                  setRepricing(true);
+                  void loadOffer().catch(() => {});
+                }
               }}
               autoCapitalize="characters"
               autoCorrect={false}
-              placeholder="Enter creator code"
+              placeholder="Enter creator or offer code"
               placeholderTextColor="#9CA3AF"
               style={{
                 flex: 1,
@@ -496,7 +604,7 @@ export default function OrderSummaryScreen() {
               }}
             />
             <Pressable
-              onPress={applyCreatorCode}
+              onPress={applyOfferCode}
               disabled={applyingCode || !codeDraft.trim()}
               style={[styles.applyButton, (applyingCode || !codeDraft.trim()) && styles.applyButtonDisabled]}
             >
@@ -507,11 +615,17 @@ export default function OrderSummaryScreen() {
               )}
             </Pressable>
           </View>
-          {appliedCode ? (
+          {offer?.code && !repricing ? (
             <Text style={styles.creatorApplied}>
-              {appliedCode.creatorName} · {appliedCode.code} · {appliedCode.discountPercent}% off
+              {offer.creatorName ? `${offer.creatorName} · ` : ""}{offer.code} · {offer.discountPercent}% off
             </Text>
           ) : null}
+          {offer?.launchCode && offer.launchDiscountPaise > 0 ? (
+            <Text style={styles.creatorApplied}>
+              {offer.launchCode} · {offer.launchPercent}% off your membership
+            </Text>
+          ) : null}
+          {offer?.friendNote ? <Text style={styles.creatorApplied}>{offer.friendNote}</Text> : null}
           {codeError ? <Text style={styles.creatorError}>{codeError}</Text> : null}
         </View>
 
@@ -520,37 +634,47 @@ export default function OrderSummaryScreen() {
           <View style={styles.priceRow}>
             <Text style={styles.priceRowLabel}>Membership Total</Text>
             <Text style={styles.priceRowValue}>
-              ₹{appliedCode ? rupeesFromPaise(appliedCode.billPaise) : membershipTotal.toLocaleString("en-IN")}
+              {showMoney && offer ? `₹${rupeesFromPaise(offer.billPaise)}` : "…"}
             </Text>
           </View>
-          {appliedCode && appliedCode.discountPaise > 0 ? (
+          {showMoney && offer && offer.launchDiscountPaise > 0 ? (
             <View style={styles.priceRow}>
-              <Text style={styles.creditDeductionLabel}>Creator discount</Text>
-              <Text style={styles.creditDeductionValue}>-₹{rupeesFromPaise(appliedCode.discountPaise)}</Text>
+              <Text style={styles.creditDeductionLabel}>
+                Launch offer{offer.launchCode ? ` · ${offer.launchCode}` : ""}{offer.launchPercent ? ` · ${offer.launchPercent}%` : ""}
+              </Text>
+              <Text style={styles.creditDeductionValue}>-₹{rupeesFromPaise(offer.launchDiscountPaise)}</Text>
             </View>
           ) : null}
-          {appliedCode && appliedCode.waiverPaise > 0 ? (
+          {showMoney && offer && offer.discountPaise > 0 ? (
+            <View style={styles.priceRow}>
+              <Text style={styles.creditDeductionLabel}>
+                Creator discount{offer.code ? ` · ${offer.code}` : ""}
+              </Text>
+              <Text style={styles.creditDeductionValue}>-₹{rupeesFromPaise(offer.discountPaise)}</Text>
+            </View>
+          ) : null}
+          {showMoney && offer && offer.waiverPaise > 0 ? (
             <View style={styles.priceRow}>
               <Text style={styles.creditDeductionLabel}>Referral month</Text>
-              <Text style={styles.creditDeductionValue}>-₹{rupeesFromPaise(appliedCode.waiverPaise)}</Text>
+              <Text style={styles.creditDeductionValue}>-₹{rupeesFromPaise(offer.waiverPaise)}</Text>
             </View>
           ) : null}
-          {isRepurchaseMode && creditDiscount.creditsUsed > 0 ? (
+          {showMoney && offer && offer.creditDiscountPaise > 0 ? (
             <>
               <View style={styles.priceRow}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
                   <Text style={styles.creditDeductionLabel}>ZonoFit Credits Applied</Text>
                   <Text style={styles.breakdownPriceSub}>
-                    {creditDiscount.creditsUsed} of {credits} credits × ₹{CREDIT_CASH_VALUE}/credit
+                    {offer.redeemCredits} credits × ₹{CREDIT_CASH_VALUE}/credit
                   </Text>
                 </View>
                 <Text style={styles.creditDeductionValue}>
-                  -₹{creditDiscount.discountINR.toLocaleString("en-IN")}
+                  -₹{rupeesFromPaise(offer.creditDiscountPaise)}
                 </Text>
               </View>
-              {creditDiscount.remainingCreditsAfter > 0 ? (
+              {offer.remainingCredits > 0 ? (
                 <Text style={[styles.breakdownPriceSub, { marginTop: -4, marginBottom: 6 }]}>
-                  {creditDiscount.remainingCreditsAfter} extra credits will remain in your wallet
+                  {offer.remainingCredits} extra credits will remain in your wallet
                 </Text>
               ) : null}
             </>
@@ -561,7 +685,7 @@ export default function OrderSummaryScreen() {
           <View style={styles.payNowRow}>
             <Text style={styles.payNowLabel}>Net Payable Now</Text>
             <Text style={styles.payNowAmount}>
-              ₹{finalPayableAmount.toLocaleString("en-IN")}
+              {showMoney && offer ? `₹${rupeesFromPaise(offer.netPayablePaise)}` : "…"}
             </Text>
           </View>
         </View>
@@ -575,11 +699,13 @@ export default function OrderSummaryScreen() {
             style={{ marginRight: 8, marginTop: 1 }} 
           />
           <Text style={styles.infoCalloutText}>
-            {isFirstTime
-              ? `Mandatory visits and wallet credits are separate benefits. ${mandatoryVisitsCount} mandatory visits and ${walletCreditsCount} wallet credits will be credited to your account upon purchase. The price is final.`
-              : creditDiscount.creditsUsed > 0
-                ? `${creditDiscount.creditsUsed} wallet credits were converted at ₹${CREDIT_CASH_VALUE}/credit (-₹${creditDiscount.discountINR.toLocaleString("en-IN")}) keeping net payable positive. If your current plan is still active, your next ${mandatoryVisitsCount} visits begin right when it expires.`
-                : `Your next ${mandatoryVisitsCount} mandatory visits and ${walletCreditsCount} wallet credits begin automatically when your current membership period ends.`}
+            {!showMoney || !offer
+              ? quoteError || "The membership price, visits, and credits load from your gym before you can pay."
+              : isFirstTime
+                ? `Mandatory visits and wallet credits are separate benefits. ${offer.mandatoryVisits} mandatory visits and ${offer.creditsToGrant} wallet credits are added when this membership starts.`
+                : offer.creditDiscountPaise > 0
+                  ? `${offer.redeemCredits} wallet credits are converted at ₹${CREDIT_CASH_VALUE}/credit (-₹${rupeesFromPaise(offer.creditDiscountPaise)}). If your current plan is still active, your next ${offer.mandatoryVisits} visits begin when it expires.`
+                  : `Your next ${offer.mandatoryVisits} mandatory visits and ${offer.creditsToGrant} wallet credits begin when your current membership period ends.`}
           </Text>
         </View>
 
@@ -633,9 +759,9 @@ export default function OrderSummaryScreen() {
       {/* Bottom Sticky Action Footer */}
       <View style={styles.bottomFooter}>
         <Pressable 
-          style={[styles.proceedButton, (loading || isProcessing) && styles.proceedButtonDisabled]} 
+          style={[styles.proceedButton, (!showMoney || loading || isProcessing || applyingCode) && styles.proceedButtonDisabled]} 
           onPress={handleProceed}
-          disabled={loading || isProcessing}
+          disabled={!showMoney || loading || isProcessing || applyingCode}
         >
           {loading || isProcessing ? (
             patient ? <Text style={styles.proceedButtonText}>Thank you for being patient.</Text> : <ActivityIndicator color="#FFFFFF" />
@@ -649,7 +775,7 @@ export default function OrderSummaryScreen() {
 
         <View style={styles.securityRow}>
           <Ionicons name="lock-closed" size={12} color="#6B7280" />
-          <Text style={styles.securityText}>Secure & 5% GST included</Text>
+          <Text style={styles.securityText}>Secure payment. You pay the amount shown above.</Text>
         </View>
       </View>
 

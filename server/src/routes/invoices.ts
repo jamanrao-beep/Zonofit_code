@@ -15,8 +15,9 @@ router.get("/:kind/:id", requireAuth, async (req: Request, res: Response): Promi
   }
   if (String(req.query.format || "") === "pdf") {
     const pdf = invoiceToPdf(invoice);
+    const safeFilename = `${invoice.number.replace(/[^A-Za-z0-9._-]/g, "-")}.pdf`;
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${invoice.number}.pdf"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${safeFilename}"`);
     res.send(pdf);
     return;
   }

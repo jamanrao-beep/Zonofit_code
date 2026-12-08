@@ -25,6 +25,24 @@ type InvoiceReconciliationRow = {
   igstLabel?: string;
   taxLabel: string;
 };
+type InvoiceTableItem = {
+  index: number;
+  title: string;
+  subtitle?: string;
+  sac: string;
+  qty: number;
+  priceInclLabel: string;
+  creditAdjLabel: string;
+  payableLabel: string;
+};
+type RenewalCreditBox = {
+  heading: string;
+  previousInvoiceLabel: string;
+  leftoverLabel: string;
+  deductionLabel: string;
+  carriedForwardLabel: string;
+  note: string;
+};
 type Invoice = {
   number: string;
   title?: string;
@@ -34,6 +52,7 @@ type Invoice = {
   issuedOn: string;
   placeOfSupply?: string;
   reverseCharge?: string;
+  paymentRef?: string;
   linkedDocLabel?: string;
   offerCode?: string;
   isB2B?: boolean;
@@ -49,8 +68,15 @@ type Invoice = {
   toLabel?: string;
   toName: string;
   toLines: string[];
+  items?: InvoiceTableItem[];
   lines: InvoiceLine[];
+  taxSectionHeading?: string;
   taxSummary?: InvoiceTaxBreakdown;
+  amountInWords?: string;
+  bottomBanner?: string;
+  renewalCreditBox?: RenewalCreditBox;
+  footerLeft?: string[];
+  footerRight?: string[];
   allocations?: InvoiceAllocation[];
   reconciliation?: InvoiceReconciliationRow[];
   totalLabel: string;
@@ -58,7 +84,7 @@ type Invoice = {
 };
 
 type Props = {
-  kind: "payment" | "wallet" | "shop" | "payout";
+  kind: "payment" | "wallet" | "shop" | "payout" | "credit-note" | "tax-invoice";
   id: string;
 };
 
@@ -224,13 +250,15 @@ export default function InvoiceActions({ kind, id }: Props) {
             </div>
             {invoice.taxSummary ? (
               <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
-                <p className="font-extrabold uppercase tracking-wide text-gray-600">Tax Breakdown</p>
+                <p className="font-extrabold uppercase tracking-wide text-gray-600">
+                  {invoice.taxSectionHeading || "Tax Details"}
+                </p>
                 <div className="mt-2 space-y-1">
                   {invoice.taxSummary.sac ? (
                     <div className="flex justify-between gap-2">
                       <span className="text-gray-600">SAC / Rate</span>
                       <span className="font-semibold text-gray-900">
-                        {invoice.taxSummary.sac} · {invoice.taxSummary.rateLabel || "5% inclusive"}
+                        {invoice.taxSummary.sac} · {invoice.taxSummary.rateLabel || "5%"}
                       </span>
                     </div>
                   ) : null}
@@ -250,17 +278,39 @@ export default function InvoiceActions({ kind, id }: Props) {
                       <span className="font-semibold text-gray-900">{invoice.taxSummary.sgstLabel}</span>
                     </div>
                   ) : null}
-                  {invoice.taxSummary.igstLabel ? (
-                    <div className="flex justify-between gap-2">
-                      <span className="text-gray-600">IGST (5%)</span>
-                      <span className="font-semibold text-gray-900">{invoice.taxSummary.igstLabel}</span>
-                    </div>
-                  ) : null}
                   <div className="flex justify-between gap-2 border-t border-gray-200 pt-1">
-                    <span className="font-bold text-gray-800">Total tax</span>
+                    <span className="font-bold text-gray-800">Total tax (5%)</span>
                     <span className="font-extrabold text-gray-900">{invoice.taxSummary.totalTaxLabel}</span>
                   </div>
                   {invoice.taxSummary.note ? <p className="pt-1 text-gray-500">{invoice.taxSummary.note}</p> : null}
+                </div>
+              </div>
+            ) : null}
+            {invoice.amountInWords ? (
+              <p className="mt-3 text-xs font-bold text-gray-800">Amount in words: {invoice.amountInWords}</p>
+            ) : null}
+            {invoice.bottomBanner ? (
+              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-950">
+                {invoice.bottomBanner}
+              </div>
+            ) : null}
+            {invoice.renewalCreditBox ? (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs">
+                <p className="font-extrabold uppercase tracking-wide text-amber-900">{invoice.renewalCreditBox.heading}</p>
+                <div className="mt-2 space-y-1">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-gray-700">{invoice.renewalCreditBox.previousInvoiceLabel}</span>
+                    <span className="font-semibold text-gray-900">{invoice.renewalCreditBox.leftoverLabel}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-gray-700">Less: 20% expiry deduction</span>
+                    <span className="font-semibold text-gray-900">{invoice.renewalCreditBox.deductionLabel}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 border-t border-amber-200 pt-1">
+                    <span className="font-bold text-gray-900">Credit carried forward / adjusted on this invoice</span>
+                    <span className="font-extrabold text-gray-900">{invoice.renewalCreditBox.carriedForwardLabel}</span>
+                  </div>
+                  <p className="pt-1 text-[11px] text-amber-900">{invoice.renewalCreditBox.note}</p>
                 </div>
               </div>
             ) : null}

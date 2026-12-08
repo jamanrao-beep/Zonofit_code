@@ -1,8 +1,10 @@
 import prisma from "../lib/prisma";
 import { createError } from "../middleware/errorHandler";
 import { creatorLedgerAmounts, recordCreatorEarning } from "../lib/creatorCodes";
+import { emailPersistedInvoice, issueTaxInvoiceForOrderInTx, type PersistedInvoiceRecord } from "../lib/invoices";
 import { redeemLaunchReferral } from "../lib/launchReferral";
 import { redeemFreeMonth } from "../lib/referralRewards";
+import { applyCashCancellationInTx } from "../routes/bookings";
 import { activatePaidMembership } from "./membershipActivate";
 import { sendPushNotification } from "./notifications";
 
@@ -11,6 +13,7 @@ export interface PaymentMeta {
   gymPlanId?: string | null;
   primaryGymId?: string;
   gymName?: string | null;
+  bookingId?: string;
   freeMonthId?: string | null;
   waiverPaise?: number;
   creatorCodeId?: string;
@@ -63,6 +66,7 @@ async function grantPurchase(
 /**
  * Applies a confirmed Pine Labs order once.
  * `paidPaise` must match the order when the gateway reports an amount.
+ * Issues a sequential Tax Invoice (when cash paid > ₹0) and emails the PDF asynchronously.
  */
 export async function fulfillPaymentOrder(input: {
   gatewayOrderId: string;
@@ -70,7 +74,7 @@ export async function fulfillPaymentOrder(input: {
   paidPaise?: number;
   userId?: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const { updatedOrder, issuedInvoice } = await prisma.$transaction(async (tx) => {
     const order = await (tx as any).paymentOrder.findFirst({
       where: {
         OR: [
@@ -83,7 +87,9 @@ export async function fulfillPaymentOrder(input: {
     if (input.userId && order.userId !== input.userId) {
       throw createError("This payment does not belong to you.", 403, "Forbidden");
     }
-    if (order.status === "FULFILLED") return order;
+    if (order.status === "FULFILLED") {
+      return { updatedOrder: order, issuedInvoice: null as PersistedInvoiceRecord | null };
+    }
     if (typeof input.paidPaise === "number" && input.paidPaise !== order.amountPaise) {
       throw createError("Paid amount does not match the order.", 400, "AmountMismatch");
     }
@@ -95,12 +101,18 @@ export async function fulfillPaymentOrder(input: {
       });
       if (claimed.count !== 1) {
         const latest = await (tx as any).paymentOrder.findUnique({ where: { gatewayOrderId: order.gatewayOrderId } });
-        if (latest?.status === "FULFILLED") return latest;
+        if (latest?.status === "FULFILLED") {
+          return { updatedOrder: latest, issuedInvoice: null as PersistedInvoiceRecord | null };
+        }
         throw createError("Payment is already being processed.", 409, "PaymentConflict");
       }
     }
 
     const meta = order.metaJson ? JSON.parse(order.metaJson) as PaymentMeta : {};
+    let invoiceStartDate: Date | undefined;
+    let invoiceEndDate: Date | undefined;
+    let creditsGranted: number | undefined;
+
     if (order.purpose === "MEMBERSHIP") {
       if (!meta.primaryGymId) throw createError("Membership payment is missing a gym.", 400, "GymRequired");
       const activated = await activatePaidMembership(tx, order.userId, {
@@ -112,6 +124,15 @@ export async function fulfillPaymentOrder(input: {
         redeemCredits: meta.redeemCredits,
         creditDiscountPaise: meta.creditDiscountPaise,
       });
+
+      invoiceStartDate = activated.pendingRenewal
+        ? new Date(activated.pendingRenewal.startDate)
+        : activated.membership.startDate;
+      invoiceEndDate = activated.pendingRenewal
+        ? new Date(activated.pendingRenewal.endDate)
+        : activated.membership.endDate;
+      creditsGranted = activated.remainingCreditsToAdd;
+
       if (meta.freeMonthId && (meta.waiverPaise ?? 0) > 0) {
         try {
           const redeemed = await redeemFreeMonth(tx, order.userId, meta.freeMonthId);
@@ -155,13 +176,43 @@ export async function fulfillPaymentOrder(input: {
         "Membership activated",
         `Your membership at ${activated.gym.name || meta.gymName || "your primary gym"} is now active! ${activated.initialVisits} primary visits and ${activated.remainingCreditsToAdd} credits are ready in your wallet.`
       ).catch(() => {});
+    } else if (order.purpose === "CANCELLATION_FEE") {
+      if (!meta.bookingId) {
+        throw createError("Cancellation order is missing bookingId.", 400, "BookingRequired");
+      }
+      await applyCashCancellationInTx(tx, order.userId, meta.bookingId, input.referenceId || order.gatewayOrderId);
+      await sendPushNotification(
+        order.userId,
+        "Booking cancelled",
+        `Your booking at ${meta.gymName || "your gym"} was cancelled (₹${(order.amountPaise / 100).toFixed(2)} fee paid).`
+      ).catch(() => {});
     } else {
       await grantPurchase(tx, order, order.gatewayOrderId);
     }
 
-    return (tx as any).paymentOrder.update({
+    const updated = await (tx as any).paymentOrder.update({
       where: { gatewayOrderId: order.gatewayOrderId },
       data: { status: "FULFILLED" },
     });
+
+    // CA Rule: Issue sequential Tax Invoice ONLY when cash paid > ₹0 (no bill on ₹0 orders)
+    const invoiceRecord =
+      updated.amountPaise > 0
+        ? await issueTaxInvoiceForOrderInTx(tx, {
+            order: updated,
+            paymentReferenceId: input.referenceId || updated.gatewayOrderId,
+            startDate: invoiceStartDate,
+            endDate: invoiceEndDate,
+            creditsGranted,
+          })
+        : null;
+
+    return { updatedOrder: updated, issuedInvoice: invoiceRecord };
   });
+
+  if (issuedInvoice && !issuedInvoice.alreadyExisted) {
+    void emailPersistedInvoice(issuedInvoice);
+  }
+
+  return updatedOrder;
 }

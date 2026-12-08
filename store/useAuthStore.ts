@@ -3,7 +3,6 @@ import * as SecureStore from "expo-secure-store";
 import { apiFetch } from "@/lib/api";
 import { handlePaymentCheckout } from "@/lib/payment";
 import { useGuestStore } from "./useGuestStore";
-import { calculateMembershipBreakdown } from "@/constants/credits";
 import { FALLBACK_NETWORK_GYMS } from "@/constants/fallbackGyms";
 
 const TOKEN_KEY = "zonofit_auth_token";
@@ -478,7 +477,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       const updatedUser: User = {
         ...user,
-        city,
+        ...(city?.trim() ? { city: city.trim() } : {}),
         primaryGym: membership?.primaryGymId || order?.gymId || gymId,
         plan: membership?.plan?.name || plan,
       };
@@ -514,7 +513,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         orderId: order?.directAccepted ? undefined : order?.orderId || order?.razorpayOrderId || undefined,
         queued: Boolean(pendingRenewal),
         scheduledStartDate: pendingRenewal?.startDate || undefined,
-        nextVisits: typeof pendingRenewal?.mandatoryVisits === "number" ? pendingRenewal.mandatoryVisits : undefined,
+        nextVisits: typeof pendingRenewal?.mandatoryVisits === "number"
+          ? pendingRenewal.mandatoryVisits
+          : typeof membership.mandatoryVisits === "number"
+            ? membership.mandatoryVisits
+            : typeof membership.primaryGymVisits === "number"
+              ? membership.primaryGymVisits
+              : undefined,
         newCreditBalance: typeof newCreditBalance === "number" ? newCreditBalance : undefined,
       };
     } catch (err: any) {

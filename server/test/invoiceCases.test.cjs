@@ -2,41 +2,31 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  buildGeneralCashTaxInvoice,
   buildMembershipInvoice,
-  cancellationPreviewDocument,
   creditNoteDocument,
-  haircutPreviewDocument,
   paymentDocument,
-  payoutStatementDocument,
   previewTaxCase,
 } = require("../dist/lib/invoices.js");
+const { caGst5Breakdown, paiseToInrWords } = require("../dist/lib/gst.js");
 const { fyDocumentNumber, invoiceToPdf } = require("../dist/lib/invoicePdf.js");
 
-const SAMPLE_DATE = new Date("2026-12-01T05:30:00.000Z");
+const SAMPLE_DATE = new Date("2026-12-07T06:00:00.000Z");
 
 const BASE_USER = {
   name: "Aman",
   phone: "6305829190",
-  email: "jamanrao@gmail.com",
+  email: "aman@example.com",
   address: null,
   city: "Udaipur",
   state: "Rajasthan",
 };
 
-const REGISTERED_GYM = {
-  id: "gym-reg-1",
-  name: "ZonoFit Test Arena",
-  address: "Plot 42",
-  city: "Udaipur",
-  state: "Rajasthan",
-  gstNumber: "08ABCDE1234F1Z2",
-  isGstRegistered: true,
-};
-
-const UNREGISTERED_GYM = {
-  id: "gym-unreg-1",
-  name: "Iron Basics Gym",
-  address: "12 MG Road",
+const SAMPLE_GYM = {
+  id: "gym-1",
+  name: "FitZone Gym",
+  area: "Udaipur",
+  address: "Udaipur, Rajasthan",
   city: "Udaipur",
   state: "Rajasthan",
   gstNumber: null,
@@ -60,209 +50,213 @@ function withEnv(vars, fn) {
   }
 }
 
-test("Case 1 (Mode B): Flex Lifestyle Ventures is supplier and charges 5% GST even when upstream gym is non-GST", () => {
+test("CA Bill Build Sheet formula: exact integer paise CGST + SGST split (always CGST+SGST, no IGST)", () => {
+  const s3000 = caGst5Breakdown(300000);
+  assert.deepEqual(
+    { t: s3000.taxablePaise, c: s3000.cgstPaise, s: s3000.sgstPaise, g: s3000.taxPaise, i: s3000.igstPaise },
+    { t: 285714, c: 7143, s: 7143, g: 14286, i: 0 }
+  );
+
+  const s2200 = caGst5Breakdown(220000);
+  assert.deepEqual(
+    { t: s2200.taxablePaise, c: s2200.cgstPaise, s: s2200.sgstPaise, g: s2200.taxPaise, i: s2200.igstPaise },
+    { t: 209524, c: 5238, s: 5238, g: 10476, i: 0 }
+  );
+
+  const s20 = caGst5Breakdown(2000);
+  assert.deepEqual(
+    { t: s20.taxablePaise, c: s20.cgstPaise, s: s20.sgstPaise, g: s20.taxPaise, i: s20.igstPaise },
+    { t: 1905, c: 48, s: 47, g: 95, i: 0 }
+  );
+
+  const s1500 = caGst5Breakdown(150000);
+  assert.deepEqual(
+    { t: s1500.taxablePaise, c: s1500.cgstPaise, s: s1500.sgstPaise, g: s1500.taxPaise, i: s1500.igstPaise },
+    { t: 142857, c: 3572, s: 3571, g: 7143, i: 0 }
+  );
+});
+
+test("Amount in words formats Indian Rupees accurately", () => {
+  assert.equal(paiseToInrWords(300000), "Rupees Three Thousand Only");
+  assert.equal(paiseToInrWords(220000), "Rupees Two Thousand Two Hundred Only");
+  assert.equal(paiseToInrWords(2000), "Rupees Twenty Only");
+  assert.equal(paiseToInrWords(150000), "Rupees One Thousand Five Hundred Only");
+  assert.equal(paiseToInrWords(1905), "Rupees Nineteen and Five Paise Only");
+});
+
+test("Situation 1 (New membership): uses Saransh Pandya / FLEX LIFESTYLE VENTURES & placeholder env vars when unset", () => {
   const order = {
-    id: "pay-case-1",
+    id: "pay-new-1",
     userId: "user-1",
     purpose: "MEMBERSHIP",
-    amountPaise: 300000,
+    amountPaise: 50000, // ₹500 gym plan (not pre-fed 3000)
+    creditsToAdd: 30,
+    cashToAddPaise: 0,
+    gatewayOrderId: "ORD_NEW_500",
+    metaJson: JSON.stringify({ billPaise: 50000, creditsToGrant: 30 }),
+    status: "FULFILLED",
+    createdAt: SAMPLE_DATE,
+    user: BASE_USER,
+  };
+
+  withEnv(
+    {
+      ZONOFIT_GSTIN: undefined,
+      ZONOFIT_BUSINESS_ADDRESS: undefined,
+      ZONOFIT_AUTHORISED_SIGNATORY: undefined,
+      ZONOFIT_SUPPORT_CONTACT: undefined,
+    },
+    () => {
+      const doc = paymentDocument(order, SAMPLE_GYM, { docNumber: "ZF/26-27/000001" });
+      assert.ok(doc);
+      assert.equal(doc.number, "ZF/26-27/000001");
+      assert.equal(doc.title, "Tax Invoice");
+      assert.equal(doc.situation, "NEW_MEMBERSHIP");
+      assert.equal(doc.fromName, "Saransh Pandya (Proprietor)");
+      assert.ok(doc.fromLines.includes("Trade name: FLEX LIFESTYLE VENTURES (ZonoFit)"));
+      assert.ok(doc.fromLines.includes("GSTIN: [GSTIN]"));
+      assert.ok(doc.fromLines.includes("Address: [Business address, Udaipur, Rajasthan]"));
+      assert.ok(doc.fromLines.includes("State: Rajasthan (code 08)"));
+      assert.equal(doc.placeOfSupply, "Rajasthan (08)");
+      assert.equal(doc.items[0].sac, "999723");
+      assert.equal(doc.items[0].priceInclLabel, "₹500.00");
+      assert.equal(doc.items[0].creditAdjLabel, "₹0.00");
+      assert.equal(doc.items[0].payableLabel, "₹500.00");
+      assert.equal(doc.taxSummary.taxableLabel, "₹476.19");
+      assert.equal(doc.taxSummary.cgstLabel, "₹11.91");
+      assert.equal(doc.taxSummary.sgstLabel, "₹11.90");
+      assert.equal(doc.taxSummary.totalTaxLabel, "₹23.81");
+      assert.equal(doc.totalLabel, "₹500.00");
+      assert.equal(doc.renewalCreditBox, undefined);
+      assert.ok(doc.bottomBanner.includes("Credits issued: ₹300.00 (30 credits)"));
+      assert.ok(!JSON.stringify(doc).toLowerCase().includes("payout"));
+      assert.equal(doc.footerRight[1], "Authorised signatory: [Name]");
+    }
+  );
+});
+
+test("Situation 2 (Renewal): 20% expiry deduction shown info-only, GST charged strictly on new cash paid", () => {
+  const order = {
+    id: "pay-renew-1",
+    userId: "user-1",
+    purpose: "MEMBERSHIP",
+    amountPaise: 220000,
     creditsToAdd: 180,
     cashToAddPaise: 0,
-    gatewayOrderId: "ORD_CASE_1",
-    metaJson: JSON.stringify({ billPaise: 300000 }),
+    gatewayOrderId: "ORD_REN_2200",
+    metaJson: JSON.stringify({
+      billPaise: 300000,
+      redeemCredits: 100,
+      creditDiscountPaise: 80000,
+      leftoverAtExpiryPaise: 100000,
+      expiryDeductionPaise: 20000,
+      isRenewal: true,
+      cycleNumber: 2,
+      creditsToGrant: 180,
+    }),
     status: "FULFILLED",
     createdAt: SAMPLE_DATE,
     user: BASE_USER,
   };
 
-  withEnv({ LIVE_TAX_INVOICES_ENABLED: undefined, ZONOFIT_GSTIN: undefined }, () => {
-    const doc = paymentDocument(order, UNREGISTERED_GYM);
-    assert.equal(doc.caseCode, "1");
-    assert.equal(doc.isSample, true);
-    assert.equal(doc.issuable, false);
-    assert.equal(doc.fromName, "FLEX LIFESTYLE VENTURES (ZonoFit operator)");
-    assert.equal(doc.serviceLocationName, "Iron Basics Gym");
-    assert.equal(doc.taxSummary.sac, "999723");
-    assert.equal(doc.taxSummary.taxableLabel, "₹2,857.14");
-    assert.equal(doc.taxSummary.cgstLabel, "₹71.43");
-    assert.equal(doc.taxSummary.sgstLabel, "₹71.43");
-    assert.equal(doc.taxSummary.totalTaxLabel, "₹142.86");
-    assert.equal(doc.totalLabel, "₹3,000.00");
+  const doc = buildMembershipInvoice(order, SAMPLE_GYM, JSON.parse(order.metaJson), {
+    docNumber: "ZF/26-27/000002",
+    previousInvoiceNumber: "ZF/26-27/000001",
   });
-
-  withEnv({ LIVE_TAX_INVOICES_ENABLED: "true", ZONOFIT_GSTIN: "08ABCDE1234F1Z2" }, () => {
-    const liveDoc = paymentDocument(order, UNREGISTERED_GYM);
-    assert.equal(liveDoc.title, "Tax Invoice");
-    assert.equal(liveDoc.issuable, true);
-    assert.equal(liveDoc.isSample, false);
-    assert.ok(liveDoc.number.startsWith("ZF/2627/"));
-    assert.ok(liveDoc.number.length <= 16);
-  });
+  assert.ok(doc);
+  assert.equal(doc.situation, "RENEWAL_MEMBERSHIP");
+  assert.equal(doc.items[0].priceInclLabel, "₹3,000.00");
+  assert.equal(doc.items[0].creditAdjLabel, "-₹800.00");
+  assert.equal(doc.items[0].payableLabel, "₹2,200.00");
+  assert.equal(doc.taxSectionHeading, "TAX DETAILS (GST CHARGED ONLY ON ₹2,200.00 PAID NOW)");
+  assert.equal(doc.taxSummary.taxableLabel, "₹2,095.24");
+  assert.equal(doc.taxSummary.cgstLabel, "₹52.38");
+  assert.equal(doc.taxSummary.sgstLabel, "₹52.38");
+  assert.equal(doc.taxSummary.totalTaxLabel, "₹104.76");
+  assert.equal(doc.totalLabel, "₹2,200.00");
+  assert.equal(doc.amountInWords, "Rupees Two Thousand Two Hundred Only");
+  assert.ok(doc.bottomBanner.includes("Membership value: ₹3,000.00 (₹800.00 previous credit + ₹2,200.00 paid now)"));
+  assert.equal(doc.renewalCreditBox.previousInvoiceLabel, "Previous invoice ZF/26-27/000001 · leftover at expiry");
+  assert.equal(doc.renewalCreditBox.leftoverLabel, "₹1,000.00");
+  assert.equal(doc.renewalCreditBox.deductionLabel, "-₹200.00");
+  assert.equal(doc.renewalCreditBox.carriedForwardLabel, "₹800.00");
 });
 
-test("Case 2: discounted membership prints discount inline and extracts 5% from net inclusive price", () => {
-  const scratchOrder = {
-    id: "pay-case-2",
+test("₹0 bill when credit/waiver covers full price NEVER issues a bill", () => {
+  const zeroOrder = {
+    id: "pay-zero-1",
     userId: "user-1",
     purpose: "MEMBERSHIP",
-    amountPaise: 262500,
-    creditsToAdd: 158,
+    amountPaise: 0,
+    creditsToAdd: 30,
     cashToAddPaise: 0,
-    gatewayOrderId: "ORD_CASE_2",
-    metaJson: JSON.stringify({ billPaise: 300000, discountPaise: 37500, offerCode: "SCRATCH-12.5" }),
+    gatewayOrderId: "ORD_ZERO",
+    metaJson: JSON.stringify({ billPaise: 50000, creditDiscountPaise: 50000 }),
     status: "FULFILLED",
     createdAt: SAMPLE_DATE,
     user: BASE_USER,
   };
-  const doc = paymentDocument(scratchOrder, REGISTERED_GYM);
-  assert.equal(doc.caseCode, "2");
-  assert.equal(doc.lines.length, 1);
-  assert.ok(doc.lines[0].detail.includes("Discount ₹375.00"));
-  assert.equal(doc.taxSummary.taxableLabel, "₹2,500.00");
-  assert.equal(doc.taxSummary.cgstLabel, "₹62.50");
-  assert.equal(doc.taxSummary.sgstLabel, "₹62.50");
-  assert.equal(doc.taxSummary.totalTaxLabel, "₹125.00");
-  assert.equal(doc.totalLabel, "₹2,625.00");
+  assert.equal(paymentDocument(zeroOrder, SAMPLE_GYM), null);
 });
 
-test("Case 3: renewal paid with credits + cash computes 5% GST on full supply, not cash only", () => {
-  const order = {
-    id: "pay-case-3",
+test("₹20 cancellation paid in cash creates a Tax Invoice (19.05 + 0.48 + 0.47 = 20.00)", () => {
+  const cancelOrder = {
+    id: "pay-can-20",
     userId: "user-1",
-    purpose: "MEMBERSHIP",
-    amountPaise: 200000,
-    creditsToAdd: 180,
+    purpose: "CANCELLATION_FEE",
+    amountPaise: 2000,
+    creditsToAdd: 0,
     cashToAddPaise: 0,
-    gatewayOrderId: "ORD_CASE_3",
-    metaJson: JSON.stringify({ billPaise: 300000, redeemCredits: 100, creditDiscountPaise: 100000 }),
+    gatewayOrderId: "ORD_CAN_20",
+    metaJson: JSON.stringify({ gymName: "FitZone Gym", bookingId: "bk-1" }),
     status: "FULFILLED",
     createdAt: SAMPLE_DATE,
     user: BASE_USER,
   };
-  const doc = buildMembershipInvoice(order, REGISTERED_GYM, JSON.parse(order.metaJson));
-  assert.equal(doc.caseCode, "3");
-  assert.equal(doc.totalLabel, "₹3,000.00");
-  assert.equal(doc.taxSummary.taxableLabel, "₹2,857.14");
-  assert.equal(doc.taxSummary.totalTaxLabel, "₹142.86");
-  assert.ok(doc.allocations.some((a) => a.label.includes("100 credits × ₹10") && a.amountLabel === "₹1,000.00"));
-  assert.ok(doc.allocations.some((a) => a.label === "Cash / UPI top-up" && a.amountLabel === "₹2,000.00"));
+  const doc = buildGeneralCashTaxInvoice(cancelOrder, JSON.parse(cancelOrder.metaJson), {
+    docNumber: "ZF/26-27/000003",
+  });
+  assert.ok(doc);
+  assert.equal(doc.situation, "CANCELLATION_FEE");
+  assert.equal(doc.taxSummary.taxableLabel, "₹19.05");
+  assert.equal(doc.taxSummary.cgstLabel, "₹0.48");
+  assert.equal(doc.taxSummary.sgstLabel, "₹0.47");
+  assert.equal(doc.taxSummary.totalTaxLabel, "₹0.95");
+  assert.equal(doc.totalLabel, "₹20.00");
 });
 
-test("Case 4: advance adjustment reconciles advance already taxed vs incremental tax when flag enabled", () => {
-  const order = {
-    id: "pay-case-4",
-    userId: "user-1",
-    purpose: "MEMBERSHIP",
-    amountPaise: 200000,
-    creditsToAdd: 180,
-    cashToAddPaise: 0,
-    gatewayOrderId: "ORD_CASE_4",
-    metaJson: JSON.stringify({ billPaise: 300000, advancePaise: 100000, advanceOrderId: "ZF-ADV-000045" }),
-    status: "FULFILLED",
+test("Credit note uses ZF/CN/YY-YY/0001 and reverses taxable + CGST + SGST evenly", () => {
+  const cn = creditNoteDocument({
+    id: "cn-1",
     createdAt: SAMPLE_DATE,
-    user: BASE_USER,
-  };
-
-  withEnv({ ZONOFIT_CREDIT_TAX_MODE: "ADVANCE_ADJUSTMENT" }, () => {
-    const doc = buildMembershipInvoice(order, REGISTERED_GYM, JSON.parse(order.metaJson));
-    assert.equal(doc.caseCode, "4");
-    assert.equal(doc.linkedDocLabel, "Advance ZF-ADV-000045");
-    assert.equal(doc.reconciliation.length, 3);
-    assert.equal(doc.reconciliation[0].taxLabel, "₹47.62");
-    assert.equal(doc.reconciliation[1].taxLabel, "₹95.24");
-    assert.equal(doc.reconciliation[2].taxLabel, "₹142.86");
-  });
-});
-
-test("Cases 6, 7, 8, 9, 10 and previewTaxCase('1'..'10') follow Mode B spec and valid <= 16-char series", () => {
-  assert.equal(fyDocumentNumber("ZF", SAMPLE_DATE, 123), "ZF/2627/000123");
-  assert.equal(fyDocumentNumber("ZFCN", SAMPLE_DATE, 7), "ZFCN/2627/000007");
-  assert.equal(fyDocumentNumber("ZFPO", SAMPLE_DATE, 31), "ZFPO/2627/000031");
-
-  withEnv({ ZONOFIT_CANCEL_FEE_TAX_MODE: "FOLLOW_PRINCIPAL_5" }, () => {
-    const c5 = cancellationPreviewDocument({
-      id: "can-5",
-      createdAt: SAMPLE_DATE,
-      creditsRetained: 2,
-      description: "Cancelled >2h",
-    });
-    assert.equal(c5.caseCode, "6");
-    assert.equal(c5.taxSummary.taxableLabel, "₹19.05");
-    assert.equal(c5.taxSummary.totalTaxLabel, "₹0.95");
-  });
-
-  withEnv({ ZONOFIT_CANCEL_FEE_TAX_MODE: "INDEPENDENT_18" }, () => {
-    const c18 = cancellationPreviewDocument({
-      id: "can-18",
-      createdAt: SAMPLE_DATE,
-      creditsRetained: 2,
-      description: "Cancelled >2h",
-    });
-    assert.equal(c18.taxSummary.taxableLabel, "₹16.95");
-    assert.equal(c18.taxSummary.totalTaxLabel, "₹3.05");
-  });
-
-  const haircutDoc = haircutPreviewDocument({
-    id: "adj-7",
-    createdAt: SAMPLE_DATE,
-    unusedPaise: 100000,
-    haircutAppliedBefore: false,
-  });
-  assert.equal(haircutDoc.caseCode, "7");
-  assert.equal(haircutDoc.totalLabel, "₹800.00");
-
-  const cnDoc = creditNoteDocument({
-    id: "cn-8",
-    createdAt: SAMPLE_DATE,
-    originalInvoiceNumber: "ZF/2627/000123",
-    originalInvoiceDate: "01 Dec 2026",
-    reason: "Service not delivered",
-    originalGrossPaise: 300000,
-    originalTaxablePaise: 285714,
-    originalCgstPaise: 7143,
-    originalSgstPaise: 7143,
+    number: fyDocumentNumber("ZFCN", SAMPLE_DATE, 1),
+    originalInvoiceNumber: "ZF/26-27/000002",
+    originalInvoiceDate: "07-12-2026 (IST)",
+    reason: "Membership cancelled",
+    originalGrossPaise: 220000,
+    originalTaxablePaise: 209524,
+    originalCgstPaise: 5238,
+    originalSgstPaise: 5238,
     originalIgstPaise: 0,
-    remainingCreditablePaise: 300000,
-    creditGrossPaise: 300000,
+    remainingCreditablePaise: 220000,
+    creditGrossPaise: 220000,
+    gymName: "FitZone Gym",
+    gymCity: "Udaipur",
+    userName: "Aman",
   });
-  assert.equal(cnDoc.caseCode, "8");
-  assert.equal(cnDoc.title, "Credit Note");
-  assert.equal(cnDoc.taxSummary.taxableLabel, "₹2,857.14");
-  assert.equal(cnDoc.taxSummary.cgstLabel, "₹71.43");
-  assert.equal(cnDoc.taxSummary.sgstLabel, "₹71.43");
+  assert.equal(cn.number, "ZF/CN/26-27/0001");
+  assert.equal(cn.documentType, "CREDIT_NOTE");
+  assert.equal(cn.taxSummary.taxableLabel, "₹2,095.24");
+  assert.equal(cn.taxSummary.cgstLabel, "₹52.38");
+  assert.equal(cn.taxSummary.sgstLabel, "₹52.38");
+  const pdf = invoiceToPdf(cn);
+  assert.equal(pdf.subarray(0, 8).toString("latin1"), "%PDF-1.4");
+});
 
-  const regPayout = payoutStatementDocument({
-    id: "po-9",
-    amountPaise: 200000,
-    visitCount: 25,
-    payoutType: "ATTENDED_VISITS",
-    description: null,
-    status: "UNPAID",
-    periodStart: SAMPLE_DATE,
-    periodEnd: SAMPLE_DATE,
-    payoutDate: null,
-    createdAt: SAMPLE_DATE,
-    gym: REGISTERED_GYM,
-  });
-  assert.equal(regPayout.caseCode, "9");
-  assert.ok(regPayout.number.startsWith("ZFPO/2627/"));
-  assert.equal(regPayout.taxSummary.taxableLabel, "₹1,904.76");
-  assert.equal(regPayout.taxSummary.totalTaxLabel, "₹95.24");
-  assert.ok(regPayout.allocations.some((a) => a.label.includes("Input tax credit") && a.amountLabel === "₹0.00"));
-
-  const case10a = previewTaxCase("10A");
-  assert.equal(case10a.placeOfSupply, "Maharashtra (27)");
-  assert.equal(case10a.taxSummary.igstLabel, "₹142.86");
-  assert.equal(case10a.taxSummary.cgstLabel, undefined);
-
-  const case10b = previewTaxCase("10B");
-  assert.equal(case10b.isB2B, true);
-  assert.equal(case10b.recipientGstin, "08ABCDE1234F1Z0");
-
-  for (const code of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "10A", "10B"]) {
-    const doc = previewTaxCase(code);
-    assert.ok(doc, `Expected Mode B preview case ${code}`);
-    const pdf = invoiceToPdf(doc);
-    assert.equal(pdf.subarray(0, 8).toString("latin1"), "%PDF-1.4");
-  }
+test("previewTaxCase does not hardcode or pre-feed 3000 without explicit pricePaise", () => {
+  assert.equal(previewTaxCase("1"), null);
+  assert.equal(previewTaxCase("2"), null);
+  const custom = previewTaxCase("1", { pricePaise: 120000 });
+  assert.ok(custom);
+  assert.equal(custom.totalLabel, "₹1,200.00");
 });
