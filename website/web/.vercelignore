@@ -1,0 +1,6 @@
+# Keep src/, scripts/, data/ and package files: the build needs them.
+apps-script/
+netlify/
+docs/
+*.md
+.env.example

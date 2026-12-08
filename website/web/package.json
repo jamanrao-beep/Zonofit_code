@@ -1,0 +1,26 @@
+{
+  "name": "zonofit-web",
+  "version": "2.0.0",
+  "private": true,
+  "description": "ZonoFit marketing site + Find your gym page. TypeScript source in src/, built to plain HTML/CSS/JS in site/.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "dev": "tsx scripts/dev-server.ts",
+    "typecheck": "tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "update-gyms": "tsx scripts/update-gyms.ts",
+    "test:security": "npm run build --silent && tsx scripts/security-test.ts",
+    "test:e2e": "python3 scripts/e2e-security.py",
+    "test": "npm run typecheck && npm run test:security",
+    "sync-hosting": "tsx scripts/sync-hosting.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

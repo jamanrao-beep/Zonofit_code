@@ -1,0 +1,6 @@
+{
+  // Code that runs in NODE: build script, page templates, dev server, serverless functions, tests.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2023"], "types": ["node"] },
+  "include": ["src/config/**/*.ts", "src/content/**/*.ts", "src/types/**/*.ts", "src/templates/**/*.ts", "src/server/**/*.ts", "scripts/**/*.ts", "api/**/*.ts", "netlify/**/*.ts"]
+}

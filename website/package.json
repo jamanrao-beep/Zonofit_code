@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3000",
+    "dev": "node scripts/sync-marketing.mjs && next dev -p 3000",
+    "prebuild": "node scripts/sync-marketing.mjs",
     "build": "next build --webpack",
+    "test": "npm --prefix web test",
     "start": "next start",
     "lint": "eslint"
   },

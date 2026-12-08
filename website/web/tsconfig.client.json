@@ -1,0 +1,6 @@
+{
+  // Code that runs in the BROWSER (needs the DOM types). Shared config/content files are checked here too.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": [] },
+  "include": ["src/client/**/*.ts", "src/config/**/*.ts", "src/content/**/*.ts", "src/types/**/*.ts"]
+}

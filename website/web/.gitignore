@@ -1,0 +1,10 @@
+node_modules/
+site/
+.env
+.env.*
+!.env.example
+*.csv
+*.jsonl
+.vercel/
+.netlify/
+.DS_Store
