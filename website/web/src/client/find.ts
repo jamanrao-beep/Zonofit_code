@@ -71,10 +71,12 @@ const isStr = (v: unknown, max: number): v is string => typeof v === 'string' &&
 const lower = (list: string[]): string[] => list.map(x => x.toLowerCase());
 
 /** Where a gym picture lives (or the inlined picture in the single-file preview). */
-function setGymImage(img: HTMLImageElement, n: number): void {
-  if (__PREVIEW__) { img.setAttribute('src', __PREVIEW_IMAGES__[n] ?? __PREVIEW_IMAGES__[1] ?? ''); return; }
-  img.setAttribute('src', `/assets/img/gyms/gym-${n}-800.webp`);
-  img.setAttribute('srcset', `/assets/img/gyms/gym-${n}-480.webp 480w, /assets/img/gyms/gym-${n}-800.webp 800w`);
+function setGymImage(img: HTMLImageElement, g: ViewGym): void {
+  if (__PREVIEW__) { img.setAttribute('src', __PREVIEW_IMAGES__[g.img] ?? __PREVIEW_IMAGES__[1] ?? ''); return; }
+  const idSlug = g.id.toLowerCase();
+  const base = /^zf-\d{3}$/.test(idSlug) ? `/assets/img/gyms/${idSlug}` : `/assets/img/gyms/gym-${g.img}`;
+  img.setAttribute('src', `${base}-800.webp`);
+  img.setAttribute('srcset', `${base}-480.webp 480w, ${base}-800.webp 800w`);
 }
 
 /** Check the gym list defensively and drop anything unexpected (so a broken or tampered file can't hurt the page). */
@@ -141,7 +143,7 @@ function gymCard(g: ViewGym, i: number): HTMLElement {
   const img = must<HTMLImageElement>('img', li);
   // The first two cards are usually visible straight away → load them eagerly for a fast first paint.
   if (i < 2) { img.setAttribute('loading', 'eager'); img.setAttribute('fetchpriority', i === 0 ? 'high' : 'auto'); }
-  setGymImage(img, g.img);
+  setGymImage(img, g);
   img.addEventListener('load', () => img.classList.add('is-loaded'), { once: true });
   if (img.complete) img.classList.add('is-loaded');
 
