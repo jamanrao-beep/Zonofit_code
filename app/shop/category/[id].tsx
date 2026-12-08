@@ -95,9 +95,9 @@ export default function ShopListScreen() {
       <StatusBar barStyle="dark-content" />
       <View style={[shopStyles.top, { paddingBottom: 4 }]}>
         <ShopBackButton fallback="/shop" />
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Text style={[shopStyles.h2, { flexShrink: 1 }]} numberOfLines={1}>{title}</Text>
-          <View style={styles.comingSoonHeaderBadge}>
+          <View style={[styles.comingSoonHeaderBadge, { flexShrink: 0 }]}>
             <Text style={styles.comingSoonHeaderBadgeText}>COMING SOON</Text>
           </View>
         </View>

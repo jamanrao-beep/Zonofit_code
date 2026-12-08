@@ -31,6 +31,10 @@ export type InvoiceTableItem = {
     priceInclLabel: string;
     creditAdjLabel: string;
     payableLabel: string;
+    discountLineLabel?: string;
+    discountAmountLabel?: string;
+    creditLineLabel?: string;
+    creditAmountLabel?: string;
 };
 export type RenewalCreditBox = {
     heading: string;

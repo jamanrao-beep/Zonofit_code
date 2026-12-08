@@ -114,8 +114,12 @@ test("Situation 1 (New membership): uses Saransh Pandya / FLEX LIFESTYLE VENTURE
       assert.equal(doc.situation, "NEW_MEMBERSHIP");
       assert.equal(doc.fromName, "Saransh Pandya (Proprietor)");
       assert.ok(doc.fromLines.includes("Trade name: FLEX LIFESTYLE VENTURES (ZonoFit)"));
-      assert.ok(doc.fromLines.includes("GSTIN: [GSTIN]"));
-      assert.ok(doc.fromLines.includes("Address: [Business address, Udaipur, Rajasthan]"));
+      assert.ok(doc.fromLines.includes("GSTIN: 08ITKPP7299M1ZB"));
+      assert.ok(
+        doc.fromLines.includes(
+          "Address: 1, Garhi Pratapur Banswara Road, Near Sugauri Lehnga and Beauty Hub, Shatri Colony, Partapur, Banswara, Rajasthan - 327022"
+        )
+      );
       assert.ok(doc.fromLines.includes("State: Rajasthan (code 08)"));
       assert.equal(doc.placeOfSupply, "Rajasthan (08)");
       assert.equal(doc.items[0].sac, "999723");
@@ -130,7 +134,7 @@ test("Situation 1 (New membership): uses Saransh Pandya / FLEX LIFESTYLE VENTURE
       assert.equal(doc.renewalCreditBox, undefined);
       assert.ok(doc.bottomBanner.includes("Credits issued: ₹300.00 (30 credits)"));
       assert.ok(!JSON.stringify(doc).toLowerCase().includes("payout"));
-      assert.equal(doc.footerRight[1], "Authorised signatory: [Name]");
+      assert.equal(doc.footerRight[1], "Authorised signatory: Saransh Pandya");
     }
   );
 });

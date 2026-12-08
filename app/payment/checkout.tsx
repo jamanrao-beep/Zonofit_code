@@ -80,10 +80,11 @@ const UPI_APPS: {
   bg: string;
   textColor: string;
   bordered?: boolean;
+  logo?: number;
 }[] = [
-  { id: "gpay", label: "Google Pay", badge: "G", bg: "#FFFFFF", textColor: "#1A73E8", bordered: true },
-  { id: "phonepe", label: "PhonePe", badge: "Pe", bg: "#5F259F", textColor: "#FFFFFF" },
-  { id: "paytm", label: "Paytm", badge: "Pt", bg: "#0EA5E9", textColor: "#FFFFFF" },
+  { id: "gpay", label: "Google Pay", badge: "G", bg: "#FFFFFF", textColor: "#1A73E8", bordered: true, logo: require("@/assets/images/upi/gpay.png") },
+  { id: "phonepe", label: "PhonePe", badge: "Pe", bg: "#FFFFFF", textColor: "#5F259F", bordered: true, logo: require("@/assets/images/upi/phonepe.png") },
+  { id: "paytm", label: "Paytm", badge: "Pt", bg: "#FFFFFF", textColor: "#0EA5E9", bordered: true, logo: require("@/assets/images/upi/paytm.png") },
   { id: "other", label: "More", badge: ">>", bg: "#14582D", textColor: "#FFFFFF" },
 ];
 
@@ -674,7 +675,11 @@ export default function PaymentCheckoutScreen() {
                         />
                         {!isQrExpired && !checkingNow ? (
                           <View style={styles.qrCenterEmblem}>
-                            <Text style={styles.qrCenterEmblemText}>Z</Text>
+                            <Image
+                              source={require("@/assets/images/icon.png")}
+                              style={styles.qrCenterLogo}
+                              resizeMode="cover"
+                            />
                           </View>
                         ) : null}
 
@@ -766,13 +771,21 @@ export default function PaymentCheckoutScreen() {
                     <View
                       style={[
                         styles.appIconBox,
-                        { backgroundColor: app.bg },
+                        { backgroundColor: app.bg, overflow: "hidden" },
                         app.bordered && styles.appIconBoxBordered,
                       ]}
                     >
-                      <Text style={[styles.appIconBadgeText, { color: app.textColor }]}>
-                        {app.badge}
-                      </Text>
+                      {app.logo ? (
+                        <Image
+                          source={app.logo}
+                          style={app.id === "paytm" ? styles.appLogoFull : styles.appLogoImg}
+                          resizeMode={app.id === "paytm" ? "cover" : "contain"}
+                        />
+                      ) : (
+                        <Text style={[styles.appIconBadgeText, { color: app.textColor }]}>
+                          {app.badge}
+                        </Text>
+                      )}
                     </View>
                     <Text style={styles.appColLabel} numberOfLines={1}>
                       {app.label}
@@ -1182,19 +1195,20 @@ const styles = StyleSheet.create({
   },
   qrCenterEmblem: {
     position: "absolute",
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: "#1F7A3A",
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: "#FFFFFF",
     borderWidth: 3,
     borderColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
-  qrCenterEmblemText: {
-    color: "#FFFFFF",
-    fontWeight: "800",
-    fontSize: 17,
+  qrCenterLogo: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
   },
   qrOverlay: {
     position: "absolute",
@@ -1320,6 +1334,14 @@ const styles = StyleSheet.create({
   appIconBadgeText: {
     fontSize: 18,
     fontWeight: "800",
+  },
+  appLogoImg: {
+    width: 38,
+    height: 38,
+  },
+  appLogoFull: {
+    width: 60,
+    height: 60,
   },
   appColLabel: {
     fontSize: 12,

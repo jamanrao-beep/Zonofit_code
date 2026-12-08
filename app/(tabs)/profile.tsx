@@ -556,20 +556,11 @@ export default function ProfileScreen() {
             <NavRow
               icon="info-outline"
               label="Disclaimer"
+              isLast={true}
               isOpening={openingRow === "disclaimer"}
               onPress={() => openRow("disclaimer", () => router.push({ 
                 pathname: "/content", 
                 params: { type: "disclaimer", title: "Disclaimer" } 
-              }))}
-            />
-            <NavRow
-              icon="handshake"
-              label="Gym Partner Agreement"
-              isLast={true}
-              isOpening={openingRow === "partner_agreement"}
-              onPress={() => openRow("partner_agreement", () => router.push({ 
-                pathname: "/content", 
-                params: { type: "gym_partner_agreement", title: "Gym Partner Agreement" } 
               }))}
             />
           </View>
@@ -597,20 +588,9 @@ export default function ProfileScreen() {
               label="Verification Status"
               value={isGuest ? "Guest Access" : "Verified"}
               showChevron={false}
-              isLast={isGuest}
+              isLast={true}
               color={isGuest ? "#66756B" : "#1F7A3F"}
             />
-            {!isGuest && (
-              <NavRow
-                icon="delete-outline"
-                label="Delete Account"
-                value="Permanent"
-                color="#DC2626"
-                danger={true}
-                isLast={true}
-                onPress={() => setShowDeleteModal(true)}
-              />
-            )}
           </View>
 
           {/* Sign Out / Exit Guest Mode */}

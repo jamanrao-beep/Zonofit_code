@@ -159,23 +159,32 @@ export default function ProductDetailScreen() {
   return (
     <SafeAreaView style={shopStyles.screen} edges={["top"]}>
       <StatusBar barStyle="dark-content" />
-      <View style={shopStyles.top}>
+      <View style={[shopStyles.top, styles.headerBar]}>
         <ShopBackButton fallback="/shop" />
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={[shopStyles.h2, { flexShrink: 1 }]}>Product</Text>
-          <View style={styles.comingSoonHeaderBadge}>
-            <Text style={styles.comingSoonHeaderBadgeText}>COMING SOON</Text>
-          </View>
+        <View style={styles.headerTitleCol}>
+          <Text style={[shopStyles.h2, styles.headerTitle]} numberOfLines={1}>
+            Product
+          </Text>
+          <Text style={styles.headerSubtitle} numberOfLines={1}>
+            COMING SOON
+          </Text>
         </View>
-        <Pressable accessibilityLabel="Share" onPress={() => {
-          Share.share({ message: `Check out ${product.name} coming soon on ZonoFit Shop.` }).catch(() => {});
-        }} style={shopStyles.act}>
-          <Ionicons name="share-outline" size={20} color={shop.ink} />
-        </Pressable>
-        <Pressable accessibilityLabel="Wishlist" onPress={onWish} style={shopStyles.act}>
-          <Ionicons name={wished ? "heart" : "heart-outline"} size={22} color={wished ? shop.red : shop.ink} />
-        </Pressable>
-        <CartIconButton />
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityLabel="Share"
+            hitSlop={4}
+            onPress={() => {
+              Share.share({ message: `Check out ${product.name} coming soon on ZonoFit Shop.` }).catch(() => {});
+            }}
+            style={styles.headerActionBtn}
+          >
+            <Ionicons name="share-outline" size={20} color={shop.ink} />
+          </Pressable>
+          <Pressable accessibilityLabel="Wishlist" hitSlop={4} onPress={onWish} style={styles.headerActionBtn}>
+            <Ionicons name={wished ? "heart" : "heart-outline"} size={22} color={wished ? shop.red : shop.ink} />
+          </Pressable>
+          <CartIconButton />
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={{ paddingBottom: 120 + insets.bottom }}>
@@ -532,19 +541,39 @@ const styles = StyleSheet.create({
   qtyBtn: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },
   qtyGlyph: { color: "#fff", fontSize: 20, fontWeight: "700" },
   qtyCount: { color: "#fff", fontWeight: "700" },
-  comingSoonHeaderBadge: {
-    backgroundColor: "#E8F4EA",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#C5DBCB",
+  headerBar: {
+    gap: 10,
+    paddingBottom: 6,
   },
-  comingSoonHeaderBadgeText: {
+  headerTitleCol: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: "center",
+  },
+  headerTitle: {
+    fontSize: 19,
+    lineHeight: 22,
+  },
+  headerSubtitle: {
     fontSize: 10,
+    lineHeight: 13,
     fontWeight: "800",
-    color: "#1F7A3F",
-    letterSpacing: 0.5,
+    color: shop.hero,
+    letterSpacing: 0.6,
+    marginTop: 1,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
+  },
+  headerActionBtn: {
+    width: 38,
+    height: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 19,
   },
   launchBanner: {
     backgroundColor: "#E8F4EA",

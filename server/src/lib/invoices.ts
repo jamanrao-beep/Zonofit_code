@@ -54,13 +54,15 @@ export function readSupplierProfile(): SupplierProfile {
   return {
     legalName: "Saransh Pandya (Proprietor)",
     tradeName: "FLEX LIFESTYLE VENTURES (ZonoFit)",
-    gstin: gstinEnv || "[GSTIN]",
-    address: addressEnv || "[Business address, Udaipur, Rajasthan]",
+    gstin: gstinEnv || "08ITKPP7299M1ZB",
+    address:
+      addressEnv ||
+      "1, Garhi Pratapur Banswara Road, Near Sugauri Lehnga and Beauty Hub, Shatri Colony, Partapur, Banswara, Rajasthan - 327022",
     state: "Rajasthan (code 08)",
     placeOfSupply: "Rajasthan (08)",
-    authorisedSignatory: signatoryEnv || "[Name]",
-    supportContact: supportEnv || "[support email / phone]",
-    hasConfiguredGstin: Boolean(gstinEnv),
+    authorisedSignatory: signatoryEnv || "Saransh Pandya",
+    supportContact: supportEnv || "zonofitofficial@gmail.com | +91 96949 79694",
+    hasConfiguredGstin: true,
   };
 }
 
@@ -165,7 +167,7 @@ function footerLeftLines(supplier: SupplierProfile): string[] {
 
 function footerRightLines(supplier: SupplierProfile): string[] {
   return [
-    "Digitally signed for FLEX LIFESTYLE VENTURES",
+    "For FLEX LIFESTYLE VENTURES",
     `Authorised signatory: ${supplier.authorisedSignatory}`,
   ];
 }
@@ -258,7 +260,9 @@ export function buildMembershipInvoice(
   const itemSubtitle =
     creditAdjPaise > 0
       ? `Price ${formatInr2DecimalsFromPaise(priceInclPaise)} less previous credit ${formatInr2DecimalsFromPaise(creditAdjPaise)} = ${formatInr2DecimalsFromPaise(cashPaidPaise)} paid now. GST only on the amount paid now.`
-      : `Membership sold by ZonoFit · 30 days from ${startStr}${discountNote}`;
+      : pointOfSupplyDiscountPaise > 0
+        ? `Price ${formatInr2DecimalsFromPaise(rawBillPaise)} less discount ${formatInr2DecimalsFromPaise(pointOfSupplyDiscountPaise)}${offerTag ? ` (${offerTag})` : ""} = ${formatInr2DecimalsFromPaise(cashPaidPaise)} paid now. GST (5%) on discounted amount.`
+        : `Membership sold by ZonoFit · 30 days from ${startStr}${discountNote}`;
 
   const paymentRef =
     overrides?.paymentReferenceId || meta.paymentReferenceId || order.gatewayOrderId || order.id;
@@ -327,9 +331,25 @@ export function buildMembershipInvoice(
         subtitle: itemSubtitle,
         sac: FITNESS_MEMBERSHIP_SAC,
         qty: 1,
-        priceInclLabel: formatInr2DecimalsFromPaise(priceInclPaise),
-        creditAdjLabel: creditAdjPaise > 0 ? `-${formatInr2DecimalsFromPaise(creditAdjPaise)}` : "₹0.00",
+        priceInclLabel: formatInr2DecimalsFromPaise(
+          pointOfSupplyDiscountPaise > 0 && creditAdjPaise === 0 ? rawBillPaise : priceInclPaise
+        ),
+        creditAdjLabel:
+          creditAdjPaise + pointOfSupplyDiscountPaise > 0
+            ? `-${formatInr2DecimalsFromPaise(creditAdjPaise + pointOfSupplyDiscountPaise)}`
+            : "₹0.00",
         payableLabel: formatInr2DecimalsFromPaise(cashPaidPaise),
+        discountLineLabel:
+          pointOfSupplyDiscountPaise > 0
+            ? `Less: Discount${offerTag ? ` (${offerTag})` : ""}`
+            : undefined,
+        discountAmountLabel:
+          pointOfSupplyDiscountPaise > 0
+            ? `-${formatInr2DecimalsFromPaise(pointOfSupplyDiscountPaise)}`
+            : undefined,
+        creditLineLabel: creditAdjPaise > 0 ? "Less: Previous Credits Adjusted" : undefined,
+        creditAmountLabel:
+          creditAdjPaise > 0 ? `-${formatInr2DecimalsFromPaise(creditAdjPaise)}` : undefined,
       },
     ],
     lines: [
@@ -397,11 +417,20 @@ export function buildGeneralCashTaxInvoice(
       ? "ZonoFit Wallet Cash Top-up"
       : `${order.creditsToAdd > 0 ? `${order.creditsToAdd} ` : ""}ZonoFit Fitness Credits`;
 
+  const discountPaise = Math.max(0, Math.trunc(Number(meta.discountPaise) || 0));
+  const originalPricePaise = Math.max(
+    cashPaidPaise,
+    Math.trunc(Number((meta as Record<string, unknown>).originalPricePaise) || cashPaidPaise + discountPaise)
+  );
+  const offerTag = meta.offerCode || meta.launchCode || meta.creatorCode;
+
   const subtitleText = isCancelFee
     ? "Late cancellation fee paid in cash. GST included at 5%."
-    : isCashTopUp
-      ? "Cash added to your ZonoFit wallet."
-      : "Additional fitness credits purchased for ZonoFit network.";
+    : discountPaise > 0
+      ? `Price ${formatInr2DecimalsFromPaise(originalPricePaise)} less discount ${formatInr2DecimalsFromPaise(discountPaise)}${offerTag ? ` (${offerTag})` : ""} = ${formatInr2DecimalsFromPaise(cashPaidPaise)} paid now. GST (5%) on discounted amount.`
+      : isCashTopUp
+        ? "Cash added to your ZonoFit wallet."
+        : "Additional fitness credits purchased for ZonoFit network.";
 
   return {
     id: order.id,
@@ -429,9 +458,13 @@ export function buildGeneralCashTaxInvoice(
         subtitle: subtitleText,
         sac: FITNESS_MEMBERSHIP_SAC,
         qty: 1,
-        priceInclLabel: formatInr2DecimalsFromPaise(cashPaidPaise),
-        creditAdjLabel: "₹0.00",
+        priceInclLabel: formatInr2DecimalsFromPaise(originalPricePaise),
+        creditAdjLabel: discountPaise > 0 ? `-${formatInr2DecimalsFromPaise(discountPaise)}` : "₹0.00",
         payableLabel: formatInr2DecimalsFromPaise(cashPaidPaise),
+        discountLineLabel:
+          discountPaise > 0 ? `Less: Discount${offerTag ? ` (${offerTag})` : ""}` : undefined,
+        discountAmountLabel:
+          discountPaise > 0 ? `-${formatInr2DecimalsFromPaise(discountPaise)}` : undefined,
       },
     ],
     lines: [

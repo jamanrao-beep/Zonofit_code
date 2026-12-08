@@ -31,9 +31,9 @@ export default function CartScreen() {
       <StatusBar barStyle="dark-content" />
       <View style={shopStyles.top}>
         <ShopBackButton fallback="/shop" />
-        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={shopStyles.h2}>Cart {count > 0 ? <Text style={styles.count}>({count})</Text> : null}</Text>
-          <View style={styles.comingSoonHeaderBadge}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={[shopStyles.h2, { flexShrink: 1 }]} numberOfLines={1}>Cart {count > 0 ? <Text style={styles.count}>({count})</Text> : null}</Text>
+          <View style={[styles.comingSoonHeaderBadge, { flexShrink: 0 }]}>
             <Text style={styles.comingSoonHeaderBadgeText}>COMING SOON</Text>
           </View>
         </View>
