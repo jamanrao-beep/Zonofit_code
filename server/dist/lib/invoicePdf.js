@@ -345,15 +345,6 @@ function invoiceToPdf(doc) {
         curY -= rowH;
         const hasDiscount = Boolean(item.discountAmountLabel);
         const hasCredit = Boolean(item.creditAmountLabel);
-        if (hasDiscount) {
-            const adjH = 22;
-            canvas.rectStroke(L, curY - adjH, W, adjH, 0.86, 0.89, 0.86);
-            canvas.text(item.discountLineLabel || "Less: Discount", cDesc, curY - 14, 8.3, { color: MUTED });
-            canvas.text("-", cSac + 6, curY - 14, 8.3, { color: MUTED });
-            canvas.text("-", cQty + 4, curY - 14, 8.3, { color: MUTED });
-            canvas.text(item.discountAmountLabel, cPay, curY - 14, 8.5, { color: DARK, align: "right" });
-            curY -= adjH;
-        }
         if (hasCredit) {
             const adjH = 22;
             canvas.rectStroke(L, curY - adjH, W, adjH, 0.86, 0.89, 0.86);
@@ -361,6 +352,15 @@ function invoiceToPdf(doc) {
             canvas.text("-", cSac + 6, curY - 14, 8.3, { color: MUTED });
             canvas.text("-", cQty + 4, curY - 14, 8.3, { color: MUTED });
             canvas.text(item.creditAmountLabel, cPay, curY - 14, 8.5, { color: DARK, align: "right" });
+            curY -= adjH;
+        }
+        if (hasDiscount) {
+            const adjH = 22;
+            canvas.rectStroke(L, curY - adjH, W, adjH, 0.86, 0.89, 0.86);
+            canvas.text(item.discountLineLabel || "Less: Discount", cDesc, curY - 14, 8.3, { color: MUTED });
+            canvas.text("-", cSac + 6, curY - 14, 8.3, { color: MUTED });
+            canvas.text("-", cQty + 4, curY - 14, 8.3, { color: MUTED });
+            canvas.text(item.discountAmountLabel, cPay, curY - 14, 8.5, { color: DARK, align: "right" });
             curY -= adjH;
         }
         if (hasDiscount || hasCredit) {
@@ -421,28 +421,6 @@ function invoiceToPdf(doc) {
         }
         curY -= bh;
     }
-    // Situation 2 Renewal Previous Membership Credit Info Box
-    if (doc.renewalCreditBox) {
-        const box = doc.renewalCreditBox;
-        const rcH = 82;
-        curY -= 12;
-        canvas.rectFill(L, curY - rcH, W, rcH, 1, 0.98, 0.93);
-        canvas.rectStroke(L, curY - rcH, W, rcH, 0.9, 0.78, 0.52);
-        let ry = curY - 15;
-        canvas.text(box.heading, L + 10, ry, 7.8, { bold: true, color: [0.55, 0.32, 0.05] });
-        ry -= 15;
-        canvas.text(box.previousInvoiceLabel, L + 10, ry, 8, { color: DARK });
-        canvas.text(box.leftoverLabel, R - 10, ry, 8, { color: DARK, align: "right" });
-        ry -= 13;
-        canvas.text("Less: 20% expiry deduction", L + 10, ry, 8, { color: DARK });
-        canvas.text(box.deductionLabel, R - 10, ry, 8, { color: DARK, align: "right" });
-        ry -= 13;
-        canvas.text("Credit carried forward / adjusted on this invoice", L + 10, ry, 8.2, { bold: true, color: DARK });
-        canvas.text(box.carriedForwardLabel, R - 10, ry, 8.2, { bold: true, color: DARK, align: "right" });
-        ry -= 14;
-        canvas.text(box.note, L + 10, ry, 7.4, { color: MUTED });
-        curY -= rcH;
-    }
     // Footer
     const footerTop = 104;
     canvas.line(L, footerTop, R, footerTop, 0.82, 0.86, 0.82, 0.7);
@@ -459,14 +437,14 @@ function invoiceToPdf(doc) {
         canvas.text(lLine, L, fyL, 7.6, { color: MUTED });
         fyL -= 12;
     }
-    const signPath = path_1.default.resolve(__dirname, "../../src/assets/saransh-sign.jpg");
-    const signFallbackPath = path_1.default.resolve(__dirname, "../assets/saransh-sign.jpg");
+    const signPath = path_1.default.resolve(__dirname, "../../src/assets/flex-stamp.jpg");
+    const signFallbackPath = path_1.default.resolve(__dirname, "../assets/flex-stamp.jpg");
     const resolvedSign = fs_1.default.existsSync(signPath) ? signPath : fs_1.default.existsSync(signFallbackPath) ? signFallbackPath : null;
     if (resolvedSign) {
-        canvas.text(fRight[0] || "For FLEX LIFESTYLE VENTURES", R, footerTop - 15, 7.6, { bold: true, color: DARK, align: "right" });
-        canvas.imageJpeg(fs_1.default.readFileSync(resolvedSign), 240, 90, R - 102, footerTop - 56, 84, 31);
+        canvas.text(fRight[0] || "For FLEX LIFESTYLE VENTURES", R - 14, footerTop - 15, 7.6, { bold: true, color: DARK, align: "right" });
+        canvas.imageJpeg(fs_1.default.readFileSync(resolvedSign), 280, 100, R - 114, footerTop - 56, 100, 36);
         if (fRight[1]) {
-            canvas.text(fRight[1], R, footerTop - 68, 7.6, { color: DARK, align: "right" });
+            canvas.text(fRight[1], R - 14, footerTop - 68, 7.6, { color: DARK, align: "right" });
         }
     }
     else {

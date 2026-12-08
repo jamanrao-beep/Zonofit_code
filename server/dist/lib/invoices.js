@@ -213,7 +213,7 @@ function buildMembershipInvoice(order, gym, meta, overrides) {
                 subtitle: itemSubtitle,
                 sac: gst_1.FITNESS_MEMBERSHIP_SAC,
                 qty: 1,
-                priceInclLabel: (0, invoicePdf_1.formatInr2DecimalsFromPaise)(pointOfSupplyDiscountPaise > 0 && creditAdjPaise === 0 ? rawBillPaise : priceInclPaise),
+                priceInclLabel: (0, invoicePdf_1.formatInr2DecimalsFromPaise)(pointOfSupplyDiscountPaise > 0 ? rawBillPaise : priceInclPaise),
                 creditAdjLabel: creditAdjPaise + pointOfSupplyDiscountPaise > 0
                     ? `-${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(creditAdjPaise + pointOfSupplyDiscountPaise)}`
                     : "₹0.00",

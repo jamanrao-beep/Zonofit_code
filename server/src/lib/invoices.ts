@@ -332,7 +332,7 @@ export function buildMembershipInvoice(
         sac: FITNESS_MEMBERSHIP_SAC,
         qty: 1,
         priceInclLabel: formatInr2DecimalsFromPaise(
-          pointOfSupplyDiscountPaise > 0 && creditAdjPaise === 0 ? rawBillPaise : priceInclPaise
+          pointOfSupplyDiscountPaise > 0 ? rawBillPaise : priceInclPaise
         ),
         creditAdjLabel:
           creditAdjPaise + pointOfSupplyDiscountPaise > 0
