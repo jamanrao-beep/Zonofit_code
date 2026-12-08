@@ -797,6 +797,10 @@ model SystemSettings {
   geofenceMaxAccuracyMeters Int    @default(35) // Ignore GPS fixes worse than this accuracy (meters)
   geofenceDwellMinutes      Int    @default(10) // Minutes a member must stay inside before flagging
   marketingAdSpendPaise     Int    @default(0) // Total marketing/ad spend entered by admin for live CAC
+  androidLatestVersionCode  Int     @default(7)
+  androidMinVersionCode     Int     @default(1)
+  androidLatestVersionName  String  @default("1.0.0") @db.VarChar(32)
+  androidUpdateNotes        String? @db.Text
 
   // Emergency Kill Switches
   referralsEnabled Boolean @default(true)

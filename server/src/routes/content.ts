@@ -1,7 +1,30 @@
 import { Router, Request, Response } from "express";
 import prisma from "../lib/prisma";
+import { getSystemSettings } from "../services/settings";
 
 const router = Router();
+
+// ─── GET /api/content/app-version ───────────────────────────────────────────
+router.get("/app-version", async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const settings = await getSystemSettings();
+    const s = settings as any;
+    res.json({
+      android: {
+        latestVersionCode: Math.max(1, Number(s?.androidLatestVersionCode) || 7),
+        minVersionCode: Math.max(1, Number(s?.androidMinVersionCode) || 1),
+        latestVersionName: String(s?.androidLatestVersionName || "1.0.0"),
+        updateNotes: typeof s?.androidUpdateNotes === "string" && s.androidUpdateNotes.trim()
+          ? s.androidUpdateNotes.trim()
+          : "New improvements, bug fixes, and smoother gym bookings are ready.",
+        storeUrl: "https://play.google.com/store/apps/details?id=com.zonofit.fitness",
+        marketUrl: "market://details?id=com.zonofit.fitness",
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: "ServerError", message: err.message });
+  }
+});
 
 // ─── GET /api/content/settings ──────────────────────────────────────────────
 router.get("/settings", async (req: Request, res: Response): Promise<void> => {

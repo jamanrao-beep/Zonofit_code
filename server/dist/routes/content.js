@@ -5,7 +5,30 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const prisma_1 = __importDefault(require("../lib/prisma"));
+const settings_1 = require("../services/settings");
 const router = (0, express_1.Router)();
+// ─── GET /api/content/app-version ───────────────────────────────────────────
+router.get("/app-version", async (_req, res) => {
+    try {
+        const settings = await (0, settings_1.getSystemSettings)();
+        const s = settings;
+        res.json({
+            android: {
+                latestVersionCode: Math.max(1, Number(s?.androidLatestVersionCode) || 7),
+                minVersionCode: Math.max(1, Number(s?.androidMinVersionCode) || 1),
+                latestVersionName: String(s?.androidLatestVersionName || "1.0.0"),
+                updateNotes: typeof s?.androidUpdateNotes === "string" && s.androidUpdateNotes.trim()
+                    ? s.androidUpdateNotes.trim()
+                    : "New improvements, bug fixes, and smoother gym bookings are ready.",
+                storeUrl: "https://play.google.com/store/apps/details?id=com.zonofit.fitness",
+                marketUrl: "market://details?id=com.zonofit.fitness",
+            },
+        });
+    }
+    catch (err) {
+        res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
 // ─── GET /api/content/settings ──────────────────────────────────────────────
 router.get("/settings", async (req, res) => {
     try {

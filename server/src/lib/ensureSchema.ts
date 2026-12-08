@@ -282,6 +282,10 @@ const STATEMENTS = [
     KEY \`tax_invoices_gatewayOrderId_idx\` (\`gatewayOrderId\`),
     KEY \`tax_invoices_originalInvoiceId_idx\` (\`originalInvoiceId\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  "ALTER TABLE `system_settings` ADD COLUMN `androidLatestVersionCode` INTEGER NOT NULL DEFAULT 7",
+  "ALTER TABLE `system_settings` ADD COLUMN `androidMinVersionCode` INTEGER NOT NULL DEFAULT 1",
+  "ALTER TABLE `system_settings` ADD COLUMN `androidLatestVersionName` VARCHAR(32) NOT NULL DEFAULT '1.0.0'",
+  "ALTER TABLE `system_settings` ADD COLUMN `androidUpdateNotes` TEXT NULL",
 ];
 
 function safeDbMessage(err: unknown): string {

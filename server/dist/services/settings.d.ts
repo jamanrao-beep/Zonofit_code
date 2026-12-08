@@ -9,6 +9,10 @@ export declare const getSystemSettings: () => Promise<{
     geofenceMaxAccuracyMeters: number;
     geofenceDwellMinutes: number;
     marketingAdSpendPaise: number;
+    androidLatestVersionCode: number;
+    androidMinVersionCode: number;
+    androidLatestVersionName: string;
+    androidUpdateNotes: string | null;
     referralsEnabled: boolean;
     payoutsEnabled: boolean;
     signupsEnabled: boolean;

@@ -1611,11 +1611,38 @@ router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
       geofenceDwellMinutes,
       marketingAdSpendPaise,
       marketingAdSpendInr,
+      androidLatestVersionCode,
+      androidMinVersionCode,
+      androidLatestVersionName,
+      androidUpdateNotes,
       referralsEnabled,
       payoutsEnabled,
       signupsEnabled,
       couponsEnabled,
     } = req.body;
+
+    const existingAny = existing as any;
+    const rawLatest = androidLatestVersionCode !== undefined
+      ? Math.floor(Number(androidLatestVersionCode))
+      : Number(existingAny.androidLatestVersionCode ?? 7);
+    const nextLatestVersionCode = Number.isFinite(rawLatest) && rawLatest >= 1 ? rawLatest : 7;
+
+    const rawMin = androidMinVersionCode !== undefined
+      ? Math.floor(Number(androidMinVersionCode))
+      : Number(existingAny.androidMinVersionCode ?? 1);
+    const nextMinVersionCode = Number.isFinite(rawMin) && rawMin >= 1
+      ? Math.min(rawMin, nextLatestVersionCode)
+      : 1;
+
+    const nextVersionName = typeof androidLatestVersionName === "string" && androidLatestVersionName.trim()
+      ? androidLatestVersionName.trim().slice(0, 32)
+      : String(existingAny.androidLatestVersionName || "1.0.0");
+
+    const nextUpdateNotes = androidUpdateNotes === null
+      ? null
+      : typeof androidUpdateNotes === "string"
+        ? (androidUpdateNotes.trim().slice(0, 500) || null)
+        : (existingAny.androidUpdateNotes ?? null);
 
     const nextRadius =
       geofenceRadiusMeters !== undefined
@@ -1648,11 +1675,15 @@ router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
         geofenceMaxAccuracyMeters: nextMaxAccuracy,
         geofenceDwellMinutes: nextDwell,
         marketingAdSpendPaise: nextAdSpendPaise,
+        androidLatestVersionCode: nextLatestVersionCode,
+        androidMinVersionCode: nextMinVersionCode,
+        androidLatestVersionName: nextVersionName,
+        androidUpdateNotes: nextUpdateNotes,
         ...(referralsEnabled !== undefined ? { referralsEnabled: Boolean(referralsEnabled) } : {}),
         ...(payoutsEnabled !== undefined ? { payoutsEnabled: Boolean(payoutsEnabled) } : {}),
         ...(signupsEnabled !== undefined ? { signupsEnabled: Boolean(signupsEnabled) } : {}),
         ...(couponsEnabled !== undefined ? { couponsEnabled: Boolean(couponsEnabled) } : {}),
-      },
+      } as any,
       create: {
         id: "default",
         creditPurchasePrice: creditPurchasePrice ?? existing.creditPurchasePrice ?? 10,
@@ -1663,11 +1694,15 @@ router.put("/settings", requireAuth, requireAdmin, async (req: Request, res: Res
         geofenceMaxAccuracyMeters: nextMaxAccuracy,
         geofenceDwellMinutes: nextDwell,
         marketingAdSpendPaise: nextAdSpendPaise,
+        androidLatestVersionCode: nextLatestVersionCode,
+        androidMinVersionCode: nextMinVersionCode,
+        androidLatestVersionName: nextVersionName,
+        androidUpdateNotes: nextUpdateNotes,
         referralsEnabled: referralsEnabled !== undefined ? Boolean(referralsEnabled) : true,
         payoutsEnabled: payoutsEnabled !== undefined ? Boolean(payoutsEnabled) : true,
         signupsEnabled: signupsEnabled !== undefined ? Boolean(signupsEnabled) : true,
         couponsEnabled: couponsEnabled !== undefined ? Boolean(couponsEnabled) : true,
-      },
+      } as any,
     });
 
     await prisma.adminAuditLog.create({

@@ -27,11 +27,18 @@ export default function AdminSettingsPage() {
     fetchSettings();
   }, []);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const target = e.target;
+    const { name, value, type } = target;
+    const checked = target instanceof HTMLInputElement ? target.checked : false;
     setSettings((prev: any) => ({
       ...prev,
-      [name]: type === "checkbox" ? checked : parseInt(value, 10)
+      [name]:
+        type === "checkbox"
+          ? checked
+          : type === "number"
+            ? value === "" ? "" : parseInt(value, 10)
+            : value,
     }));
   };
 
@@ -190,6 +197,62 @@ export default function AdminSettingsPage() {
               className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
             />
           </div>
+        </div>
+      </div>
+
+      <div className="bg-white p-8 rounded-3xl border border-gray-100 shadow-sm">
+        <h2 className="text-xl font-bold text-black mb-2">Mobile App Updates (Play Store)</h2>
+        <p className="text-sm text-gray-500 mb-6">
+          After a new build goes live on Google Play, raise the Latest Build number here so users on older versions get an in-app prompt to update.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+          <div>
+            <label className="block text-sm font-bold text-black mb-2">Latest Play Store Build (versionCode)</label>
+            <input
+              type="number"
+              min={1}
+              name="androidLatestVersionCode"
+              value={settings?.androidLatestVersionCode ?? 7}
+              onChange={handleChange}
+              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-black mb-2">Minimum Required Build</label>
+            <input
+              type="number"
+              min={1}
+              name="androidMinVersionCode"
+              value={settings?.androidMinVersionCode ?? 1}
+              onChange={handleChange}
+              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+            />
+            <p className="text-xs text-gray-400 mt-1">Builds below this cannot dismiss the prompt.</p>
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-black mb-2">Version Label</label>
+            <input
+              type="text"
+              maxLength={32}
+              name="androidLatestVersionName"
+              value={settings?.androidLatestVersionName ?? "1.0.0"}
+              onChange={handleChange}
+              placeholder="1.0.0"
+              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+            />
+          </div>
+        </div>
+        <div className="mt-6">
+          <label className="block text-sm font-bold text-black mb-2">What&apos;s New Notes (shown inside app)</label>
+          <textarea
+            name="androidUpdateNotes"
+            rows={3}
+            maxLength={500}
+            value={settings?.androidUpdateNotes ?? ""}
+            onChange={handleChange}
+            placeholder="New features, faster UPI checkout, and bug fixes."
+            className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+          />
         </div>
       </div>
     </div>
