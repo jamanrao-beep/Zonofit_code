@@ -8,6 +8,8 @@ const {
   parseCreatorPercent,
   percentOfPaise,
   creatorLedgerAmounts,
+  parseExpiresAt,
+  isRowExpired,
 } = require("../dist/lib/creatorCodes.js");
 
 test("AMAN10 and AMAN10% are the same creator code", () => {
@@ -88,4 +90,22 @@ test("commission is stored only when the paid amount matches the discounted bill
     }),
     null
   );
+});
+
+test("creator code expiry validates validDays and detects past expiry dates", () => {
+  assert.equal(isRowExpired(null), false);
+  assert.equal(isRowExpired(new Date(Date.now() + 60_000)), false);
+  assert.equal(isRowExpired(new Date(Date.now() - 60_000)), true);
+
+  assert.equal(parseExpiresAt({}), undefined);
+  assert.equal(parseExpiresAt({ validDays: 0 }), null);
+  assert.equal(parseExpiresAt({ expiresAt: null }), null);
+
+  const sevenDays = parseExpiresAt({ validDays: 7 });
+  assert.ok(sevenDays instanceof Date);
+  assert.ok(sevenDays.getTime() > Date.now() + 6 * 24 * 60 * 60 * 1000);
+
+  assert.throws(() => parseExpiresAt({ validDays: -1 }));
+  assert.throws(() => parseExpiresAt({ validDays: 1.5 }));
+  assert.throws(() => parseExpiresAt({ expiresAt: "not-a-date" }));
 });

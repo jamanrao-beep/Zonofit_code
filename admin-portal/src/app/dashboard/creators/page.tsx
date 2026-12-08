@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Megaphone, Pencil, Plus, Power, X } from "lucide-react";
+import { Megaphone, Pencil, Plus, Power, Trash2, X } from "lucide-react";
 
 type CreatorUse = {
   id: string;
@@ -23,6 +23,8 @@ type CreatorRow = {
   discountPercent: number;
   commissionPercent: number;
   isActive: boolean;
+  expiresAt?: string | null;
+  isExpired?: boolean;
   paidUses: number;
   billPaise: number;
   discountPaise: number;
@@ -67,6 +69,7 @@ export default function AdminCreatorsPage() {
     city: "Udaipur",
     discountPercent: "10",
     commissionPercent: "5",
+    validDays: "7",
   });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
@@ -76,6 +79,7 @@ export default function AdminCreatorsPage() {
     city: "Udaipur",
     discountPercent: "10",
     commissionPercent: "5",
+    validDays: "",
   });
 
   const load = async () => {
@@ -146,11 +150,12 @@ export default function AdminCreatorsPage() {
           city: form.city || "Udaipur",
           discountPercent: discountNum,
           commissionPercent: commissionNum,
+          ...(form.validDays.trim() !== "" ? { validDays: Number(form.validDays) } : {}),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.message || "Could not create that creator code.");
-      setForm({ name: "", code: "", city: "Udaipur", discountPercent: "10", commissionPercent: "5" });
+      setForm({ name: "", code: "", city: "Udaipur", discountPercent: "10", commissionPercent: "5", validDays: "7" });
       setShowForm(false);
       await load();
     } catch (err) {
@@ -168,6 +173,7 @@ export default function AdminCreatorsPage() {
       city: creator.city || "Udaipur",
       discountPercent: String(creator.discountPercent),
       commissionPercent: String(creator.commissionPercent),
+      validDays: "",
     });
   };
 
@@ -198,6 +204,11 @@ export default function AdminCreatorsPage() {
           city: editForm.city || "Udaipur",
           discountPercent: discountNum,
           commissionPercent: commissionNum,
+          ...(editForm.validDays.trim() !== ""
+            ? editForm.validDays === "0"
+              ? { expiresAt: null }
+              : { validDays: Number(editForm.validDays) }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -231,6 +242,22 @@ export default function AdminCreatorsPage() {
     }
   };
 
+  const removeCode = async (creator: CreatorRow) => {
+    if (!confirm(`Delete ${creator.code} permanently?`)) return;
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch(`/api/admin/creators/${creator.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "Could not delete that code.");
+      await load();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Could not delete that code.");
+    }
+  };
+
   const copy = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
@@ -259,7 +286,7 @@ export default function AdminCreatorsPage() {
       {showForm && (
         <form onSubmit={createCode} className="rounded-3xl border border-gray-200 bg-white p-6 shadow-lg">
           <h2 className="mb-4 text-lg font-bold text-black">Send a code to a creator</h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-6">
             <label className="block text-sm font-bold text-gray-700">
               Creator name
               <input
@@ -313,6 +340,19 @@ export default function AdminCreatorsPage() {
                 className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
               />
             </label>
+            <label className="block text-sm font-bold text-gray-700">
+              Expires in (days)
+              <input
+                type="number"
+                min={0}
+                max={3650}
+                step={1}
+                value={form.validDays}
+                onChange={(event) => setForm({ ...form, validDays: event.target.value })}
+                placeholder="7 (0 = never)"
+                className="mt-2 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+              />
+            </label>
           </div>
           <p className="mt-3 text-sm text-emerald-800 bg-emerald-50 rounded-xl px-3.5 py-2 border border-emerald-100">
             {billExampleNote(form.name, Number(form.discountPercent) || 0, Number(form.commissionPercent) || 0)}
@@ -351,12 +391,17 @@ export default function AdminCreatorsPage() {
                     {creator.code}
                   </button>
                   <span className="text-sm text-gray-500">{creator.city}</span>
-                  <span className={`text-sm font-bold ${creator.isActive ? "text-green-700" : "text-gray-400"}`}>
-                    {creator.isActive ? "Active" : "Paused"}
+                  <span className={`text-sm font-bold ${creator.isExpired ? "text-red-600" : creator.isActive ? "text-green-700" : "text-gray-400"}`}>
+                    {creator.isExpired ? "Expired" : creator.isActive ? "Active" : "Paused"}
                   </span>
+                  {creator.expiresAt ? (
+                    <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 border border-amber-200">
+                      {creator.isExpired ? "Expired" : `Ends ${when(creator.expiresAt)}`}
+                    </span>
+                  ) : null}
                 </div>
                 <p className="mt-2 text-sm text-gray-600">
-                  Members get {creator.discountPercent}% off. {creator.creatorName} earns {creator.commissionPercent}% after payment.
+                  Members get {creator.discountPercent}% off (once per account). {creator.creatorName} earns {creator.commissionPercent}% after payment.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 self-start">
@@ -375,6 +420,15 @@ export default function AdminCreatorsPage() {
                 >
                   <Power size={16} /> {creator.isActive ? "Pause" : "Turn on"}
                 </button>
+                {creator.paidUses === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void removeCode(creator)}
+                    className="flex items-center gap-1.5 rounded-xl border border-red-200 px-3.5 py-2 text-sm font-bold text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 size={15} /> Delete
+                  </button>
+                )}
               </div>
             </div>
 
@@ -383,7 +437,7 @@ export default function AdminCreatorsPage() {
                 onSubmit={(event) => saveEdit(event, creator.id)}
                 className="mt-5 rounded-2xl border border-gray-200 bg-gray-50 p-4 space-y-4"
               >
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-6">
                   <label className="block text-xs font-bold uppercase tracking-wide text-gray-600">
                     Creator name
                     <input
@@ -433,6 +487,19 @@ export default function AdminCreatorsPage() {
                       step={1}
                       value={editForm.commissionPercent}
                       onChange={(event) => setEditForm({ ...editForm, commissionPercent: event.target.value })}
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-black focus:outline-none focus:ring-2 focus:ring-black"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold uppercase tracking-wide text-gray-600">
+                    Set expiry (days)
+                    <input
+                      type="number"
+                      min={0}
+                      max={3650}
+                      step={1}
+                      value={editForm.validDays}
+                      onChange={(event) => setEditForm({ ...editForm, validDays: event.target.value })}
+                      placeholder="Keep (0 = clear)"
                       className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-black focus:outline-none focus:ring-2 focus:ring-black"
                     />
                   </label>

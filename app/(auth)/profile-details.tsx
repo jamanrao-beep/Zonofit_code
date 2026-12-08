@@ -45,8 +45,6 @@ export default function ProfileDetailsScreen() {
   const [dob, setDob] = useState(user?.dob || "");
   const [email, setEmail] = useState(user?.email || "");
   const [isEmailVerified, setIsEmailVerified] = useState(isGoogleUser);
-  const [referral, setReferral] = useState("");
-  const [referralApplied, setReferralApplied] = useState(false);
 
   // Calendar Modal States
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -114,29 +112,6 @@ export default function ProfileDetailsScreen() {
     }
     return () => clearTimeout(timer);
   }, [showEmailOtpModal, otpCountdown]);
-
-  // Referral code logic
-  const handleApplyReferral = async () => {
-    const code = referral.trim().toUpperCase();
-    if (!code || referralApplied) return;
-    if (!token) {
-      Alert.alert("Referral Code", "Sign in again, then apply the code.");
-      return;
-    }
-    try {
-      const result = await apiFetch("/api/users/referral/apply", {
-        method: "POST",
-        token,
-        body: JSON.stringify({ code }),
-      });
-      setReferral(code);
-      setReferralApplied(true);
-      const percent = typeof result?.percent === "number" ? `${result.percent}% off is saved on your account.` : "Your referral code is saved.";
-      Alert.alert("Code applied", percent);
-    } catch (error: any) {
-      Alert.alert("Referral Code", error?.message || "That referral code isn't valid.");
-    }
-  };
 
   // Open calendar
   const handleOpenDatePicker = () => {
@@ -262,7 +237,6 @@ export default function ProfileDetailsScreen() {
           name: trimmedName,
           dob: dob.trim(),
           email: trimmedEmail,
-          referral: referral.trim(),
         });
         router.replace("/onboarding/select-city");
       } catch (e: any) {
@@ -425,26 +399,6 @@ export default function ProfileDetailsScreen() {
                   ? "Signed in with Google. Your email is verified automatically — no OTP is required."
                   : "If continuing with Google, no OTP is required. For manual email, verification OTP is required."}
               </Text>
-            </View>
-          </View>
-
-          {/* 4. Referral Code Input */}
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Have a referral code?</Text>
-            <View style={styles.inputWrapper}>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter code"
-                placeholderTextColor="#9CA3AF"
-                value={referral}
-                onChangeText={setReferral}
-                autoCapitalize="characters"
-              />
-              <Pressable onPress={() => { void handleApplyReferral(); }} disabled={referralApplied}>
-                <Text style={[styles.applyText, referralApplied && { color: "#1F7A3E", fontWeight: "bold" }]}>
-                  {referralApplied ? "Applied ✓" : "Apply"}
-                </Text>
-              </Pressable>
             </View>
           </View>
         </ScrollView>

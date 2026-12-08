@@ -1,6 +1,13 @@
 import crypto from "crypto";
 import prisma from "./prisma";
 import { createError } from "../middleware/errorHandler";
+import {
+  launchReferralClaim,
+  launchReferralForUser,
+  launchDiscountForUse,
+  noteLaunchReferralUse,
+  resolveReferral,
+} from "./launchReferral";
 import { quotedFreeMonth } from "./referralRewards";
 
 const MIN_CHARGE_PAISE = 100;
@@ -25,6 +32,7 @@ type CreatorRow = {
   discountPercent: unknown;
   commissionPercent: unknown;
   isActive: unknown;
+  expiresAt?: Date | string | null;
 };
 
 /** Whole numbers from MySQL integers, bigints, and decimal strings. Anything else is NaN. */
@@ -116,13 +124,49 @@ export function creatorLedgerAmounts(input: {
   return { billPaise, discountPaise, commissionPaise, chargedPaise };
 }
 
+export function parseExpiresAt(input: { validDays?: unknown; expiresAt?: unknown }): Date | null | undefined {
+  if (input.expiresAt === null || input.expiresAt === "") return null;
+  if (typeof input.expiresAt === "string" && input.expiresAt.trim()) {
+    const parsed = new Date(input.expiresAt.trim());
+    if (Number.isNaN(parsed.getTime())) {
+      throw createError("Enter a valid expiry date.", 400, "ValidationError");
+    }
+    return parsed;
+  }
+  if (input.validDays !== undefined && input.validDays !== null && input.validDays !== "") {
+    const days = Number(String(input.validDays).trim());
+    if (!Number.isInteger(days) || days < 0 || days > 3650) {
+      throw createError("Expiry days must be a whole number between 0 and 3650.", 400, "ValidationError");
+    }
+    if (days === 0) return null;
+    return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  }
+  return undefined;
+}
+
+export function isRowExpired(expiresAt: unknown): boolean {
+  if (!expiresAt) return false;
+  const date = expiresAt instanceof Date ? expiresAt : new Date(String(expiresAt));
+  return !Number.isNaN(date.getTime()) && date.getTime() <= Date.now();
+}
+
+async function hasUserUsedCreatorCode(userId: string): Promise<boolean> {
+  const used = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM creator_code_uses
+    WHERE userId = ${userId} AND status = 'EARNED'
+    LIMIT 1
+  `.catch(() => []);
+  return used.length > 0;
+}
+
 async function findCreatorRow(raw: string): Promise<CreatorRow | null> {
   const aliases = creatorCodeAliases(raw);
   if (aliases.length === 0) return null;
   const preferred = aliases[0];
   const alternate = aliases[1] ?? aliases[0];
   const rows = await prisma.$queryRaw<CreatorRow[]>`
-    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive
+    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
     FROM creator_codes
     WHERE code = ${preferred} OR code = ${alternate}
     ORDER BY CASE WHEN code = ${preferred} THEN 0 ELSE 1 END
@@ -165,32 +209,101 @@ function snapshotFromRow(row: CreatorRow, billPaise: number): CreatorSnapshot {
   };
 }
 
-/** Quotes a membership bill with an optional creator code, then applies any free month. */
+export type LaunchBillDiscount = {
+  code: string;
+  percent: number;
+  discountPaise: number;
+};
+
+/**
+ * Quotes a membership bill.
+ * A saved Lucky Challenge or launch code and a creator code each come off the
+ * original bill. A free referral month then comes off what is left.
+ */
 export async function priceMembershipWithCreator(input: {
   userId: string;
   billPaise: number;
   creatorCode?: string | null;
 }): Promise<{
+  billPaise: number;
   creator: CreatorSnapshot | null;
+  launch: LaunchBillDiscount | null;
+  friendNote: string | null;
   payablePaise: number;
   waiverPaise: number;
   chargePaise: number;
   freeMonthId: string | null;
 }> {
+  if (!Number.isInteger(input.billPaise) || input.billPaise <= 0) {
+    throw createError("This membership has no bill to discount.", 400, "CreatorCodeInvalid");
+  }
+
   const typed = (input.creatorCode ?? "").trim();
-  if (!typed) {
-    const offer = await quotedFreeMonth(input.userId, input.billPaise);
-    return { creator: null, payablePaise: input.billPaise, ...offer };
+  let creator: CreatorSnapshot | null = null;
+  let friendNote: string | null = null;
+  if (typed) {
+    const row = await findCreatorRow(typed);
+    if (row) {
+      if (!isActiveFlag(row.isActive)) {
+        throw createError("That creator code is not active.", 400, "CreatorCodeInvalid");
+      }
+      if (isRowExpired(row.expiresAt)) {
+        throw createError("That creator code has expired.", 400, "CreatorCodeExpired");
+      }
+      if (await hasUserUsedCreatorCode(input.userId)) {
+        throw createError("Offer codes can only be used once per account.", 400, "CreatorCodeAlreadyUsed");
+      }
+      creator = snapshotFromRow(row, input.billPaise);
+    } else {
+      const resolved = await resolveReferral(typed);
+      if (resolved.kind === "launch") {
+        const existing = await launchReferralClaim(input.userId);
+        if (existing && existing.code !== resolved.code) {
+          throw createError("A different offer code is already saved on this account.", 400, "OfferCodeUsed");
+        }
+        if (existing?.redeemed) {
+          throw createError("That offer code was already used on a membership.", 400, "OfferCodeUsed");
+        }
+        if (!existing) {
+          const noted = await noteLaunchReferralUse(input.userId, resolved.code, resolved.percentTenths);
+          if (noted !== "ok") {
+            const saved = await launchReferralClaim(input.userId);
+            if (!saved || saved.redeemed || saved.code !== resolved.code) {
+              throw createError("A different offer code is already saved on this account.", 400, "OfferCodeUsed");
+            }
+          }
+        }
+      } else if (resolved.kind === "friend") {
+        if (resolved.userId === input.userId) {
+          throw createError("You can't use your own referral code.", 400, "InvalidCode");
+        }
+        const me = await prisma.user.findUnique({
+          where: { id: input.userId },
+          select: { referredByUserId: true },
+        });
+        if (me?.referredByUserId && me.referredByUserId !== resolved.userId) {
+          throw createError("A referral is already saved on this account.", 400, "InvalidCode");
+        }
+        if (me && !me.referredByUserId) {
+          await prisma.user.update({
+            where: { id: input.userId },
+            data: { referredByUserId: resolved.userId },
+          });
+        }
+        friendNote = "That invite code is saved. It does not cut this bill. Your friend gets the reward after your first visit.";
+      } else {
+        throw createError("Check the code and try again.", 400, "CreatorCodeInvalid");
+      }
+    }
   }
-  const row = await findCreatorRow(typed);
-  if (!row) {
-    throw createError("Check the creator code and try again.", 400, "CreatorCodeInvalid");
-  }
-  if (!isActiveFlag(row.isActive)) {
-    throw createError("That creator code is not active.", 400, "CreatorCodeInvalid");
-  }
-  const creator = snapshotFromRow(row, input.billPaise);
-  const offer = await quotedFreeMonth(input.userId, creator.payablePaise);
+
+  const savedLaunch = await launchReferralForUser(input.userId);
+  const launchDiscountPaise = launchDiscountForUse(savedLaunch, input.billPaise);
+  const launch: LaunchBillDiscount | null = savedLaunch && launchDiscountPaise > 0
+    ? { code: savedLaunch.code, percent: savedLaunch.percent, discountPaise: launchDiscountPaise }
+    : null;
+  const afterCodes = Math.max(0, input.billPaise - launchDiscountPaise - (creator?.discountPaise ?? 0));
+  const offer = await quotedFreeMonth(input.userId, afterCodes);
   if (offer.chargePaise > 0 && offer.chargePaise < MIN_CHARGE_PAISE) {
     throw createError(
       "This code makes the payment smaller than ₹1. Remove it and pay the full membership.",
@@ -198,7 +311,14 @@ export async function priceMembershipWithCreator(input: {
       "CreatorCodeTooSmall"
     );
   }
-  return { creator, payablePaise: creator.payablePaise, ...offer };
+  return {
+    billPaise: input.billPaise,
+    creator,
+    launch,
+    friendNote,
+    payablePaise: afterCodes,
+    ...offer,
+  };
 }
 
 type SqlClient = {
@@ -243,12 +363,15 @@ export async function createCreatorCode(input: {
   city?: string | null;
   discountPercent?: unknown;
   commissionPercent?: unknown;
+  validDays?: unknown;
+  expiresAt?: unknown;
 }) {
   const creatorName = input.name.trim().slice(0, 80);
   if (!creatorName) throw createError("A creator name is required.", 400, "ValidationError");
   const city = (input.city?.trim() || "Udaipur").slice(0, 80);
   const discountPercent = parseCreatorPercent(input.discountPercent, 10, "Member discount %", 95);
   const commissionPercent = parseCreatorPercent(input.commissionPercent, 5, "Creator commission %", 100);
+  const expiresAt = parseExpiresAt({ validDays: input.validDays, expiresAt: input.expiresAt }) ?? null;
   const code = normalizeCreatorCode(
     input.code?.trim() ? input.code : defaultCreatorCode(creatorName, discountPercent)
   );
@@ -259,9 +382,9 @@ export async function createCreatorCode(input: {
   try {
     await prisma.$executeRaw`
       INSERT INTO creator_codes
-        (id, code, creatorName, city, discountPercent, commissionPercent, isActive, createdAt, updatedAt)
+        (id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt, createdAt, updatedAt)
       VALUES
-        (${id}, ${code}, ${creatorName}, ${city}, ${discountPercent}, ${commissionPercent}, 1, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
+        (${id}, ${code}, ${creatorName}, ${city}, ${discountPercent}, ${commissionPercent}, 1, ${expiresAt}, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
     `;
   } catch (err) {
     if (/duplicate/i.test(String((err as { message?: string })?.message ?? ""))) {
@@ -269,7 +392,16 @@ export async function createCreatorCode(input: {
     }
     throw err;
   }
-  return { id, code, creatorName, city, discountPercent, commissionPercent, isActive: true };
+  return {
+    id,
+    code,
+    creatorName,
+    city,
+    discountPercent,
+    commissionPercent,
+    isActive: true,
+    expiresAt: expiresAt ? expiresAt.toISOString() : null,
+  };
 }
 
 export async function setCreatorActive(id: string, isActive: boolean): Promise<void> {
@@ -290,10 +422,12 @@ export async function updateCreatorCode(
     discountPercent?: unknown;
     commissionPercent?: unknown;
     isActive?: unknown;
+    validDays?: unknown;
+    expiresAt?: unknown;
   }
 ) {
   const rows = await prisma.$queryRaw<CreatorRow[]>`
-    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive
+    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
     FROM creator_codes
     WHERE id = ${id}
     LIMIT 1
@@ -313,6 +447,9 @@ export async function updateCreatorCode(
     ? parseCreatorPercent(input.commissionPercent, currentCommission, "Creator commission %", 100)
     : currentCommission;
   const nextIsActive = typeof input.isActive === "boolean" ? input.isActive : isActiveFlag(existing.isActive);
+  const parsedExpiry = parseExpiresAt({ validDays: input.validDays, expiresAt: input.expiresAt });
+  const existingExpiry = existing.expiresAt ? new Date(existing.expiresAt as string) : null;
+  const nextExpiresAt = parsedExpiry !== undefined ? parsedExpiry : existingExpiry;
 
   let nextCode = existing.code;
   if (input.code !== undefined) {
@@ -335,6 +472,7 @@ export async function updateCreatorCode(
           discountPercent = ${nextDiscount},
           commissionPercent = ${nextCommission},
           isActive = ${nextIsActive ? 1 : 0},
+          expiresAt = ${nextExpiresAt},
           updatedAt = CURRENT_TIMESTAMP(3)
       WHERE id = ${id}
     `;
@@ -353,7 +491,35 @@ export async function updateCreatorCode(
     discountPercent: nextDiscount,
     commissionPercent: nextCommission,
     isActive: nextIsActive,
+    expiresAt: nextExpiresAt ? nextExpiresAt.toISOString() : null,
   };
+}
+
+export async function deleteCreatorCode(id: string): Promise<{ code: string }> {
+  const rows = await prisma.$queryRaw<CreatorRow[]>`
+    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
+    FROM creator_codes
+    WHERE id = ${id}
+    LIMIT 1
+  `;
+  const existing = rows[0];
+  if (!existing) throw createError("Creator code not found.", 404, "NotFound");
+
+  const used = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM creator_code_uses WHERE codeId = ${id} LIMIT 1
+  `.catch(() => []);
+  if (used.length > 0) {
+    throw createError(
+      "This code already has confirmed payments. Pause or expire it instead to preserve commission history.",
+      400,
+      "CreatorCodeHasUses"
+    );
+  }
+
+  await prisma.$executeRaw`
+    DELETE FROM creator_codes WHERE id = ${id}
+  `;
+  return { code: existing.code };
 }
 
 function earnedAtIso(value: unknown): string {
@@ -377,7 +543,7 @@ type UseRow = {
 /** Admin ledger. Older marketing-coupon counters are listed beside a creator and are not added into commission. */
 export async function listCreatorsForAdmin() {
   const codes = await prisma.$queryRaw<CreatorRow[]>`
-    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive
+    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
     FROM creator_codes
     ORDER BY createdAt DESC
   `;
@@ -411,6 +577,8 @@ export async function listCreatorsForAdmin() {
       discountPercent: asCount(code.discountPercent),
       commissionPercent: asCount(code.commissionPercent),
       isActive: isActiveFlag(code.isActive),
+      expiresAt: code.expiresAt ? earnedAtIso(code.expiresAt) : null,
+      isExpired: isRowExpired(code.expiresAt),
       paidUses: earned.length,
       billPaise: sum((row) => row.billPaise),
       discountPaise: sum((row) => row.discountPaise),

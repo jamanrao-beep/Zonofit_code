@@ -91,12 +91,6 @@ export default function CreateAccountScreen() {
   const [day, setDay] = useState("");
   const [month, setMonth] = useState("");
   const [year, setYear] = useState("");
-  const [referralOpen, setReferralOpen] = useState(false);
-  const [referral, setReferral] = useState("");
-  const [referralApplied, setReferralApplied] = useState(false);
-  const [referralHint, setReferralHint] = useState("");
-  const [referralBad, setReferralBad] = useState(false);
-  const [referralBusy, setReferralBusy] = useState(false);
 
   const [googleBusy, setGoogleBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -154,14 +148,6 @@ export default function CreateAccountScreen() {
           setDay(savedDay || "");
           setMonth(savedMonth || "");
           setYear(savedYear || "");
-        }
-        if (me.referralApplied) {
-          setReferralOpen(true);
-          setReferralApplied(true);
-          setReferral(typeof me.referralCodeUsed === "string" && me.referralCodeUsed ? me.referralCodeUsed : "Applied");
-          if (typeof me.referralPercent === "number") {
-            setReferralHint(`${me.referralPercent}% off is saved on your account.`);
-          }
         }
       })
       .catch(() => {});
@@ -318,41 +304,12 @@ export default function CreateAccountScreen() {
     }
   };
 
-  const applyReferral = async () => {
-    const code = referral.trim().toUpperCase();
-    if (!code || referralApplied || referralBusy) return;
-    const sessionToken = useAuthStore.getState().token;
-    if (!sessionToken) {
-      setReferralBad(true);
-      setReferralHint("Verify your mobile first, then apply the code.");
-      return;
-    }
-    setReferralBusy(true);
-    setReferralBad(false);
-    try {
-      const result = await apiFetch("/api/users/referral/apply", {
-        method: "POST",
-        token: sessionToken,
-        body: JSON.stringify({ code }),
-      });
-      setReferral(code);
-      setReferralApplied(true);
-      setReferralHint(typeof result?.percent === "number" ? `${result.percent}% off is saved on your account.` : "");
-    } catch (error: any) {
-      setReferralBad(true);
-      setReferralHint(error?.message || "That referral code isn't valid.");
-    } finally {
-      setReferralBusy(false);
-    }
-  };
-
   const continueWithGoogle = async () => {
     if (googleBusy) return;
     setGoogleBusy(true);
     try {
       const idToken = await requestGoogleIdToken();
-      const code = referralApplied ? referral.trim().toUpperCase() : undefined;
-      const result = await googleSignIn(idToken, code);
+      const result = await googleSignIn(idToken);
       if (result?.isOnboarded) {
         router.replace("/(tabs)");
         return;
@@ -706,43 +663,6 @@ export default function CreateAccountScreen() {
               </View>
               <Text style={[styles.hint, (birth === "invalid" || birth === "young") && styles.hintBad]}>{dobHint}</Text>
             </View>
-
-            <View style={styles.field}>
-              {referralOpen ? (
-                <>
-                  <View style={boxStyle("referral", referralApplied, referralBad)}>
-                    <TextInput
-                      style={styles.input}
-                      value={referral}
-                      editable={!referralApplied}
-                      autoCapitalize="characters"
-                      placeholder="Enter code"
-                      placeholderTextColor="#8A978E"
-                      onFocus={() => setFocus("referral")}
-                      onBlur={() => setFocus(null)}
-                      onChangeText={(value) => {
-                        setReferral(value.toUpperCase());
-                        setReferralApplied(false);
-                        setReferralBad(false);
-                        setReferralHint("");
-                      }}
-                    />
-                    <Pressable
-                      style={[styles.chip, (referralApplied || referralBusy || !referral.trim()) && styles.chipDisabled]}
-                      onPress={applyReferral}
-                      disabled={referralApplied || referralBusy || !referral.trim()}
-                    >
-                      <Text style={styles.chipText}>{referralApplied ? "Applied" : "Apply"}</Text>
-                    </Pressable>
-                  </View>
-                  {referralHint ? <Text style={[styles.hint, referralBad && styles.hintBad]}>{referralHint}</Text> : null}
-                </>
-              ) : (
-                <Pressable onPress={() => setReferralOpen(true)} hitSlop={6}>
-                  <Text style={styles.referralLink}>Have a referral code?</Text>
-                </Pressable>
-              )}
-            </View>
           </ScrollView>
         )}
 
@@ -885,7 +805,6 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     paddingVertical: 14,
   },
-  referralLink: { color: "#2F7D1F", fontSize: 14, fontWeight: "600", paddingVertical: 4 },
   dock: {
     paddingHorizontal: 24,
     paddingTop: 14,
