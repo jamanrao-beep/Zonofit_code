@@ -17,6 +17,7 @@
  * some machines. To change it, edit OUT_DIR here and in scripts/sync-hosting.ts.
  */
 import { build as esbuild, transform } from 'esbuild';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -93,15 +94,27 @@ export async function buildSite({ minify = true, quiet = false }: BuildOptions =
   });
 
   // 6: CSS (only whitespace/comment minifying; `url()` paths stay as written)
+  const versionHash = createHash('sha256');
   mkdirSync(join(OUT_DIR, 'css'), { recursive: true });
   for (const name of STYLES) {
     const css = readFileSync(join(SRC, 'styles', name), 'utf8');
     const out = minify ? (await transform(css, { loader: 'css', minify: true, legalComments: 'none' })).code : css;
+    versionHash.update(out);
     writeFileSync(join(OUT_DIR, 'css', name), out);
   }
+  for (const name of ENTRIES) {
+    const jsPath = join(OUT_DIR, 'js', `${name}.js`);
+    if (existsSync(jsPath)) versionHash.update(readFileSync(jsPath));
+  }
+  const assetVersion = versionHash.digest('hex').slice(0, 8);
 
   // 7: HTML
-  for (const [file, text] of Object.entries(renderPages(gyms))) writeFileSync(join(OUT_DIR, file), text);
+  for (const [file, text] of Object.entries(renderPages(gyms))) {
+    const busted = text
+      .replace(/href="(\/css\/[^"#?]+)"/g, `href="$1?v=${assetVersion}"`)
+      .replace(/src="(\/js\/[^"#?]+)"/g, `src="$1?v=${assetVersion}"`);
+    writeFileSync(join(OUT_DIR, file), busted);
+  }
 
   // 8: headers + link check
   writeFileSync(join(OUT_DIR, '_headers'), headersFile());

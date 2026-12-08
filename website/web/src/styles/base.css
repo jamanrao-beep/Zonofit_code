@@ -142,10 +142,10 @@ h1, h2, h3, .display { font-family: var(--font-display); letter-spacing: -.025em
 .footer-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
 @media (max-width: 759px) {
   .footer-col:last-child { grid-column: 1 / -1; }
-  .footer-col:last-child ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; }
+  .footer-col:last-child .footer-col-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; }
 }
-.footer-col-title { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--lime); margin-bottom: 12px; }
-.footer-col ul { list-style: none; display: grid; gap: 4px; }
+.footer-col-title { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--lime); margin-bottom: 10px; }
+.footer-col-list { display: grid; gap: 4px; }
 .footer-col a { display: inline-flex; align-items: center; min-height: 36px; font-size: 14.5px; color: #d7e6cf; transition: color .2s, transform .2s var(--ease-out); }
 .footer-col a:hover { color: #fff; transform: translateX(2px); }
 .footer-bottom { margin-top: 34px; padding-top: 22px; border-top: 1px solid rgba(255, 255, 255, .14); display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: #a9bfa1; }
@@ -185,8 +185,8 @@ html.is-leaving main { opacity: 0; transform: translateY(-10px); transition: opa
   .nav-cta .play { display: inline-flex; }
   .nav-find { display: none; }
   .footer { padding: 72px 0 40px; }
-  .footer-grid { grid-template-columns: 1.15fr 1.45fr; gap: 48px; align-items: start; }
-  .footer-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; justify-items: start; }
+  .footer-grid { grid-template-columns: 1.05fr 1.35fr; gap: 56px; align-items: start; }
+  .footer-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; justify-items: start; }
   .footer-col a { min-height: 32px; }
   .footer-bottom { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 44px; }
   .sticky-wa { display: none; }

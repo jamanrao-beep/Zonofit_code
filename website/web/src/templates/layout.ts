@@ -115,9 +115,9 @@ export function footer(): Safe {
         ${f.columns.map(
           col => html`<nav class="footer-col" aria-label="${col.title}">
             <p class="footer-col-title">${col.title}</p>
-            <ul>
-              ${col.links.map(l => html`<li><a href="${l.href}">${l.label}</a></li>`)}
-            </ul>
+            <div class="footer-col-list">
+              ${col.links.map(l => html`<a href="${l.href}">${l.label}</a>`)}
+            </div>
           </nav>`
         )}
       </div>

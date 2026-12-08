@@ -40,15 +40,14 @@ export const SHARED = {
           { label: 'How it works', href: '/#how' },
           { label: 'Why credits', href: '/#credits' },
           { label: 'Credit calculator', href: '/#calc' },
-          { label: 'FAQ', href: '/#faq' },
         ],
       },
       {
         title: 'Company',
         links: [
+          { label: 'FAQ', href: '/#faq' },
           { label: 'Partner with us', href: '/#partner' },
           { label: 'Plans & pricing', href: 'https://zonofit.com/plans' },
-          { label: 'Partner agreement', href: 'https://zonofit.com/partner-agreement' },
           { label: 'Contact & support', href: 'https://zonofit.com/support' },
         ],
       },
