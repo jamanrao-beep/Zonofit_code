@@ -159,3 +159,27 @@ if (range && wastedEl && creditsEl) {
   range.addEventListener('input', () => updateCalc(false));
   updateCalc(true);
 }
+
+// ------------------------------------------------------------ 5. live partner count sync
+const liveList = $('[data-live-cities]');
+if (liveList && typeof location !== 'undefined' && location.protocol.startsWith('http')) {
+  void fetch('/api/gyms', { headers: { Accept: 'application/json' } })
+    .then(r => (r.ok ? r.json() : null))
+    .then((payload: { cities?: Record<string, { label?: string }>; gyms?: Array<{ city?: string }> } | null) => {
+      if (!payload || !Array.isArray(payload.gyms) || !payload.gyms.length) return;
+      const counts = new Map<string, number>();
+      for (const g of payload.gyms) {
+        const key = (typeof g.city === 'string' && g.city.trim()) ? g.city.trim() : 'udaipur';
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      const items = Array.from(counts.entries()).map(([key, n]) => {
+        const label = payload.cities?.[key]?.label || key.replace(/\b\w/g, c => c.toUpperCase());
+        return h('li', {}, [
+          h('i', { attrs: { 'aria-hidden': 'true' } }),
+          document.createTextNode(`Live in ${label} · ${n} partner ${n === 1 ? 'gym' : 'gyms'}`),
+        ]);
+      });
+      if (items.length) liveList.replaceChildren(...items);
+    })
+    .catch(() => { /* static pre-rendered count stays visible */ });
+}

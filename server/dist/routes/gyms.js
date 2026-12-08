@@ -72,9 +72,11 @@ router.get("/", auth_1.optionalAuth, [
         const gyms = await prisma_1.default.$queryRaw `
         SELECT
           id,
+          customGymId,
           name,
           address,
           city,
+          googleMapsUrl,
           lat,
           lng,
           creditCost AS credit_cost,
@@ -136,9 +138,11 @@ router.get("/", auth_1.optionalAuth, [
             orderBy: { rating: "desc" },
             select: {
                 id: true,
+                customGymId: true,
                 name: true,
                 address: true,
                 city: true,
+                googleMapsUrl: true,
                 lat: true,
                 lng: true,
                 creditCost: true,

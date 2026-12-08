@@ -22,6 +22,7 @@ export interface Gym {
   city: string;
   /** Which illustration to show on the card: 1..6 → assets/img/gyms/gym-N-800.webp */
   img: number;
+  imgPath?: string;
   tags: GymTags;
 }
 

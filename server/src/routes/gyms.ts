@@ -117,9 +117,11 @@ router.get(
       >`
         SELECT
           id,
+          customGymId,
           name,
           address,
           city,
+          googleMapsUrl,
           lat,
           lng,
           creditCost AS credit_cost,
@@ -184,9 +186,11 @@ router.get(
         orderBy: { rating: "desc" },
         select: {
           id: true,
+          customGymId: true,
           name: true,
           address: true,
           city: true,
+          googleMapsUrl: true,
           lat: true,
           lng: true,
           creditCost: true,

@@ -170,7 +170,7 @@ function findGym(gyms: GymsFile): Safe {
           <p class="eyebrow">${f.eyebrow}</p>
           <h2 class="h2" id="find-cta-title">${rich(f.title)}</h2>
           <p class="lead">${f.lead}</p>
-          ${live.length ? html`<ul class="live" role="list">${live.map(c => html`<li><i aria-hidden="true"></i>${f.liveLabel} ${c.label} · ${f.liveCount(c.n)}</li>`)}</ul>` : ''}
+          ${live.length ? html`<ul class="live" role="list" data-live-cities>${live.map(c => html`<li><i aria-hidden="true"></i>${f.liveLabel} ${c.label} · ${f.liveCount(c.n)}</li>`)}</ul>` : ''}
           <a class="find-jump" href="${LINKS.findSearch}" data-find-jump aria-label="${f.searchLabel}">
             <svg aria-hidden="true"><use href="#i-pin"/></svg>
             <span class="hint">${f.searchHint}</span>

@@ -95,6 +95,26 @@
       }
     },
     {
+      "id": "ZF-003",
+      "name": "Mrinaal Fitness Empire (Branch 2)",
+      "area": "Sector 13, Hiran Magri",
+      "address": "4th floor, MOTI TOWER, opposite champion salon, Sector 13, Hiran Magri, Udaipur, Rajasthan 313001",
+      "hours": [
+        {
+          "d": "Every day",
+          "t": "Open 24 hours"
+        }
+      ],
+      "link": "https://www.google.com/maps/search/?api=1&query=Mrinaal+Fitness+Empire+Branch+2+Sector+13+Hiran+Magri+Udaipur",
+      "city": "udaipur",
+      "img": 3,
+      "tags": {
+        "h24": true,
+        "sunday": true,
+        "hiranMagri": true
+      }
+    },
+    {
       "id": "ZF-004",
       "name": "Prime Fitness Studio",
       "area": "Sector 3, Hiran Magri",

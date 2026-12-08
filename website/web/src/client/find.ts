@@ -25,6 +25,7 @@ import { LIVE_CITIES, COMING_SOON_CITIES, type LiveCity } from '../config/site';
 import { FIND as F } from '../content/find';
 import type { Gym, SuggestPayload } from '../types';
 
+const LIVE_DATA_URL = '/api/gyms';
 const DATA_URL = '/data/gyms.json';
 const API_URL = '/api/suggest';
 const IMAGE_COUNT = 6; // assets/img/gyms/gym-1..6-*.webp
@@ -32,6 +33,7 @@ const IMAGE_COUNT = 6; // assets/img/gyms/gym-1..6-*.webp
 const STOP_WORDS = new Set(['gym', 'gyms', 'near', 'me', 'in', 'at', 'the', 'fitness', 'best', 'udaipur', 'rajasthan', 'city']);
 /** Only Google Maps links are allowed on gym cards. */
 const SAFE_LINK = /^https:\/\/(maps\.google\.com\/\?cid=\d{5,25}|www\.google\.com\/maps\/[\w\-./?=&%+,:@]*|maps\.app\.goo\.gl\/[\w-]+|goo\.gl\/maps\/[\w-]+)$/;
+const SAFE_IMG_PATH = /^\/(assets\/img\/gyms\/[a-z0-9\-]+\.webp|api\/gyms\/image\?id=[A-Za-z0-9_-]{4,80})$/;
 
 // ------------------------------------------------------------ types
 /** A gym plus a lower-case search string we build once. */
@@ -73,6 +75,11 @@ const lower = (list: string[]): string[] => list.map(x => x.toLowerCase());
 /** Where a gym picture lives (or the inlined picture in the single-file preview). */
 function setGymImage(img: HTMLImageElement, g: ViewGym): void {
   if (__PREVIEW__) { img.setAttribute('src', __PREVIEW_IMAGES__[g.img] ?? __PREVIEW_IMAGES__[1] ?? ''); return; }
+  if (g.imgPath && SAFE_IMG_PATH.test(g.imgPath)) {
+    img.setAttribute('src', g.imgPath);
+    img.removeAttribute('srcset');
+    return;
+  }
   const idSlug = g.id.toLowerCase();
   const base = /^zf-\d{3}$/.test(idSlug) ? `/assets/img/gyms/${idSlug}` : `/assets/img/gyms/gym-${g.img}`;
   img.setAttribute('src', `${base}-800.webp`);
@@ -95,6 +102,7 @@ function sanitizeData(raw: unknown): GymData {
         city: isStr(g.city, 30) ? g.city : MAIN_CITY.key,
         hours: Array.isArray(g.hours) ? g.hours.filter(x => !!x && typeof x.t === 'string' && x.t.length <= 80 && typeof x.d === 'string' && x.d.length <= 30).slice(0, 6) : [],
         img: Number.isInteger(g.img) && (g.img as number) >= 1 && (g.img as number) <= IMAGE_COUNT ? (g.img as number) : 1,
+        imgPath: typeof g.imgPath === 'string' && SAFE_IMG_PATH.test(g.imgPath) ? g.imgPath : undefined,
         tags: { h24: !!g.tags?.h24, sunday: !!g.tags?.sunday, hiranMagri: !!g.tags?.hiranMagri },
         text: `${name} ${area} ${address}`.toLowerCase(),
       };
@@ -387,9 +395,17 @@ async function init(): Promise<void> {
     // In the single-file preview the gym list is baked in; on the real site we fetch data/gyms.json.
     if (__PREVIEW__) DATA = sanitizeData(__PREVIEW_DATA__);
     else {
-      const r = await fetch(DATA_URL, { headers: { Accept: 'application/json' } });
-      if (!r.ok) throw new Error('http');
-      DATA = sanitizeData(await r.json());
+      let rawPayload: unknown = null;
+      try {
+        const liveRes = await fetch(LIVE_DATA_URL, { headers: { Accept: 'application/json' } });
+        if (liveRes.ok) rawPayload = await liveRes.json();
+      } catch { /* fall back to static JSON when /api/gyms is unavailable */ }
+      if (!rawPayload) {
+        const r = await fetch(DATA_URL, { headers: { Accept: 'application/json' } });
+        if (!r.ok) throw new Error('http');
+        rawPayload = await r.json();
+      }
+      DATA = sanitizeData(rawPayload);
     }
   } catch {
     void show(fromTemplate('tpl-error'));
