@@ -12,8 +12,9 @@ function rupeesToPaise(amount: string): number | null {
  * The amount and payee stay exactly as the server sent them.
  */
 export function upiPayQuery(challengeUrl: string): string | null {
-  const match = challengeUrl.match(/^upi:\/\/pay\?([^#\s]+)$/i);
-  if (!match || challengeUrl.length > 2000) return null;
+  const trimmed = (challengeUrl || "").trim();
+  const match = trimmed.match(/^(?:upi:\/\/pay|tez:\/\/upi\/pay|gpay:\/\/upi\/pay|phonepe:\/\/pay|paytmmp:\/\/pay)\?([^#\s]+)$/i);
+  if (!match || trimmed.length > 2000) return null;
   const params = new URLSearchParams(match[1]);
   const payee = params.get("pa");
   const amount = params.get("am");
@@ -23,14 +24,15 @@ export function upiPayQuery(challengeUrl: string): string | null {
 
 /** App links that keep Pine Labs' query, including the fixed amount. */
 export function upiAppUrls(app: UpiAppId, query: string): string[] {
+  const genericUpi = `upi://pay?${query}`;
   switch (app) {
     case "gpay":
-      return [`tez://upi/pay?${query}`, `gpay://upi/pay?${query}`];
+      return [`tez://upi/pay?${query}`, `gpay://upi/pay?${query}`, genericUpi];
     case "phonepe":
-      return [`phonepe://pay?${query}`];
+      return [`phonepe://pay?${query}`, genericUpi];
     case "paytm":
-      return [`paytmmp://pay?${query}`, `paytm://pay?${query}`];
+      return [`paytmmp://pay?${query}`, `paytm://pay?${query}`, genericUpi];
     case "other":
-      return [`upi://pay?${query}`];
+      return [genericUpi];
   }
 }
