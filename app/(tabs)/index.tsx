@@ -123,8 +123,10 @@ export default function HomeScreen() {
   const isGymPending = hasActiveMem && resolvedApprovalStatus === "PENDING";
   const resolvedApprovedAt = membershipInfo?.gymApprovedAt || gymApprovedAt;
   const approvedAtMs = resolvedApprovedAt ? new Date(resolvedApprovedAt).getTime() : 0;
+  const hasBookedFirstVisit = totalWorkouts > 0 || bookingStatus !== "Not Booked";
   const isNewlyApproved =
     hasActiveMem &&
+    !hasBookedFirstVisit &&
     resolvedApprovalStatus === "APPROVED" &&
     approvedAtMs > 0 &&
     Date.now() - approvedAtMs < 72 * 60 * 60 * 1000;
