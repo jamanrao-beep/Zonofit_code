@@ -208,6 +208,7 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
 router.get("/users", requireAuth, requireAdmin, async (req: Request, res: Response) => {
   try {
     const role = req.query.role as string | undefined;
+    const membershipFilter = ((req.query.membershipFilter as string) || "ALL").toUpperCase();
     const page = Math.max(1, parseInt((req.query.page as string) || "1", 10));
     const limit = Math.max(1, Math.min(100, parseInt((req.query.limit as string) || "10", 10)));
     const search = ((req.query.search as string) || "").trim();
@@ -215,6 +216,11 @@ router.get("/users", requireAuth, requireAdmin, async (req: Request, res: Respon
     const where: any = {};
     if (role && role !== "ALL") {
       where.systemRole = role;
+    }
+    if (membershipFilter === "PAID") {
+      where.membership = { is: { status: "ACTIVE" } };
+    } else if (membershipFilter === "FREE") {
+      where.NOT = { membership: { is: { status: "ACTIVE" } } };
     }
     if (search) {
       where.OR = [

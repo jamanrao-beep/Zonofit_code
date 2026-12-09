@@ -190,12 +190,19 @@ router.get("/dashboard", auth_1.requireAuth, requireAdmin, async (req, res) => {
 router.get("/users", auth_1.requireAuth, requireAdmin, async (req, res) => {
     try {
         const role = req.query.role;
+        const membershipFilter = (req.query.membershipFilter || "ALL").toUpperCase();
         const page = Math.max(1, parseInt(req.query.page || "1", 10));
         const limit = Math.max(1, Math.min(100, parseInt(req.query.limit || "10", 10)));
         const search = (req.query.search || "").trim();
         const where = {};
         if (role && role !== "ALL") {
             where.systemRole = role;
+        }
+        if (membershipFilter === "PAID") {
+            where.membership = { is: { status: "ACTIVE" } };
+        }
+        else if (membershipFilter === "FREE") {
+            where.NOT = { membership: { is: { status: "ACTIVE" } } };
         }
         if (search) {
             where.OR = [

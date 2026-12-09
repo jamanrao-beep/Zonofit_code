@@ -68,6 +68,7 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"MEMBER" | "GYM_OWNER" | "ADMIN" | "ALL">("MEMBER");
+  const [membershipFilter, setMembershipFilter] = useState<"ALL" | "PAID" | "FREE">("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -110,7 +111,12 @@ export default function AdminUsersPage() {
     return () => clearTimeout(handler);
   }, [search]);
 
-  const fetchUsers = async (page = currentPage, role = roleFilter, searchQuery = debouncedSearch) => {
+  const fetchUsers = async (
+    page = currentPage,
+    role = roleFilter,
+    searchQuery = debouncedSearch,
+    memFilter = membershipFilter
+  ) => {
     setLoading(true);
     try {
       const token = localStorage.getItem("zonofit_portal_token");
@@ -118,6 +124,7 @@ export default function AdminUsersPage() {
         page: String(page),
         limit: "10",
         ...(role !== "ALL" ? { role } : {}),
+        ...(role === "MEMBER" && memFilter !== "ALL" ? { membershipFilter: memFilter } : {}),
         ...(searchQuery.trim() ? { search: searchQuery.trim() } : {}),
       });
 
@@ -146,8 +153,8 @@ export default function AdminUsersPage() {
   };
 
   useEffect(() => {
-    fetchUsers(currentPage, roleFilter, debouncedSearch);
-  }, [currentPage, roleFilter, debouncedSearch]);
+    fetchUsers(currentPage, roleFilter, debouncedSearch, membershipFilter);
+  }, [currentPage, roleFilter, debouncedSearch, membershipFilter]);
 
   const handleAction = async (userId: string, action: string, payload: any = {}) => {
     const token = localStorage.getItem("zonofit_portal_token");
@@ -335,9 +342,9 @@ export default function AdminUsersPage() {
           </button>
         </div>
 
-        {/* Search Bar */}
-        <div className="flex items-center gap-4">
-          <div className="relative flex-1 max-w-md">
+        {/* Search Bar & Member Type Filter */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="relative flex-1 min-w-[260px] max-w-md">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
             <input
               type="text"
@@ -347,6 +354,35 @@ export default function AdminUsersPage() {
               className="w-full pl-12 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-black text-sm"
             />
           </div>
+
+          {roleFilter === "MEMBER" && (
+            <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
+              {(
+                [
+                  { id: "ALL", label: "All Members" },
+                  { id: "PAID", label: "Paid Members" },
+                  { id: "FREE", label: "Free / No Plan" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  onClick={() => {
+                    setMembershipFilter(opt.id);
+                    setCurrentPage(1);
+                  }}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
+                    membershipFilter === opt.id
+                      ? opt.id === "PAID"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "bg-black text-white shadow-sm"
+                      : "text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {loading ? (
