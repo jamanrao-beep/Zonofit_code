@@ -194,24 +194,46 @@ router.get("/users", auth_1.requireAuth, requireAdmin, async (req, res) => {
         const page = Math.max(1, parseInt(req.query.page || "1", 10));
         const limit = Math.max(1, Math.min(100, parseInt(req.query.limit || "10", 10)));
         const search = (req.query.search || "").trim();
-        const where = {};
+        const paidMembershipPayment = {
+            purpose: "MEMBERSHIP",
+            status: { in: ["PAID", "FULFILLED"] },
+            amountPaise: { gt: 0 },
+        };
+        const paidGymMembership = {
+            status: "COMPLETED",
+            amountPaise: { gt: 0 },
+            membershipId: { not: null },
+        };
+        const and = [];
         if (role && role !== "ALL") {
-            where.systemRole = role;
+            and.push({ systemRole: role });
         }
+        // Paid = at least one real membership payment. Members = signed up only.
         if (membershipFilter === "PAID") {
-            where.membership = { is: { status: "ACTIVE" } };
+            and.push({
+                OR: [
+                    { paymentOrders: { some: paidMembershipPayment } },
+                    { gymPayments: { some: paidGymMembership } },
+                ],
+            });
         }
-        else if (membershipFilter === "FREE") {
-            where.NOT = { membership: { is: { status: "ACTIVE" } } };
+        else if (membershipFilter === "SIGNED_UP" || membershipFilter === "FREE") {
+            and.push({
+                paymentOrders: { none: paidMembershipPayment },
+                gymPayments: { none: paidGymMembership },
+            });
         }
         if (search) {
-            where.OR = [
-                { name: { contains: search } },
-                { email: { contains: search } },
-                { phone: { contains: search } },
-                { gymsOwned: { some: { name: { contains: search } } } },
-            ];
+            and.push({
+                OR: [
+                    { name: { contains: search } },
+                    { email: { contains: search } },
+                    { phone: { contains: search } },
+                    { gymsOwned: { some: { name: { contains: search } } } },
+                ],
+            });
         }
+        const where = and.length > 0 ? { AND: and } : {};
         const [users, total] = await Promise.all([
             prisma_1.default.user.findMany({
                 where,

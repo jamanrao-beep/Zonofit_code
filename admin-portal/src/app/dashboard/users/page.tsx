@@ -68,7 +68,7 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"MEMBER" | "GYM_OWNER" | "ADMIN" | "ALL">("MEMBER");
-  const [membershipFilter, setMembershipFilter] = useState<"ALL" | "PAID" | "FREE">("ALL");
+  const [membershipFilter, setMembershipFilter] = useState<"PAID" | "SIGNED_UP">("SIGNED_UP");
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -124,7 +124,7 @@ export default function AdminUsersPage() {
         page: String(page),
         limit: "10",
         ...(role !== "ALL" ? { role } : {}),
-        ...(role === "MEMBER" && memFilter !== "ALL" ? { membershipFilter: memFilter } : {}),
+        ...(role === "MEMBER" ? { membershipFilter: memFilter } : {}),
         ...(searchQuery.trim() ? { search: searchQuery.trim() } : {}),
       });
 
@@ -175,7 +175,7 @@ export default function AdminUsersPage() {
         return;
       }
       alert(`Action ${action} successful!`);
-      fetchUsers(currentPage, roleFilter, debouncedSearch);
+      fetchUsers(currentPage, roleFilter, debouncedSearch, membershipFilter);
       if (profileModal.open && profileModal.user?.id === userId) {
         handleOpenUserProfile(profileModal.user);
       }
@@ -212,7 +212,7 @@ export default function AdminUsersPage() {
       if (profileModal.open && profileModal.user?.id === user.id) {
         setProfileModal({ open: false, user: null, data: null, loading: false, activeTab: "profile" });
       }
-      await fetchUsers(currentPage, roleFilter, debouncedSearch);
+      await fetchUsers(currentPage, roleFilter, debouncedSearch, membershipFilter);
       alert(data.message || "User account permanently deleted.");
     } catch (err) {
       console.error(err);
@@ -356,31 +356,37 @@ export default function AdminUsersPage() {
           </div>
 
           {roleFilter === "MEMBER" && (
-            <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
-              {(
-                [
-                  { id: "ALL", label: "All Members" },
-                  { id: "PAID", label: "Paid Members" },
-                  { id: "FREE", label: "Free / No Plan" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => {
-                    setMembershipFilter(opt.id);
-                    setCurrentPage(1);
-                  }}
-                  className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
-                    membershipFilter === opt.id
-                      ? opt.id === "PAID"
-                        ? "bg-emerald-600 text-white shadow-sm"
-                        : "bg-black text-white shadow-sm"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+            <div className="flex flex-col items-end gap-1.5">
+              <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
+                {(
+                  [
+                    { id: "PAID", label: "Paid users" },
+                    { id: "SIGNED_UP", label: "Members" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() => {
+                      setMembershipFilter(opt.id);
+                      setCurrentPage(1);
+                    }}
+                    className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
+                      membershipFilter === opt.id
+                        ? opt.id === "PAID"
+                          ? "bg-emerald-600 text-white shadow-sm"
+                          : "bg-black text-white shadow-sm"
+                        : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-gray-500 pr-1">
+                {membershipFilter === "PAID"
+                  ? "At least one membership payment"
+                  : "Signed up only"}
+              </p>
             </div>
           )}
         </div>
@@ -1177,7 +1183,11 @@ export default function AdminUsersPage() {
                               </span>
                               <span>•</span>
                               <span>{b.timeSlot || "Standard Slot"}</span>
-                              {b.gym?.city && <span>• {b.gym.city}</span>}
+                              {b.gym?.city && (
+                                <span>
+                                  • {/zonofit\s*test/i.test(b.gym?.name || "") || b.gym.city === "Mumbai" ? "Udaipur" : b.gym.city}
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -1288,7 +1298,9 @@ export default function AdminUsersPage() {
                             </div>
                             <div className="text-xs text-gray-500 mt-1">
                               Detected: {new Date(a.detectedAt).toLocaleString("en-IN")}
-                              {a.gym?.city ? ` • ${a.gym.city}` : ""}
+                              {a.gym?.city
+                                ? ` • ${/zonofit\s*test/i.test(a.gym?.name || "") || a.gym.city === "Mumbai" ? "Udaipur" : a.gym.city}`
+                                : ""}
                             </div>
                           </div>
 
