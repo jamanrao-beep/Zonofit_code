@@ -179,7 +179,7 @@ function findGym(gyms: GymsFile): Safe {
         </div>
         <ol class="find-steps" role="list">
           <li data-reveal-child><span class="ico" aria-hidden="true"><svg><use href="#i-search"/></svg></span><div><b>${s1.title}</b><small>${s1.text}</small></div></li>
-          <li data-reveal-child><span class="ico" aria-hidden="true"><svg><use href="#i-pin"/></svg></span><div><b>${s2.title}</b><small>${s2.text}</small></div></li>
+          <li class="is-link" data-reveal-child><a href="${LINKS.find()}"><span class="ico" aria-hidden="true"><svg><use href="#i-pin"/></svg></span><div><b>${s2.title}</b><small>${s2.text}</small></div><svg class="go-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>
           <li class="is-link" data-reveal-child><a href="${LINKS.suggest}" data-find-suggest><span class="ico plus" aria-hidden="true"><svg><use href="#i-plus"/></svg></span><div><b>${s3.title}</b><small>${s3.text}</small></div><svg class="go-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>
         </ol>
         ${COMING_SOON_CITIES.length ? html`
