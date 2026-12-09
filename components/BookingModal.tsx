@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { afterPaint } from "@/lib/afterPaint";
 import { usePatientHint } from "@/lib/usePatientHint";
 import { apiFetch } from "@/lib/api";
+import { SlideToConfirm } from "@/components/SlideToConfirm";
 
 export interface BookingModalGym {
   id: string;
@@ -282,10 +283,10 @@ export default function BookingModal({
   const buttonLabel = isClosedDay
     ? "Closed on this day"
     : isMandatoryVisit
-      ? "Confirm visit"
+      ? "Slide to confirm visit"
       : isCashVenue
-        ? `Book with ₹${cashCost}`
-        : `Book with ${creditCost} credits`;
+        ? `Slide to book · ₹${cashCost}`
+        : `Slide to book · ${creditCost} credits`;
 
   const cutoff = selected && !selectedPassed ? cancelCutoff(selected) : null;
   const comesBack = isMandatoryVisit ? "visit comes" : isCashVenue ? "booking comes" : "credits come";
@@ -497,27 +498,19 @@ export default function BookingModal({
           </ScrollView>
 
           <View style={[styles.cta, { paddingBottom: 14 + insets.bottom }]}>
-            <Pressable
-              onPress={handleConfirmPress}
+            {!isClosedDay && !hasInsufficientCredits && !selectedPassed ? (
+              <Text style={styles.finalStepNote}>
+                Final step — sliding confirms your booking immediately.
+              </Text>
+            ) : null}
+            <SlideToConfirm
+              label={buttonLabel}
+              subtitle={subtitle}
               disabled={busy || hasInsufficientCredits || selectedPassed}
-              style={({ pressed }) => [
-                styles.go,
-                (hasInsufficientCredits || selectedPassed) && styles.goOff,
-                pressed && !busy && styles.goPressed,
-              ]}
-            >
-              {busy ? (
-                <View style={styles.confirming}>
-                  <ActivityIndicator color="#ffffff" size="small" />
-                  <Text style={styles.goText}>{patient ? "Thank you for being patient." : "Confirming..."}</Text>
-                </View>
-              ) : (
-                <>
-                  <Text style={styles.goText}>{buttonLabel}</Text>
-                  <Text style={styles.goSub}>{subtitle}</Text>
-                </>
-              )}
-            </Pressable>
+              loading={busy}
+              loadingText={patient ? "Thank you for being patient." : "Confirming..."}
+              onConfirm={handleConfirmPress}
+            />
           </View>
         </View>
       </View>
@@ -709,8 +702,15 @@ const styles = StyleSheet.create({
   cta: {
     marginHorizontal: -22,
     paddingHorizontal: 22,
-    paddingTop: 16,
+    paddingTop: 12,
     backgroundColor: SHEET,
+  },
+  finalStepNote: {
+    textAlign: "center",
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: MUTE,
+    marginBottom: 8,
   },
   go: {
     width: "100%",
