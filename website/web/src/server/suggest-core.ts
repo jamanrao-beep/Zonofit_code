@@ -12,12 +12,14 @@
  *   4. Bot traps     – hidden "website" field must be empty; the form must not be sent instantly
  *   5. Strict validation of every field (letters/numbers only, length limits, unknown fields refused)
  *   6. Spreadsheet-formula protection (values starting with = + - @ get a leading ')
- *   7. Save – forward to the Google Apps Script web app, which appends a row to a Google Sheet
+ *   7. Save – forward to the Google Apps Script web app (which appends a row to a Google Sheet)
+ *             or to the configured ZonoFit backend API (SUGGEST_API_URL)
  *
  * ENVIRONMENT VARIABLES (see .env.example)
  *   ALLOWED_ORIGINS     e.g. "https://zonofit.com,https://www.zonofit.com"
  *   APPS_SCRIPT_URL     the /exec URL of apps-script/Code.gs once deployed
  *   APPS_SCRIPT_SECRET  long random string, must equal SHARED_SECRET in Code.gs
+ *   SUGGEST_API_URL     optional fallback API endpoint (e.g. https://api.zonofit.com/api/feedback/gym-suggestion)
  *   SUGGEST_DEV_LOG     (local only) write to this .jsonl file instead of Google
  *
  * Responses never echo what the visitor typed, and error messages are generic on purpose.
@@ -103,11 +105,20 @@ export function neutralise(v: unknown): string {
   return /^[=+\-@\t\r|]/.test(s) ? `'${s}` : s;
 }
 
+function normalizeHeaders(rawHeaders: SuggestRequest['headers'] | undefined): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(rawHeaders ?? {}).map(([k, v]) => [
+      k.toLowerCase(),
+      Array.isArray(v) ? String(v[0] ?? '') : v == null ? '' : String(v),
+    ])
+  );
+}
+
 // ---------------------------------------------------------------- the handler
 /** Handle one request. `env` defaults to process.env (tests pass their own). */
 export async function handleSuggest(req: SuggestRequest, env: Env = process.env): Promise<SuggestResponse> {
-  const headers = Object.fromEntries(Object.entries(req.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
-  const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  const headers = normalizeHeaders(req.headers);
+  const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
   const origin = headers.origin ?? '';
   const cors: Record<string, string> = origin && allowed.includes(origin)
     ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' }
@@ -152,19 +163,53 @@ export async function handleSuggest(req: SuggestRequest, env: Env = process.env)
 
   // 7. save
   try {
-    if (env.SUGGEST_DEV_LOG && !env.APPS_SCRIPT_URL) {
+    const appsScriptUrl = (env.APPS_SCRIPT_URL ?? '').trim();
+    const appsScriptSecret = (env.APPS_SCRIPT_SECRET ?? '').trim();
+    const suggestApiUrl = (env.SUGGEST_API_URL ?? '').trim();
+    const hasAppsScript = Boolean(appsScriptUrl && appsScriptSecret && !appsScriptUrl.includes('XXXXXXXXXXXX'));
+
+    if (env.SUGGEST_DEV_LOG && !hasAppsScript && !suggestApiUrl) {
       await appendFile(env.SUGGEST_DEV_LOG, JSON.stringify({ at: new Date().toISOString(), ...row }) + '\n');
     } else {
-      if (!env.APPS_SCRIPT_URL || !env.APPS_SCRIPT_SECRET) throw new Error('backend not configured');
-      const r = await fetch(env.APPS_SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ secret: env.APPS_SCRIPT_SECRET, ...row }),
-        redirect: 'follow',
-        signal: AbortSignal.timeout(8000),
-      });
-      const out = await r.json().catch(() => ({})) as { ok?: boolean };
-      if (!r.ok || out.ok !== true) throw new Error('apps script rejected');
+      let saved = false;
+      if (hasAppsScript) {
+        try {
+          const r = await fetch(appsScriptUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ secret: appsScriptSecret, ...row }),
+            redirect: 'follow',
+            signal: AbortSignal.timeout(8000),
+          });
+          const out = await r.json().catch(() => ({})) as { ok?: boolean };
+          if (r.ok && out.ok === true) saved = true;
+          else console.error('[suggest] apps script rejected, status:', r.status);
+        } catch (err) {
+          console.error('[suggest] apps script request failed:', err instanceof Error ? err.message : 'unknown');
+        }
+      }
+
+      if (!saved && suggestApiUrl) {
+        const r = await fetch(suggestApiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            gymName: clean.gymName,
+            area: clean.area,
+            name: clean.name,
+            contact: clean.contact,
+            consent: true,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const out = await r.json().catch(() => ({})) as { ok?: boolean };
+        if (!r.ok || out.ok !== true) throw new Error(`api rejected (${r.status})`);
+        saved = true;
+      }
+
+      if (!saved) {
+        throw new Error(hasAppsScript ? 'apps script rejected' : 'backend not configured');
+      }
     }
   } catch (e) {
     console.error('[suggest] save failed:', e instanceof Error ? e.message : 'unknown'); // never log user data
@@ -173,8 +218,17 @@ export async function handleSuggest(req: SuggestRequest, env: Env = process.env)
   return respond(200, { ok: true }, cors);
 }
 
-/** Best-effort visitor IP from proxy headers (Vercel/Netlify set these; the left-most value is the visitor). */
+/** Best-effort visitor IP from proxy headers (Vercel/Netlify/Cloudflare/Hostinger set these; left-most is the visitor). */
 export function clientIp(headers: SuggestRequest['headers'], fallback = ''): string {
-  const h = Object.fromEntries(Object.entries(headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
-  return (h['x-nf-client-connection-ip'] ?? h['x-real-ip'] ?? (h['x-forwarded-for'] ?? '').split(',')[0] ?? fallback).trim();
+  const h = normalizeHeaders(headers);
+  const candidates = [
+    h['x-nf-client-connection-ip'],
+    h['cf-connecting-ip'],
+    h['true-client-ip'],
+    h['x-real-ip'],
+    h['x-client-ip'],
+    (h['x-forwarded-for'] ?? '').split(',')[0],
+    fallback,
+  ];
+  return (candidates.find((c) => typeof c === 'string' && c.trim().length > 0) ?? '').trim();
 }

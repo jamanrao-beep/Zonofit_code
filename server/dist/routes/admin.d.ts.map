@@ -1,1 +1,1 @@
-{"version":3,"file":"admin.d.ts","sourceRoot":"","sources":["../../../../../OneDrive/Desktop/Projects/Zonofit_code/server/src/routes/admin.ts"],"names":[],"mappings":"AAmEA,QAAA,MAAM,MAAM,4CAAW,CAAC;AAyhFxB,eAAe,MAAM,CAAC"}
+{"version":3,"file":"admin.d.ts","sourceRoot":"","sources":["../../src/routes/admin.ts"],"names":[],"mappings":"AAmEA,QAAA,MAAM,MAAM,4CAAW,CAAC;AAyhFxB,eAAe,MAAM,CAAC"}
