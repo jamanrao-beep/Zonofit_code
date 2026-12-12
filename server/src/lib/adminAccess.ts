@@ -26,6 +26,7 @@ const ACCESS: Record<AdminRole, Set<string> | "*"> = {
     "support",
     "early-access",
     "creators",
+    "finance",
   ]),
   SALES_REP: new Set(["dashboard", "gyms", "trial", "applications", "marketing", "creators"]),
   SUPPORT_AGENT: new Set(["dashboard", "users", "support", "memberships", "early-access"]),
@@ -49,6 +50,8 @@ export function adminArea(path: string, method = "GET"): string {
   if (value.includes("/notifications")) return "notifications";
   if (value.includes("/content")) return "content";
   if (value.includes("/marketplace")) return "marketplace";
+  if (value.includes("/location-alerts") || value.includes("/geofence") || value.includes("/verification")) return "gyms";
+  if (value.includes("/invoices")) return "finance";
   if (value.includes("/memberships/") && method !== "GET" && method !== "HEAD") return "memberships-write";
   if (value.includes("/memberships")) return "memberships";
   if (/\/trial-gyms(\/|$)/.test(value)) return "trial";

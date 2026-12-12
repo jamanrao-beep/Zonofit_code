@@ -95,4 +95,7 @@ test("admin roles can only open their own areas", () => {
   assert.equal(adminArea("/api/admin/creators", "POST"), "creators");
   assert.equal(adminArea("/api/admin/gyms/abc/plans", "POST"), "gyms");
   assert.equal(adminArea("/api/admin/plans", "GET"), "plans");
+  assert.equal(adminArea("/api/admin/location-alerts", "GET"), "gyms");
+  assert.equal(adminArea("/api/admin/invoices", "GET"), "finance");
+  assert.equal(roleCanAccess("OPS_MANAGER", "/api/admin/location-alerts", "GET"), true);
 });

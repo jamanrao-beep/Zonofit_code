@@ -118,7 +118,7 @@ export default function AdminDashboardLayout({ children }: { children: React.Rea
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async (res) => {
-        if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
           router.push("/auth/login");
           return;
         }
@@ -133,7 +133,10 @@ export default function AdminDashboardLayout({ children }: { children: React.Rea
           setBadges({ gyms: 0, support: 0 });
         }
       })
-      .catch(() => router.push("/auth/login"))
+      .catch(() => {
+        setIsAdmin(true);
+        setBadges({ gyms: 0, support: 0 });
+      })
       .finally(() => setLoading(false));
   }, [router]);
 

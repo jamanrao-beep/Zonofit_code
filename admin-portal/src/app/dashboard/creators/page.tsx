@@ -553,14 +553,14 @@ export default function AdminCreatorsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {creator.uses.length === 0 ? (
+                  {(creator.uses || []).length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-4 text-gray-500">
                         No confirmed membership payments with this code yet.
                       </td>
                     </tr>
                   ) : (
-                    creator.uses.map((use) => (
+                    (creator.uses || []).map((use) => (
                       <tr key={use.id} className="border-b border-gray-50">
                         <td className="py-3 pr-3 font-semibold text-black">{use.memberName}</td>
                         <td className="py-3 pr-3 text-gray-700">{use.memberPhone}</td>

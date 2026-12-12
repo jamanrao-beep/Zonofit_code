@@ -19,6 +19,7 @@ export default function AdminDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [editingAdSpend, setEditingAdSpend] = useState(false);
   const [adSpendInput, setAdSpendInput] = useState("");
   const [savingSpend, setSavingSpend] = useState(false);
@@ -28,11 +29,18 @@ export default function AdminDashboardPage() {
     const token = localStorage.getItem("zonofit_portal_token");
     const headers = { Authorization: `Bearer ${token}` };
 
-    const [dash, audit] = await Promise.all([
-      fetch("/api/admin/dashboard", { headers }).then((res) => res.json()).catch(() => null),
-      fetch("/api/admin/audit-logs", { headers }).then((res) => res.json()).catch(() => null),
+    const [dashRes, auditRes] = await Promise.all([
+      fetch("/api/admin/dashboard", { headers }).catch(() => null),
+      fetch("/api/admin/audit-logs", { headers }).catch(() => null),
     ]);
-    setData(dash);
+    const dash = dashRes ? await dashRes.json().catch(() => null) : null;
+    const audit = auditRes ? await auditRes.json().catch(() => null) : null;
+    if (!dashRes || !dashRes.ok) {
+      setLoadError(dash?.message || "Could not load dashboard numbers.");
+    } else {
+      setLoadError("");
+    }
+    setData(dash && !dash.error ? dash : null);
     setLogs(Array.isArray(audit?.logs) ? audit.logs.slice(0, 4) : []);
   }, []);
 
@@ -114,12 +122,12 @@ export default function AdminDashboardPage() {
   ];
 
   const stats: [string, string | number, string][] = [
-    ["Total users", data?.totalUsers || 0, ""],
-    ["Active (30d)", data?.activeUsers || 0, ""],
-    ["Partner gyms", data?.totalPartnerGyms || 0, `${data?.activeGyms || 0} active`],
-    ["Active gyms", data?.activeGyms || 0, ""],
-    ["Signups today", data?.newSignupsToday || 0, ""],
-    ["Memberships today", data?.membershipsSoldToday || 0, ""],
+    ["Members", data?.totalUsers ?? 0, `${data?.paidUsers ?? 0} paid`],
+    ["Signed up only", data?.signedUpUsers ?? 0, "no paid plan yet"],
+    ["Active (30d)", data?.activeUsers ?? 0, "worked out"],
+    ["Partner gyms", data?.totalPartnerGyms ?? 0, `${data?.activeGyms ?? 0} live`],
+    ["Signups today", data?.newSignupsToday ?? 0, "new member accounts"],
+    ["Memberships today", data?.membershipsSoldToday ?? 0, "paid plans"],
   ];
 
   return (
@@ -127,6 +135,9 @@ export default function AdminDashboardPage() {
       <div className="mb-6">
         <h1 className="text-[26px] leading-tight text-[#0F2417] min-[900px]:text-[32px]">{greeting()}</h1>
         <p className="mt-1.5 text-[#66756B]">Here is what needs you today.</p>
+        {loadError ? (
+          <p className="mt-3 rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-800">{loadError}</p>
+        ) : null}
       </div>
 
       <div

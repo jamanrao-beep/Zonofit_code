@@ -68,7 +68,7 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"MEMBER" | "GYM_OWNER" | "ADMIN" | "ALL">("MEMBER");
-  const [membershipFilter, setMembershipFilter] = useState<"PAID" | "SIGNED_UP">("SIGNED_UP");
+  const [membershipFilter, setMembershipFilter] = useState<"ALL" | "PAID" | "SIGNED_UP">("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -76,6 +76,8 @@ export default function AdminUsersPage() {
     total: 0,
     totalPages: 1,
   });
+  const [memberCounts, setMemberCounts] = useState({ members: 0, paid: 0, signedUp: 0 });
+  const [listError, setListError] = useState("");
 
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
@@ -124,7 +126,7 @@ export default function AdminUsersPage() {
         page: String(page),
         limit: "10",
         ...(role !== "ALL" ? { role } : {}),
-        ...(role === "MEMBER" ? { membershipFilter: memFilter } : {}),
+        ...(role === "MEMBER" && memFilter !== "ALL" ? { membershipFilter: memFilter } : {}),
         ...(searchQuery.trim() ? { search: searchQuery.trim() } : {}),
       });
 
@@ -132,7 +134,20 @@ export default function AdminUsersPage() {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
+      if (!res.ok) {
+        setUsers([]);
+        setListError(data?.message || "Could not load users.");
+        return;
+      }
+      setListError("");
       setUsers(data.users || []);
+      if (data.counts) {
+        setMemberCounts({
+          members: Number(data.counts.members) || 0,
+          paid: Number(data.counts.paid) || 0,
+          signedUp: Number(data.counts.signedUp) || 0,
+        });
+      }
 
       if (data.pagination) {
         setPagination(data.pagination);
@@ -147,6 +162,7 @@ export default function AdminUsersPage() {
       }
     } catch (err) {
       console.error(err);
+      setListError("Could not load users.");
     } finally {
       setLoading(false);
     }
@@ -360,8 +376,9 @@ export default function AdminUsersPage() {
               <div className="flex items-center gap-2 bg-gray-100 p-1 rounded-xl">
                 {(
                   [
-                    { id: "PAID", label: "Paid users" },
-                    { id: "SIGNED_UP", label: "Members" },
+                    { id: "ALL", label: `All (${memberCounts.members})` },
+                    { id: "PAID", label: `Paid (${memberCounts.paid})` },
+                    { id: "SIGNED_UP", label: `Signed up (${memberCounts.signedUp})` },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -384,12 +401,18 @@ export default function AdminUsersPage() {
               </div>
               <p className="text-[11px] text-gray-500 pr-1">
                 {membershipFilter === "PAID"
-                  ? "At least one membership payment"
-                  : "Signed up only"}
+                  ? "Activated plan or confirmed membership payment"
+                  : membershipFilter === "SIGNED_UP"
+                    ? "Created an account, no paid plan yet"
+                    : "Every member account"}
               </p>
             </div>
           )}
         </div>
+
+        {listError ? (
+          <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-800">{listError}</p>
+        ) : null}
 
         {loading ? (
           <div className="text-center py-20 text-gray-500 font-medium">

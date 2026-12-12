@@ -96,8 +96,8 @@ export default function AdminMembershipsPage() {
                   <div className="grid grid-cols-2 gap-2 rounded-xl bg-white p-3 border border-gray-100 text-xs">
                     <div>
                       <div className="text-[10px] font-bold uppercase text-gray-400">Plan</div>
-                      <div className="font-bold text-black mt-0.5">{m.plan?.name || "Membership"}</div>
-                      <div className="text-gray-500">{m.plan?.monthlyCredits || 0} Credits/mo</div>
+                      <div className="font-bold text-black mt-0.5">{m.plan?.name || m.gymPlan?.name || "Membership"}</div>
+                      <div className="text-gray-500">{m.plan?.monthlyCredits || 0} Credits/mo{m.primaryGym?.name ? ` · ${m.primaryGym.name}` : ""}</div>
                     </div>
                     <div>
                       <div className="text-[10px] font-bold uppercase text-gray-400">Period</div>
@@ -164,8 +164,8 @@ export default function AdminMembershipsPage() {
                         <div className="text-sm text-gray-500">{m.user?.email || m.user?.phone}</div>
                       </td>
                       <td className="py-4 px-3 whitespace-nowrap">
-                        <div className="font-bold text-black">{m.plan?.name}</div>
-                        <div className="text-sm text-gray-500">{m.plan?.monthlyCredits} Credits / mo</div>
+                        <div className="font-bold text-black">{m.plan?.name || m.gymPlan?.name || "Membership"}</div>
+                        <div className="text-sm text-gray-500">{m.plan?.monthlyCredits || 0} Credits / mo{m.primaryGym?.name ? ` · ${m.primaryGym.name}` : ""}</div>
                       </td>
                       <td className="py-4 px-3 whitespace-nowrap">
                         <div className="text-sm font-medium text-black">

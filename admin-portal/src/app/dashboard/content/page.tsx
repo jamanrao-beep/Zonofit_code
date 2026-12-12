@@ -17,9 +17,11 @@ export default function AdminContentPage() {
       const data = await res.json();
       
       const contentMap: Record<string, string> = {};
-      data.content.forEach((item: any) => {
-        contentMap[item.key] = item.value;
-      });
+      if (Array.isArray(data?.content)) {
+        data.content.forEach((item: any) => {
+          if (item?.key) contentMap[item.key] = item.value ?? "";
+        });
+      }
       setContent(contentMap);
     } catch (err) {
       console.error(err);

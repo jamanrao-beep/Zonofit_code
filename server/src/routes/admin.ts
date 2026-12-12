@@ -22,7 +22,9 @@ import { kolkataDayBounds } from "../lib/bookingTime";
 import { adSpendInrToPaise, clampAdSpendPaise, computeEconomyMetrics } from "../lib/economyMetrics";
 import { createCreatorCode, deleteCreatorCode, listCreatorsForAdmin, updateCreatorCode } from "../lib/creatorCodes";
 import { DeleteAccountError, deleteUserAccount } from "../lib/deleteAccount";
+import { memberWhere, paidMemberWhere, settledCount, signedUpMemberWhere } from "../lib/adminStats";
 import { getSystemSettings } from "../services/settings";
+import { ensureSchema } from "../lib/ensureSchema";
 import {
   clampDefaultGeofenceRadius,
   clampDwellMinutes,
@@ -136,23 +138,61 @@ const requireAdmin = async (req: Request, res: Response, next: Function) => {
 // ─── GET /api/admin/dashboard ────────────────────────────────────────────────
 router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
-    const totalUsers = await prisma.user.count();
-    const activeUsers = await prisma.user.count({
-      where: {
-        bookings: { some: { status: "COMPLETED", createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } } }
-      }
-    });
-
-    const activeGyms = await prisma.gym.count({ where: { isVerified: true, isActive: true } });
-    const totalPartnerGyms = await prisma.gym.count();
-
     const { start: today } = kolkataDayBounds();
+    const activeSince = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const members = memberWhere();
+    const paidMembers = { AND: [members, paidMemberWhere()] };
+    const signedUpMembers = { AND: [members, signedUpMemberWhere()] };
 
-    const newSignupsToday = await prisma.user.count({ where: { createdAt: { gte: today } } });
-    const membershipsSoldToday = await prisma.membership.count({ where: { createdAt: { gte: today } } });
-
-    // Unredeemed liquid credits sitting across active (non-suspended) member wallets
-    const [wallets, activeWalletsCount, acquiredCustomers, settings] = await Promise.all([
+    const [
+      totalMembersResult,
+      paidUsersResult,
+      signedUpUsersResult,
+      activeUsersResult,
+      activeGymsResult,
+      totalPartnerGymsResult,
+      newSignupsTodayResult,
+      membershipsSoldTodayResult,
+      gymPaymentsSoldTodayResult,
+      walletsResult,
+      activeWalletsCountResult,
+      settingsResult,
+      pendingTicketsResult,
+      pendingPayoutsResult,
+      pendingApplicationsResult,
+      recentGymSignupsResult,
+    ] = await Promise.allSettled([
+      prisma.user.count({ where: members }),
+      prisma.user.count({ where: paidMembers }),
+      prisma.user.count({ where: signedUpMembers }),
+      prisma.user.count({
+        where: {
+          ...members,
+          bookings: {
+            some: {
+              status: { in: ["CHECKED_IN", "COMPLETED"] },
+              OR: [{ visitDate: { gte: activeSince } }, { createdAt: { gte: activeSince } }],
+            },
+          },
+        },
+      }),
+      prisma.gym.count({ where: { isVerified: true, isActive: true } }),
+      prisma.gym.count({ where: { isVerified: true } }),
+      prisma.user.count({ where: { ...members, createdAt: { gte: today } } }),
+      prisma.paymentOrder.count({
+        where: {
+          purpose: "MEMBERSHIP",
+          status: { in: ["PAID", "FULFILLED"] },
+          OR: [{ updatedAt: { gte: today } }, { createdAt: { gte: today } }],
+        },
+      }),
+      prisma.gymPayment.count({
+        where: {
+          status: "COMPLETED",
+          membershipId: { not: null },
+          OR: [{ paymentDate: { gte: today } }, { createdAt: { gte: today } }],
+        },
+      }),
       prisma.creditWallet.aggregate({
         _sum: { balance: true },
         where: { balance: { gt: 0 }, user: { systemRole: "MEMBER", isSuspended: false } },
@@ -160,9 +200,37 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
       prisma.creditWallet.count({
         where: { balance: { gt: 0 }, user: { systemRole: "MEMBER", isSuspended: false } },
       }),
-      prisma.membership.count({ where: { user: { systemRole: "MEMBER" } } }),
       getSystemSettings(),
+      prisma.supportTicket.count({ where: { status: "OPEN" } }),
+      prisma.gymPayout.count({ where: { status: "PENDING" } }),
+      prisma.gymApplication.count({ where: { status: "PENDING" } }),
+      prisma.gym.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: { id: true, name: true, city: true, isVerified: true },
+      }),
     ]);
+
+    const totalUsers = settledCount(totalMembersResult);
+    const paidUsers = settledCount(paidUsersResult);
+    const signedUpUsers = settledCount(signedUpUsersResult);
+    const activeUsers = settledCount(activeUsersResult);
+    const activeGyms = settledCount(activeGymsResult);
+    const totalPartnerGyms = settledCount(totalPartnerGymsResult);
+    const newSignupsToday = settledCount(newSignupsTodayResult);
+    const membershipsSoldToday =
+      settledCount(membershipsSoldTodayResult) + settledCount(gymPaymentsSoldTodayResult);
+    const wallets = walletsResult.status === "fulfilled" ? walletsResult.value : { _sum: { balance: 0 } };
+    const activeWalletsCount = settledCount(activeWalletsCountResult);
+    const settings =
+      settingsResult.status === "fulfilled"
+        ? settingsResult.value
+        : {
+            creditPurchasePrice: 10,
+            creditConversionValue: 8,
+            marketingAdSpendPaise: 0,
+          };
+    const acquiredCustomers = paidUsers;
 
     const economy = computeEconomyMetrics({
       creditsCirculated: wallets._sum.balance || 0,
@@ -172,18 +240,12 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
       acquiredCustomers,
     });
 
-    const recentGymSignups = await prisma.gym.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 5,
-      select: { id: true, name: true, city: true, isVerified: true }
-    });
-
-    const pendingTickets = await prisma.supportTicket.count({ where: { status: "OPEN" } });
-    const pendingPayouts = await prisma.gymPayout.count({ where: { status: "PENDING" } });
-    const pendingApplications = await prisma.gymApplication.count({ where: { status: "PENDING" } });
+    const recentGymSignups = recentGymSignupsResult.status === "fulfilled" ? recentGymSignupsResult.value : [];
 
     res.json({
       totalUsers,
+      paidUsers,
+      signedUpUsers,
       activeUsers,
       totalPartnerGyms,
       activeGyms,
@@ -195,11 +257,12 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
       creditConversionValue: settings.creditConversionValue,
       economy,
       recentGymSignups,
-      pendingTickets,
-      pendingPayouts,
-      pendingApplications
+      pendingTickets: settledCount(pendingTicketsResult),
+      pendingPayouts: settledCount(pendingPayoutsResult),
+      pendingApplications: settledCount(pendingApplicationsResult),
     });
   } catch (err: any) {
+    console.error("[admin/dashboard]", err);
     res.status(500).json({ error: "ServerError", message: err.message });
   }
 });
@@ -213,33 +276,15 @@ router.get("/users", requireAuth, requireAdmin, async (req: Request, res: Respon
     const limit = Math.max(1, Math.min(100, parseInt((req.query.limit as string) || "10", 10)));
     const search = ((req.query.search as string) || "").trim();
 
-    const paidMembershipPayment = {
-      purpose: "MEMBERSHIP",
-      status: { in: ["PAID", "FULFILLED"] },
-      amountPaise: { gt: 0 },
-    };
-    const paidGymMembership = {
-      status: "COMPLETED",
-      amountPaise: { gt: 0 },
-      membershipId: { not: null },
-    };
     const and: any[] = [];
     if (role && role !== "ALL") {
       and.push({ systemRole: role });
     }
-    // Paid = at least one real membership payment. Members = signed up only.
+    // Paid = activated plan or a confirmed membership payment. Signed up = account only.
     if (membershipFilter === "PAID") {
-      and.push({
-        OR: [
-          { paymentOrders: { some: paidMembershipPayment } },
-          { gymPayments: { some: paidGymMembership } },
-        ],
-      });
+      and.push(paidMemberWhere());
     } else if (membershipFilter === "SIGNED_UP" || membershipFilter === "FREE") {
-      and.push({
-        paymentOrders: { none: paidMembershipPayment },
-        gymPayments: { none: paidGymMembership },
-      });
+      and.push(signedUpMemberWhere());
     }
     if (search) {
       and.push({
@@ -247,19 +292,23 @@ router.get("/users", requireAuth, requireAdmin, async (req: Request, res: Respon
           { name: { contains: search } },
           { email: { contains: search } },
           { phone: { contains: search } },
+          { city: { contains: search } },
           { gymsOwned: { some: { name: { contains: search } } } },
         ],
       });
     }
     const where: any = and.length > 0 ? { AND: and } : {};
+    const memberBase: any[] = [{ systemRole: "MEMBER" }, ...(search ? [and[and.length - 1]] : [])];
+    const memberWhereClause = { AND: memberBase };
 
-    const [users, total] = await Promise.all([
+    const [users, total, paidCount, signedUpCount, memberCount] = await Promise.all([
       prisma.user.findMany({
         where,
         include: {
           membership: {
             include: {
               plan: { select: { id: true, name: true, monthlyCredits: true } },
+              gymPlan: { select: { id: true, name: true } },
               primaryGym: { select: { id: true, name: true, city: true } }
             }
           },
@@ -272,7 +321,6 @@ router.get("/users", requireAuth, requireAdmin, async (req: Request, res: Respon
               bookings: {
                 where: { status: { in: ["CONFIRMED", "CHECKED_IN", "COMPLETED"] } }
               },
-              locationAlerts: true,
             }
           }
         },
@@ -281,6 +329,9 @@ router.get("/users", requireAuth, requireAdmin, async (req: Request, res: Respon
         take: limit,
       }),
       prisma.user.count({ where }),
+      prisma.user.count({ where: { AND: [...memberBase, paidMemberWhere()] } }),
+      prisma.user.count({ where: { AND: [...memberBase, signedUpMemberWhere()] } }),
+      prisma.user.count({ where: memberWhereClause }),
     ]);
 
     const totalPages = Math.ceil(total / limit) || 1;
@@ -292,6 +343,11 @@ router.get("/users", requireAuth, requireAdmin, async (req: Request, res: Respon
         limit,
         total,
         totalPages,
+      },
+      counts: {
+        members: memberCount,
+        paid: paidCount,
+        signedUp: signedUpCount,
       },
     });
   } catch (err: any) {
@@ -1493,7 +1549,17 @@ router.get("/creators", requireAuth, requireAdmin, async (_req: Request, res: Re
     const creators = await listCreatorsForAdmin();
     res.json({ creators });
   } catch (err: any) {
-    res.status(500).json({ error: "ServerError", message: "Could not load creator codes." });
+    try {
+      await ensureSchema();
+      const creators = await listCreatorsForAdmin();
+      res.json({ creators });
+    } catch (retryErr: any) {
+      console.error("[admin/creators]", retryErr);
+      res.status(500).json({
+        error: "ServerError",
+        message: retryErr?.message || err?.message || "Could not load creator codes.",
+      });
+    }
   }
 });
 
@@ -1522,6 +1588,27 @@ router.post("/creators", requireAuth, requireAdmin, async (req: Request, res: Re
     });
     res.json({ creator });
   } catch (err: any) {
+    if (!err.statusCode) {
+      try {
+        await ensureSchema();
+        const name = typeof req.body?.name === "string" ? req.body.name : "";
+        const code = typeof req.body?.code === "string" ? req.body.code : "";
+        const city = typeof req.body?.city === "string" ? req.body.city : "";
+        const creator = await createCreatorCode({
+          name,
+          code,
+          city,
+          discountPercent: req.body?.discountPercent,
+          commissionPercent: req.body?.commissionPercent,
+          validDays: req.body?.validDays,
+          expiresAt: req.body?.expiresAt,
+        });
+        res.json({ creator });
+        return;
+      } catch (retryErr: any) {
+        err = retryErr;
+      }
+    }
     const status = err.statusCode || 500;
     res.status(status).json({
       error: err.code || "ServerError",
@@ -1789,7 +1876,7 @@ router.get("/users/:id/history", requireAuth, requireAdmin, async (req: Request,
         include: { gym: { select: { name: true, city: true } } },
         orderBy: { detectedAt: "desc" },
         take: 10
-      })
+      }).catch(() => [])
     ]);
 
     if (!user) {
@@ -1922,7 +2009,9 @@ router.get("/memberships", requireAuth, requireAdmin, async (req: Request, res: 
     const memberships = await prisma.membership.findMany({
       include: {
         user: { select: { id: true, name: true, email: true, phone: true } },
-        plan: { select: { name: true, monthlyCredits: true } }
+        plan: { select: { name: true, monthlyCredits: true } },
+        gymPlan: { select: { name: true } },
+        primaryGym: { select: { id: true, name: true, city: true } },
       },
       orderBy: { createdAt: "desc" }
     });

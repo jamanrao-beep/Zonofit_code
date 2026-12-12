@@ -10,6 +10,16 @@ export type CreatorSnapshot = {
     payablePaise: number;
     commissionPaise: number;
 };
+type CreatorRow = {
+    id: string;
+    code: string;
+    creatorName: string;
+    city: string;
+    discountPercent: unknown;
+    commissionPercent: unknown;
+    isActive: unknown;
+    expiresAt?: Date | string | null;
+};
 /** Whole numbers from MySQL integers, bigints, and decimal strings. Anything else is NaN. */
 export declare function asCount(value: unknown): number;
 /** AMAN10 and AMAN10% are the same code. */
@@ -118,6 +128,47 @@ export declare function updateCreatorCode(id: string, input: {
 export declare function deleteCreatorCode(id: string): Promise<{
     code: string;
 }>;
+type UseRow = {
+    id: string;
+    codeId: string;
+    billPaise: unknown;
+    discountPaise: unknown;
+    chargedPaise: unknown;
+    commissionPaise: unknown;
+    status: string;
+    createdAt: Date;
+    memberName: string | null;
+    memberPhone: string | null;
+};
+export declare function presentCreatorAdminRow(code: CreatorRow, uses: UseRow[], legacyUses: number): {
+    id: string;
+    code: string;
+    creatorName: string;
+    city: string;
+    discountPercent: number;
+    commissionPercent: number;
+    isActive: boolean;
+    expiresAt: string | null;
+    isExpired: boolean;
+    paidUses: number;
+    billPaise: number;
+    discountPaise: number;
+    chargedPaise: number;
+    commissionPaise: number;
+    legacyUses: number;
+    legacyNote: string | null;
+    uses: {
+        id: string;
+        memberName: string;
+        memberPhone: string;
+        createdAt: string;
+        billPaise: number;
+        discountPaise: number;
+        chargedPaise: number;
+        commissionPaise: number;
+        status: string;
+    }[];
+};
 /** Admin ledger. Older marketing-coupon counters are listed beside a creator and are not added into commission. */
 export declare function listCreatorsForAdmin(): Promise<{
     id: string;

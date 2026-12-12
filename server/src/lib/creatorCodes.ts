@@ -540,23 +540,84 @@ type UseRow = {
   memberPhone: string | null;
 };
 
+async function queryRows<T>(run: () => Promise<T[]>, fallback: T[] = []): Promise<T[]> {
+  try {
+    return await run();
+  } catch (err) {
+    console.error("[creators]", err);
+    return fallback;
+  }
+}
+
+export function presentCreatorAdminRow(
+  code: CreatorRow,
+  uses: UseRow[],
+  legacyUses: number
+) {
+  const earned = uses.filter((row) => row.codeId === code.id && row.status === "EARNED");
+  const sum = (pick: (row: UseRow) => unknown) => earned.reduce((total, row) => total + (asCount(pick(row)) || 0), 0);
+  return {
+    id: code.id,
+    code: code.code,
+    creatorName: code.creatorName,
+    city: code.city,
+    discountPercent: asCount(code.discountPercent) || 0,
+    commissionPercent: asCount(code.commissionPercent) || 0,
+    isActive: isActiveFlag(code.isActive),
+    expiresAt: code.expiresAt ? earnedAtIso(code.expiresAt) : null,
+    isExpired: isRowExpired(code.expiresAt),
+    paidUses: earned.length,
+    billPaise: sum((row) => row.billPaise),
+    discountPaise: sum((row) => row.discountPaise),
+    chargedPaise: sum((row) => row.chargedPaise),
+    commissionPaise: sum((row) => row.commissionPaise),
+    legacyUses,
+    legacyNote:
+      legacyUses > 0
+        ? `${legacyUses} older coupon use${legacyUses === 1 ? "" : "s"} were counted before bills were saved. Those are not included in the commission total.`
+        : null,
+    uses: earned.map((row) => ({
+      id: row.id,
+      memberName: row.memberName || "Member",
+      memberPhone: row.memberPhone || "",
+      createdAt: earnedAtIso(row.createdAt),
+      billPaise: asCount(row.billPaise) || 0,
+      discountPaise: asCount(row.discountPaise) || 0,
+      chargedPaise: asCount(row.chargedPaise) || 0,
+      commissionPaise: asCount(row.commissionPaise) || 0,
+      status: row.status,
+    })),
+  };
+}
+
 /** Admin ledger. Older marketing-coupon counters are listed beside a creator and are not added into commission. */
 export async function listCreatorsForAdmin() {
-  const codes = await prisma.$queryRaw<CreatorRow[]>`
-    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
-    FROM creator_codes
-    ORDER BY createdAt DESC
-  `;
-  const uses = await prisma.$queryRaw<UseRow[]>`
+  let codes: CreatorRow[];
+  try {
+    codes = await prisma.$queryRaw<CreatorRow[]>`
+      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
+      FROM \`creator_codes\`
+      ORDER BY createdAt DESC
+    `;
+  } catch {
+    codes = await prisma.$queryRaw<CreatorRow[]>`
+      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive
+      FROM \`creator_codes\`
+      ORDER BY createdAt DESC
+    `;
+  }
+  const uses = await queryRows<UseRow>(() => prisma.$queryRaw<UseRow[]>`
     SELECT u.id, u.codeId, u.billPaise, u.discountPaise, u.chargedPaise, u.commissionPaise,
-           u.status, u.createdAt, users.name AS memberName, users.phone AS memberPhone
-    FROM creator_code_uses u
-    LEFT JOIN users ON users.id = u.userId
+           u.status, u.createdAt, usr.name AS memberName, usr.phone AS memberPhone
+    FROM \`creator_code_uses\` u
+    LEFT JOIN \`users\` usr ON usr.id = u.userId
     ORDER BY u.createdAt DESC
-  `;
-  const coupons = await prisma.$queryRaw<Array<{ code: string; usageCount: unknown }>>`
-    SELECT code, usageCount FROM marketing_coupons
-  `.catch(() => []);
+  `);
+  const coupons = await queryRows<{ code: string; usageCount: unknown }>(
+    () => prisma.$queryRaw<Array<{ code: string; usageCount: unknown }>>`
+      SELECT code, usageCount FROM \`marketing_coupons\`
+    `
+  );
 
   const legacyByKey = new Map<string, number>();
   for (const coupon of coupons) {
@@ -565,41 +626,11 @@ export async function listCreatorsForAdmin() {
     legacyByKey.set(key, (legacyByKey.get(key) ?? 0) + Math.max(0, asCount(coupon.usageCount) || 0));
   }
 
-  return codes.map((code) => {
-    const earned = uses.filter((row) => row.codeId === code.id && row.status === "EARNED");
-    const sum = (pick: (row: UseRow) => unknown) => earned.reduce((total, row) => total + (asCount(pick(row)) || 0), 0);
-    const legacyUses = legacyByKey.get(normalizeCreatorCode(code.code).replace(/%$/, "")) ?? 0;
-    return {
-      id: code.id,
-      code: code.code,
-      creatorName: code.creatorName,
-      city: code.city,
-      discountPercent: asCount(code.discountPercent),
-      commissionPercent: asCount(code.commissionPercent),
-      isActive: isActiveFlag(code.isActive),
-      expiresAt: code.expiresAt ? earnedAtIso(code.expiresAt) : null,
-      isExpired: isRowExpired(code.expiresAt),
-      paidUses: earned.length,
-      billPaise: sum((row) => row.billPaise),
-      discountPaise: sum((row) => row.discountPaise),
-      chargedPaise: sum((row) => row.chargedPaise),
-      commissionPaise: sum((row) => row.commissionPaise),
-      legacyUses,
-      legacyNote:
-        legacyUses > 0
-          ? `${legacyUses} older coupon use${legacyUses === 1 ? "" : "s"} were counted before bills were saved. Those are not included in the commission total.`
-          : null,
-      uses: earned.map((row) => ({
-        id: row.id,
-        memberName: row.memberName || "Member",
-        memberPhone: row.memberPhone || "",
-        createdAt: earnedAtIso(row.createdAt),
-        billPaise: asCount(row.billPaise) || 0,
-        discountPaise: asCount(row.discountPaise) || 0,
-        chargedPaise: asCount(row.chargedPaise) || 0,
-        commissionPaise: asCount(row.commissionPaise) || 0,
-        status: row.status,
-      })),
-    };
-  });
+  return codes.map((code) =>
+    presentCreatorAdminRow(
+      code,
+      uses,
+      legacyByKey.get(normalizeCreatorCode(code.code).replace(/%$/, "")) ?? 0
+    )
+  );
 }

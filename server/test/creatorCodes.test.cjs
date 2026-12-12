@@ -10,6 +10,7 @@ const {
   creatorLedgerAmounts,
   parseExpiresAt,
   isRowExpired,
+  presentCreatorAdminRow,
 } = require("../dist/lib/creatorCodes.js");
 
 test("AMAN10 and AMAN10% are the same creator code", () => {
@@ -108,4 +109,41 @@ test("creator code expiry validates validDays and detects past expiry dates", ()
   assert.throws(() => parseExpiresAt({ validDays: -1 }));
   assert.throws(() => parseExpiresAt({ validDays: 1.5 }));
   assert.throws(() => parseExpiresAt({ expiresAt: "not-a-date" }));
+});
+
+test("admin creator rows stay JSON-safe when percents come back as strings and uses are missing", () => {
+  const row = presentCreatorAdminRow(
+    {
+      id: "c1",
+      code: "AMAN10%",
+      creatorName: "Aman",
+      city: "Udaipur",
+      discountPercent: "10",
+      commissionPercent: "5",
+      isActive: 1,
+      expiresAt: null,
+    },
+    [
+      {
+        id: "u1",
+        codeId: "c1",
+        billPaise: 150000,
+        discountPaise: 15000,
+        chargedPaise: 135000,
+        commissionPaise: 7500,
+        status: "EARNED",
+        createdAt: new Date("2026-12-01T10:00:00.000Z"),
+        memberName: "Riya",
+        memberPhone: "9876543210",
+      },
+    ],
+    0
+  );
+  assert.equal(row.discountPercent, 10);
+  assert.equal(row.commissionPercent, 5);
+  assert.equal(row.paidUses, 1);
+  assert.equal(row.commissionPaise, 7500);
+  assert.equal(row.uses.length, 1);
+  assert.equal(row.uses[0].memberName, "Riya");
+  JSON.stringify(row);
 });
