@@ -172,6 +172,40 @@ export default function AdminUsersPage() {
     fetchUsers(currentPage, roleFilter, debouncedSearch, membershipFilter);
   }, [currentPage, roleFilter, debouncedSearch, membershipFilter]);
 
+  const approveGymMembership = async (membershipId: string, member: any) => {
+    const token = localStorage.getItem("zonofit_portal_token");
+    if (!token || !membershipId) return;
+    try {
+      const res = await fetch(`/api/admin/memberships/${membershipId}/approval`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ gymApprovalStatus: "APPROVED" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.message || "Could not approve this member.");
+        return;
+      }
+      setUsers((prev) =>
+        prev.map((row) =>
+          row.id === member.id && row.membership
+            ? { ...row, membership: { ...row.membership, gymApprovalStatus: "APPROVED" } }
+            : row
+        )
+      );
+      setProfileModal((prev) =>
+        prev.user?.id === member.id && prev.user.membership
+          ? { ...prev, user: { ...prev.user, membership: { ...prev.user.membership, gymApprovalStatus: "APPROVED" } } }
+          : prev
+      );
+    } catch {
+      alert("Could not approve this member.");
+    }
+  };
+
   const handleAction = async (userId: string, action: string, payload: any = {}) => {
     const token = localStorage.getItem("zonofit_portal_token");
     if (!token) return;
@@ -601,6 +635,11 @@ export default function AdminUsersPage() {
                                   {user.membership.primaryGym.name}
                                 </div>
                               )}
+                              <div className={`mt-1 text-[11px] font-bold ${
+                                user.membership?.gymApprovalStatus === "PENDING" ? "text-amber-700" : "text-emerald-700"
+                              }`}>
+                                {user.membership?.gymApprovalStatus === "PENDING" ? "Gym approval pending" : "Gym approved"}
+                              </div>
                             </div>
                           ) : (
                             <span className="px-2.5 py-1 bg-gray-100 text-gray-600 rounded-lg text-xs font-bold">
@@ -1039,6 +1078,26 @@ export default function AdminUsersPage() {
                               {profileModal.user.membership.status}
                             </span>
                           </div>
+
+                          <div className="flex justify-between items-center gap-3">
+                            <span className="text-gray-500">Gym approval:</span>
+                            <span className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
+                              profileModal.user.membership.gymApprovalStatus === "PENDING"
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-emerald-800"
+                            }`}>
+                              {profileModal.user.membership.gymApprovalStatus === "PENDING" ? "Pending" : "Approved"}
+                            </span>
+                          </div>
+                          {profileModal.user.membership.gymApprovalStatus === "PENDING" && profileModal.user.membership.id && (
+                            <button
+                              type="button"
+                              onClick={() => approveGymMembership(profileModal.user.membership.id, profileModal.user)}
+                              className="w-full rounded-xl bg-emerald-700 py-2 text-xs font-bold text-white"
+                            >
+                              Approve this member
+                            </button>
+                          )}
 
                           <div className="flex justify-between items-center">
                             <span className="text-gray-500">Primary Partner Gym:</span>

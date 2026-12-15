@@ -34,6 +34,7 @@ import { SwipeableTabScreen } from "@/components/SwipeableTabScreen";
 import { promptGuestAccount } from "@/lib/guestAccount";
 import { ackPush, ackRoute } from "@/lib/tapAck";
 import { pingLocationProximity } from "@/lib/proximityCheck";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -66,7 +67,7 @@ function AccordionItem({
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user, token } = useAuthStore();
+  const { user, token, isOnboarded } = useAuthStore();
   const { 
     name: storeName,
     email: storeEmail,
@@ -291,6 +292,10 @@ export default function HomeScreen() {
     }
 
     if (!userPrimaryGymId) {
+      if (!useAuthStore.getState().isOnboarded) {
+        openSignedInEntry(router);
+        return;
+      }
       if (token) void useUserStore.getState().fetchProfile(token);
       Alert.alert(
         "Primary Gym Unavailable",
@@ -627,7 +632,9 @@ export default function HomeScreen() {
               style={[homeStyles.wbtn, isGymPending && homeStyles.wbtnWait]}
               disabled={opening === "gym" || (!isGuest && !isGymPending && bookingStatus === "Booked" && opening === "pass")}
               onPress={
-                isGuest 
+                !isGuest && !isOnboarded
+                  ? () => openSignedInEntry(router)
+                  : isGuest 
                   ? openGymPick 
                   : isGymPending
                     ? () => setShowReviewTimingSheet(true)
@@ -643,7 +650,9 @@ export default function HomeScreen() {
                 </View>
               ) : (
                 <Text style={homeStyles.wbtnText}>
-                  {isGuest
+                  {!isGuest && !isOnboarded
+                    ? "Choose your primary gym"
+                    : isGuest
                     ? (opening === "gym"
                         ? "Opening..."
                         : selectedGymName

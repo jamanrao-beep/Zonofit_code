@@ -1,13 +1,14 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { View, Text, StyleSheet, Pressable, TextInput, ScrollView, Image, StatusBar, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
 import { apiFetch } from "@/lib/api";
 import { gymPhotoUrls, httpUrl, stringList } from "@/lib/gymPhotos";
 import { ackBack, ackPush } from "@/lib/tapAck";
+import { saveOnboardingDraft } from "@/lib/onboardingDraft";
 
 type PreviewGym = {
   id: string;
@@ -28,9 +29,12 @@ export default function ChooseGymScreen() {
   const [search, setSearch] = useState("");
   const [gymsList, setGymsList] = useState<PreviewGym[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
+  const loadGyms = useCallback(() => {
     let cancelled = false;
+    setLoading(true);
+    setLoadError(false);
     apiFetch("/api/gyms", { silent: true })
       .then((data: { gyms?: any[] }) => {
         if (cancelled) return;
@@ -54,7 +58,10 @@ export default function ChooseGymScreen() {
         }));
       })
       .catch(() => {
-        if (!cancelled) setGymsList([]);
+        if (!cancelled) {
+          setGymsList([]);
+          setLoadError(true);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -63,6 +70,12 @@ export default function ChooseGymScreen() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => loadGyms(), [loadGyms]);
+
+  useFocusEffect(useCallback(() => {
+    saveOnboardingDraft({ step: "gym" }).catch(() => {});
+  }, []));
 
   const filteredGyms = useMemo(() => {
     if (!search.trim()) return gymsList;
@@ -76,7 +89,17 @@ export default function ChooseGymScreen() {
   }, [gymsList, search]);
 
   const handleSelectGym = (gym: PreviewGym) => {
-    useGuestStore.getState().selectGym(gym.id, gym.name);
+    const price = typeof gym.membershipPrice === "number" ? String(gym.membershipPrice) : "";
+    void useGuestStore.getState().selectGym(gym.id, gym.name).then(() =>
+      saveOnboardingDraft({
+        step: "preview",
+        gymId: gym.id,
+        gymName: gym.name,
+        city: gym.city,
+        address: gym.address,
+        price,
+      }),
+    );
     useAuthStore.getState().setIsViewingOnboardingGym(true);
     ackPush(router, {
       pathname: `/gym/${gym.id}`,
@@ -97,7 +120,10 @@ export default function ChooseGymScreen() {
       {/* Header with Progress Bar */}
       <View style={styles.header}>
         <Pressable 
-          onPress={() => ackBack(router, "/onboarding/select-city")} 
+          onPress={() => {
+            saveOnboardingDraft({ step: "city" }).catch(() => {});
+            ackBack(router, "/onboarding/select-city");
+          }} 
           style={styles.backButton}
           hitSlop={10}
         >
@@ -232,8 +258,15 @@ export default function ChooseGymScreen() {
           {!loading && filteredGyms.length === 0 && (
             <View style={styles.emptyContainer}>
               <Ionicons name="barbell-outline" size={42} color="#9CA3AF" />
-              <Text style={styles.emptyTitle}>No gyms found</Text>
-              <Text style={styles.emptySubtitle}>Try searching for another area or keyword</Text>
+              <Text style={styles.emptyTitle}>{loadError ? "Couldn't load gyms" : "No gyms found"}</Text>
+              <Text style={styles.emptySubtitle}>
+                {loadError ? "Check your connection, then try again." : "Try searching for another area or keyword"}
+              </Text>
+              {loadError && (
+                <Pressable onPress={loadGyms} style={styles.retryBtn}>
+                  <Text style={styles.retryText}>Try again</Text>
+                </Pressable>
+              )}
             </View>
           )}
         </ScrollView>
@@ -480,5 +513,19 @@ const styles = StyleSheet.create({
   emptySubtitle: {
     fontSize: 13,
     color: "#9CA3AF",
+    textAlign: "center",
+    paddingHorizontal: 24,
+  },
+  retryBtn: {
+    marginTop: 8,
+    backgroundColor: "#166534",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  retryText: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+    fontSize: 14,
   },
 });

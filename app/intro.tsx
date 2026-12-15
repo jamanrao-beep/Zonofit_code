@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { ackReplace } from "@/lib/tapAck";
 import React, { useRef, useState, useCallback, useEffect } from "react";
 import { useAuthStore } from "@/store/useAuthStore";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 import {
   Dimensions,
   Image,
@@ -578,7 +579,7 @@ export default function IntroScreen() {
 
   useEffect(() => {
     if (isLoaded && isSignedIn) {
-      router.replace(isOnboarded ? "/(tabs)" : "/(auth)/create-account");
+      openSignedInEntry(router);
     }
   }, [isLoaded, isSignedIn, isOnboarded, router]);
 

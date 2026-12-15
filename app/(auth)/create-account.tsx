@@ -19,6 +19,7 @@ import { ZonoNoticeMark } from "@/components/ZonoNoticeMark";
 import { requestGoogleIdToken } from "@/lib/googleAuth";
 import { ackPush } from "@/lib/tapAck";
 import { apiFetch } from "@/lib/api";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
 
@@ -364,7 +365,7 @@ export default function CreateAccountScreen() {
       });
       leaving.current = true;
       setDone({ title: "Welcome to Zonofit", sub: "Next: pick your first gym." });
-      setTimeout(() => router.replace("/onboarding/select-city"), 800);
+      setTimeout(() => openSignedInEntry(router), 800);
     } catch (error: any) {
       Alert.alert("Couldn't create the account", error?.message || "Try again.");
       setSubmitting(false);

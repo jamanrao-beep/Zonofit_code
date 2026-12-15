@@ -25,6 +25,12 @@ function readPhone(req, res) {
     }
     return phone;
 }
+function memberIsOnboarded(user) {
+    if (!user?.name)
+        return false;
+    const realName = user.name !== "ZonoFit Member" && user.name !== "Google User";
+    return realName && !!user.membership?.primaryGymId;
+}
 // POST /api/auth/signup
 router.post("/signup", [
     (0, express_validator_1.body)("username").isString().trim().isLength({ min: 2, max: 50 }),
@@ -109,14 +115,14 @@ router.post("/check-user", async (req, res) => {
         if (cleanPhone) {
             phoneUser = await prisma_1.default.user.findFirst({
                 where: { phone: cleanPhone },
-                select: { id: true, name: true, phone: true, email: true },
+                select: { id: true, name: true, phone: true, email: true, membership: { select: { primaryGymId: true } } },
             });
         }
         let emailUser = null;
         if (cleanEmail && cleanEmail.includes("@")) {
             emailUser = await prisma_1.default.user.findUnique({
                 where: { email: cleanEmail },
-                select: { id: true, name: true, phone: true, email: true },
+                select: { id: true, name: true, phone: true, email: true, membership: { select: { primaryGymId: true } } },
             });
         }
         const matchedUser = phoneUser || emailUser;
@@ -124,7 +130,7 @@ router.post("/check-user", async (req, res) => {
             exists: !!matchedUser,
             phoneExists: !!phoneUser,
             emailExists: !!emailUser,
-            isOnboarded: !!(matchedUser && matchedUser.name && matchedUser.name !== "ZonoFit Member"),
+            isOnboarded: memberIsOnboarded(matchedUser),
         });
     }
     catch (err) {
@@ -182,8 +188,7 @@ router.post("/verify", auth_1.optionalAuth, [
             include: { wallet: true, membership: true },
         });
         const token = (0, jwt_1.signToken)({ dbUserId: user.id, phone: user.phone || undefined });
-        const realName = !!(user.name && user.name !== "ZonoFit Member" && user.name !== "Google User");
-        const isOnboarded = realName && !!user.membership?.primaryGymId;
+        const isOnboarded = memberIsOnboarded(user);
         res.json({
             token,
             user: {
@@ -324,7 +329,7 @@ router.post("/verify", auth_1.optionalAuth, [
         dbUserId: user.id,
         phone: user.phone || undefined,
     });
-    const isOnboarded = !!(user.name && user.name !== "ZonoFit Member");
+    const isOnboarded = memberIsOnboarded(user);
     res.json({
         token,
         user: {
@@ -428,9 +433,7 @@ router.post("/google", async (req, res) => {
             }
         }
         const token = (0, jwt_1.signToken)({ dbUserId: user.id });
-        const hasMembership = !!user.membership;
-        const hasPrimaryGym = !!(user.membership && user.membership.primaryGymId);
-        const isOnboarded = !!(user.name && user.name !== "Google User" && user.name !== "ZonoFit Member" && hasPrimaryGym);
+        const isOnboarded = memberIsOnboarded(user);
         res.json({
             token,
             user: {

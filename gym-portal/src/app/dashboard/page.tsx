@@ -55,6 +55,7 @@ export default function GymDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [selectedGymId, setSelectedGymId] = useState<string>("all");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [passCode, setPassCode] = useState("");
   const [feedback, setFeedback] = useState<CheckInFeedback | null>(null);
   const [checkingIn, setCheckingIn] = useState(false);
@@ -104,10 +105,14 @@ export default function GymDashboardPage() {
           "Authorization": `Bearer ${token}`
         }
       });
-      const result = await res.json();
+      const text = await res.text();
+      const result = text.trim() ? JSON.parse(text) : {};
+      if (!res.ok) throw new Error(result.message || "Could not load the dashboard.");
+      setLoadError("");
       setData(result);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to fetch gym dashboard", err);
+      setLoadError(err?.message || "Could not load the dashboard.");
     } finally {
       setLoading(false);
     }
@@ -345,6 +350,12 @@ export default function GymDashboardPage() {
           ) : null}
         </form>
         
+        {loadError ? (
+          <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {loadError}
+          </div>
+        ) : null}
+
         {loading ? (
           <div className="text-center py-20 text-gray-400 font-medium animate-pulse">Loading Live Analytics...</div>
         ) : (

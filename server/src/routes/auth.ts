@@ -23,6 +23,12 @@ function readPhone(req: Request, res: Response): string | null {
   return phone;
 }
 
+function memberIsOnboarded(user: { name?: string | null; membership?: { primaryGymId?: string | null } | null } | null | undefined) {
+  if (!user?.name) return false;
+  const realName = user.name !== "ZonoFit Member" && user.name !== "Google User";
+  return realName && !!user.membership?.primaryGymId;
+}
+
 // POST /api/auth/signup
 router.post(
   "/signup",
@@ -128,7 +134,7 @@ router.post(
       if (cleanPhone) {
         phoneUser = await prisma.user.findFirst({
           where: { phone: cleanPhone },
-          select: { id: true, name: true, phone: true, email: true },
+          select: { id: true, name: true, phone: true, email: true, membership: { select: { primaryGymId: true } } },
         });
       }
 
@@ -136,7 +142,7 @@ router.post(
       if (cleanEmail && cleanEmail.includes("@")) {
         emailUser = await prisma.user.findUnique({
           where: { email: cleanEmail },
-          select: { id: true, name: true, phone: true, email: true },
+          select: { id: true, name: true, phone: true, email: true, membership: { select: { primaryGymId: true } } },
         });
       }
 
@@ -145,7 +151,7 @@ router.post(
         exists: !!matchedUser,
         phoneExists: !!phoneUser,
         emailExists: !!emailUser,
-        isOnboarded: !!(matchedUser && matchedUser.name && matchedUser.name !== "ZonoFit Member"),
+        isOnboarded: memberIsOnboarded(matchedUser),
       });
     } catch (err: any) {
       res.status(500).json({ error: "CheckUserFailed", message: err.message });
@@ -212,8 +218,7 @@ router.post(
         include: { wallet: true, membership: true },
       });
       const token = signToken({ dbUserId: user.id, phone: user.phone || undefined });
-      const realName = !!(user.name && user.name !== "ZonoFit Member" && user.name !== "Google User");
-      const isOnboarded = realName && !!user.membership?.primaryGymId;
+      const isOnboarded = memberIsOnboarded(user);
       res.json({
         token,
         user: {
@@ -362,7 +367,7 @@ router.post(
       phone: user.phone || undefined,
     });
 
-    const isOnboarded = !!(user.name && user.name !== "ZonoFit Member");
+    const isOnboarded = memberIsOnboarded(user);
 
     res.json({
       token,
@@ -479,9 +484,7 @@ router.post("/google", async (req: Request, res: Response): Promise<void> => {
 
     const token = signToken({ dbUserId: user.id });
 
-    const hasMembership = !!user.membership;
-    const hasPrimaryGym = !!(user.membership && user.membership.primaryGymId);
-    const isOnboarded = !!(user.name && user.name !== "Google User" && user.name !== "ZonoFit Member" && hasPrimaryGym);
+    const isOnboarded = memberIsOnboarded(user);
 
     res.json({
       token,

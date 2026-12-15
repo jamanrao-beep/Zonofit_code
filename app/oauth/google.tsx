@@ -3,6 +3,7 @@ import { ActivityIndicator, View } from "react-native";
 import * as Linking from "expo-linking";
 import { useRouter } from "expo-router";
 import { readGoogleIdToken, takePendingGoogleIdToken } from "@/lib/googleReturn";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 import { useAuthStore } from "@/store/useAuthStore";
 
 export default function GoogleOAuthReturn() {
@@ -34,7 +35,8 @@ export default function GoogleOAuthReturn() {
       try {
         const result = await googleSignIn(idToken);
         if (!live) return;
-        router.replace(result?.isOnboarded ? "/(tabs)" : "/(auth)/create-account");
+        if (result?.isOnboarded) router.replace("/(tabs)");
+        else openSignedInEntry(router);
         return;
       } catch {
         // The join screen can try Google again.

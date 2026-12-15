@@ -52,7 +52,7 @@ export function creditCancelRefund(creditsDeducted: number): number {
 export function isPrimaryVisitBooking(creditsDeducted: number, spendDescription?: string | null): boolean {
   if ((Math.trunc(creditsDeducted) || 0) > 0) return false;
   if (!spendDescription) return true;
-  return spendDescription.startsWith("Primary Gym Visit");
+  return spendDescription.startsWith("Primary Gym Visit") || spendDescription.startsWith("Plan visit");
 }
 
 const LEGACY_PRIMARY_GYM_PLACEHOLDERS = new Set(["primary_gym_default", "gym-being-fit"]);

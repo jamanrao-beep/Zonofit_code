@@ -140,6 +140,8 @@ type UseRow = {
     memberName: string | null;
     memberPhone: string | null;
 };
+/** Creates only the creator tables. The full schema migration is too slow to run inside this page request. */
+export declare function ensureCreatorTables(): Promise<void>;
 export declare function presentCreatorAdminRow(code: CreatorRow, uses: UseRow[], legacyUses: number): {
     id: string;
     code: string;

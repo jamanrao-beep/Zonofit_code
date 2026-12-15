@@ -22,7 +22,6 @@ const creatorCodes_1 = require("../lib/creatorCodes");
 const deleteAccount_1 = require("../lib/deleteAccount");
 const adminStats_1 = require("../lib/adminStats");
 const settings_1 = require("../services/settings");
-const ensureSchema_1 = require("../lib/ensureSchema");
 const geofence_1 = require("../lib/geofence");
 function optionalRupees(value) {
     if (value === null || value === undefined || value === "")
@@ -133,7 +132,7 @@ router.get("/dashboard", auth_1.requireAuth, requireAdmin, async (req, res) => {
         const members = (0, adminStats_1.memberWhere)();
         const paidMembers = { AND: [members, (0, adminStats_1.paidMemberWhere)()] };
         const signedUpMembers = { AND: [members, (0, adminStats_1.signedUpMemberWhere)()] };
-        const [totalMembersResult, paidUsersResult, signedUpUsersResult, activeUsersResult, activeGymsResult, totalPartnerGymsResult, newSignupsTodayResult, membershipsSoldTodayResult, gymPaymentsSoldTodayResult, walletsResult, activeWalletsCountResult, settingsResult, pendingTicketsResult, pendingPayoutsResult, pendingApplicationsResult, recentGymSignupsResult,] = await Promise.allSettled([
+        const [totalMembersResult, paidUsersResult, signedUpUsersResult, activeUsersResult, activeGymsResult, totalPartnerGymsResult, newSignupsTodayResult, membershipsSoldTodayResult, gymPaymentsSoldTodayResult, walletsResult, activeWalletsCountResult, settingsResult, pendingTicketsResult, pendingPayoutsResult, pendingApplicationsResult, pendingGymApprovalsResult, recentGymSignupsResult,] = await Promise.allSettled([
             prisma_1.default.user.count({ where: members }),
             prisma_1.default.user.count({ where: paidMembers }),
             prisma_1.default.user.count({ where: signedUpMembers }),
@@ -148,8 +147,8 @@ router.get("/dashboard", auth_1.requireAuth, requireAdmin, async (req, res) => {
                     },
                 },
             }),
-            prisma_1.default.gym.count({ where: { isVerified: true, isActive: true } }),
-            prisma_1.default.gym.count({ where: { isVerified: true } }),
+            prisma_1.default.gym.count({ where: { isActive: true, isVerified: true } }),
+            prisma_1.default.gym.count({ where: { isActive: true } }),
             prisma_1.default.user.count({ where: { ...members, createdAt: { gte: today } } }),
             prisma_1.default.paymentOrder.count({
                 where: {
@@ -176,12 +175,39 @@ router.get("/dashboard", auth_1.requireAuth, requireAdmin, async (req, res) => {
             prisma_1.default.supportTicket.count({ where: { status: "OPEN" } }),
             prisma_1.default.gymPayout.count({ where: { status: "PENDING" } }),
             prisma_1.default.gymApplication.count({ where: { status: "PENDING" } }),
+            prisma_1.default.membership.count({ where: { gymApprovalStatus: "PENDING" } }),
             prisma_1.default.gym.findMany({
                 orderBy: { createdAt: "desc" },
                 take: 5,
                 select: { id: true, name: true, city: true, isVerified: true },
             }),
         ]);
+        const counted = {
+            totalUsers: totalMembersResult,
+            paidUsers: paidUsersResult,
+            signedUpUsers: signedUpUsersResult,
+            activeUsers: activeUsersResult,
+            activeGyms: activeGymsResult,
+            totalPartnerGyms: totalPartnerGymsResult,
+            newSignupsToday: newSignupsTodayResult,
+            pendingTickets: pendingTicketsResult,
+            pendingPayouts: pendingPayoutsResult,
+            pendingApplications: pendingApplicationsResult,
+            pendingGymApprovals: pendingGymApprovalsResult,
+        };
+        const unavailable = Object.entries(counted)
+            .filter(([, result]) => result.status !== "fulfilled")
+            .map(([key]) => key);
+        for (const [key, result] of Object.entries(counted)) {
+            if (result.status === "rejected") {
+                console.error("[admin/dashboard]", key, result.reason);
+            }
+        }
+        if (membershipsSoldTodayResult.status !== "fulfilled" && gymPaymentsSoldTodayResult.status !== "fulfilled") {
+            unavailable.push("membershipsSoldToday");
+        }
+        if (walletsResult.status !== "fulfilled")
+            unavailable.push("creditsCirculated");
         const totalUsers = (0, adminStats_1.settledCount)(totalMembersResult);
         const paidUsers = (0, adminStats_1.settledCount)(paidUsersResult);
         const signedUpUsers = (0, adminStats_1.settledCount)(signedUpUsersResult);
@@ -226,6 +252,8 @@ router.get("/dashboard", auth_1.requireAuth, requireAdmin, async (req, res) => {
             pendingTickets: (0, adminStats_1.settledCount)(pendingTicketsResult),
             pendingPayouts: (0, adminStats_1.settledCount)(pendingPayoutsResult),
             pendingApplications: (0, adminStats_1.settledCount)(pendingApplicationsResult),
+            pendingGymApprovals: (0, adminStats_1.settledCount)(pendingGymApprovalsResult),
+            unavailable,
         });
     }
     catch (err) {
@@ -1365,18 +1393,13 @@ router.get("/creators", auth_1.requireAuth, requireAdmin, async (_req, res) => {
         res.json({ creators });
     }
     catch (err) {
-        try {
-            await (0, ensureSchema_1.ensureSchema)();
-            const creators = await (0, creatorCodes_1.listCreatorsForAdmin)();
-            res.json({ creators });
-        }
-        catch (retryErr) {
-            console.error("[admin/creators]", retryErr);
-            res.status(500).json({
-                error: "ServerError",
-                message: retryErr?.message || err?.message || "Could not load creator codes.",
-            });
-        }
+        console.error("[admin/creators]", err);
+        if (res.headersSent)
+            return;
+        res.status(500).json({
+            error: "ServerError",
+            message: "Could not load creator codes.",
+        });
     }
 });
 // ─── POST /api/admin/creators ───────────────────────────────────────────────
@@ -1407,7 +1430,7 @@ router.post("/creators", auth_1.requireAuth, requireAdmin, async (req, res) => {
     catch (err) {
         if (!err.statusCode) {
             try {
-                await (0, ensureSchema_1.ensureSchema)();
+                await (0, creatorCodes_1.ensureCreatorTables)();
                 const name = typeof req.body?.name === "string" ? req.body.name : "";
                 const code = typeof req.body?.code === "string" ? req.body.code : "";
                 const city = typeof req.body?.city === "string" ? req.body.city : "";
@@ -1794,6 +1817,36 @@ router.get("/memberships", auth_1.requireAuth, requireAdmin, async (req, res) =>
             orderBy: { createdAt: "desc" }
         });
         res.json({ memberships });
+    }
+    catch (err) {
+        res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
+// ─── PUT /api/admin/memberships/:id/approval ─────────────────────────────────
+router.put("/memberships/:id/approval", auth_1.requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const membershipId = req.params.id;
+        const nextStatus = req.body?.gymApprovalStatus === "PENDING" ? "PENDING" : "APPROVED";
+        const membership = await prisma_1.default.membership.update({
+            where: { id: membershipId },
+            data: {
+                gymApprovalStatus: nextStatus,
+                gymApprovedAt: nextStatus === "APPROVED" ? new Date() : null,
+            },
+            include: {
+                user: { select: { id: true, name: true } },
+                primaryGym: { select: { id: true, name: true } },
+            },
+        });
+        await prisma_1.default.adminAuditLog.create({
+            data: {
+                adminId: req.dbUserId,
+                actionType: "UPDATE_GYM_APPROVAL",
+                targetId: membership.id,
+                details: `Set gym approval to ${nextStatus} for ${membership.user?.name || membership.userId}`,
+            },
+        });
+        res.json({ membership });
     }
     catch (err) {
         res.status(500).json({ error: "ServerError", message: err.message });

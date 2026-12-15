@@ -17,6 +17,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 import { useAuthStore } from "@/store/useAuthStore";
 import { ackWork } from "@/lib/tapAck";
 import { apiFetch } from "@/lib/api";
@@ -238,7 +239,7 @@ export default function ProfileDetailsScreen() {
           dob: dob.trim(),
           email: trimmedEmail,
         });
-        router.replace("/onboarding/select-city");
+        openSignedInEntry(router);
       } catch (e: any) {
         Alert.alert("Error", e?.message || "Failed to save profile. Please try again.");
       }

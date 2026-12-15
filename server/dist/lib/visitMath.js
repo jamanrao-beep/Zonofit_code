@@ -54,7 +54,7 @@ function isPrimaryVisitBooking(creditsDeducted, spendDescription) {
         return false;
     if (!spendDescription)
         return true;
-    return spendDescription.startsWith("Primary Gym Visit");
+    return spendDescription.startsWith("Primary Gym Visit") || spendDescription.startsWith("Plan visit");
 }
 const LEGACY_PRIMARY_GYM_PLACEHOLDERS = new Set(["primary_gym_default", "gym-being-fit"]);
 /**

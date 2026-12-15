@@ -88,6 +88,12 @@ async function saveSignedInSession(
 ) {
   if (isOnboarded) {
     await SecureStore.setItemAsync(ONBOARDED_KEY, "true");
+  } else {
+    try {
+      await SecureStore.deleteItemAsync(ONBOARDED_KEY);
+    } catch {
+      // No stale flag to clear.
+    }
   }
   await SecureStore.setItemAsync(TOKEN_KEY, authToken);
   await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(authUser));
@@ -148,13 +154,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           }
 
           const isDefaultName = (n?: string) => !n || n === "Google User" || n === "ZonoFit Member";
+          const hasFinishedSetup = (person: { username?: string; primaryGym?: string | null }) =>
+            !!person.primaryGym && !!person.username && !isDefaultName(person.username);
+
+          // A name alone is not a membership. The flag is only kept when a primary gym is saved with it.
+          if (storedOnboardedFlag === "true" && !cachedUser.primaryGym) {
+            await SecureStore.deleteItemAsync(ONBOARDED_KEY);
+          }
+          try {
+            const { loadOnboardingDraft } = require("@/lib/onboardingDraft");
+            await loadOnboardingDraft();
+          } catch {
+            // Resume still falls back to the city screen.
+          }
 
           // Immediate local hydration so splash and routing immediately know user is logged in
-          const cachedIsOnboarded = storedOnboardedFlag === "true" || !!(
-            cachedUser.primaryGym &&
-            cachedUser.username &&
-            !isDefaultName(cachedUser.username)
-          );
+          const cachedIsOnboarded = hasFinishedSetup(cachedUser);
           set({
             user: cachedUser,
             token,
@@ -186,14 +201,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             plan: freshData.membership?.plan || freshData.membership?.planName || cachedUser.plan,
           };
 
-          const userIsOnboarded = storedOnboardedFlag === "true" || !!(
-            freshUser.primaryGym &&
-            freshUser.username &&
-            !isDefaultName(freshUser.username)
-          );
+          const userIsOnboarded = hasFinishedSetup(freshUser);
 
           if (userIsOnboarded) {
             await SecureStore.setItemAsync(ONBOARDED_KEY, "true");
+          } else {
+            try {
+              await SecureStore.deleteItemAsync(ONBOARDED_KEY);
+            } catch {
+              // Flag was already absent.
+            }
           }
 
           // If cachedUser had real name but server had default name, sync to server in background
@@ -207,6 +224,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
           await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(freshUser));
           set({ user: freshUser, token, isSignedIn: true, isOnboarded: userIsOnboarded, isLoaded: true });
+          try {
+            const { loadOnboardingDraft } = require("@/lib/onboardingDraft");
+            await loadOnboardingDraft();
+          } catch {
+            // The city screen is the fallback.
+          }
         } catch (err: any) {
           const isAuthError = err.status === 401 || (err.message && (
             err.message.toLowerCase().includes("invalid or expired session token") ||
@@ -218,12 +241,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             set({ isLoaded: true });
           } else {
             // Offline/Network issue: allow offline cached session
-            const cachedIsOnboarded = storedOnboardedFlag === "true" || !!(
-              cachedUser.primaryGym &&
-              cachedUser.username &&
-              !isDefaultName(cachedUser.username)
-            );
-            set({ user: cachedUser, token, isSignedIn: true, isOnboarded: cachedIsOnboarded, isLoaded: true });
+            set({ user: cachedUser, token, isSignedIn: true, isOnboarded: hasFinishedSetup(cachedUser), isLoaded: true });
           }
         }
       } else {
@@ -508,6 +526,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       useCreditsStore.getState().fetchWallet(token, { force: true }).catch(() => {});
 
       await useGuestStore.getState().convertGuest();
+      try {
+        const { clearOnboardingDraft } = require("@/lib/onboardingDraft");
+        await clearOnboardingDraft();
+      } catch {
+        // The membership itself is the resume point now.
+      }
       const pendingRenewal = membership?.pendingRenewal || null;
       return {
         orderId: order?.directAccepted ? undefined : order?.orderId || order?.razorpayOrderId || undefined,
@@ -625,8 +649,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
         if (data.token) {
           authToken = data.token;
-          const storedOnboardedFlag = await SecureStore.getItemAsync(ONBOARDED_KEY);
-          isOnboarded = data.isOnboarded || storedOnboardedFlag === "true" || false;
+          isOnboarded = Boolean(data.isOnboarded);
           authUser = {
             id: data.user?.id || "usr_" + Date.now(),
             username: data.user?.username || name,
@@ -691,6 +714,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {}
     try {
       await SecureStore.deleteItemAsync(ONBOARDED_KEY);
+    } catch {}
+    try {
+      const { clearOnboardingDraft } = require("@/lib/onboardingDraft");
+      await clearOnboardingDraft();
     } catch {}
     try {
       // Lazy load to prevent circular dependencies

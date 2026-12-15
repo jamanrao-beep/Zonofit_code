@@ -52,6 +52,7 @@ test("credit cancel refund is the amount paid minus 2 and never negative", () =>
 
 test("only a plan-visit ledger row counts as a compulsory booking", () => {
   assert.equal(isPrimaryVisitBooking(0, "Primary Gym Visit booked at Iron"), true);
+  assert.equal(isPrimaryVisitBooking(0, "Plan visit booked at Iron (Cost: 0 credits). Remaining: 9"), true);
   assert.equal(isPrimaryVisitBooking(0, "Visit booked at Iron on 5 Dec"), false);
   assert.equal(isPrimaryVisitBooking(8, "Primary Gym Visit booked at Iron"), false);
   assert.equal(isPrimaryVisitBooking(0, null), true);

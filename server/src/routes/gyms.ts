@@ -980,15 +980,20 @@ router.get(
       });
 
       // Recent Check-ins. The visit hour is timeSlot. The clock time is staff confirmation, in India time.
-      // Auto-correct any unverified bookings marked as completed to NO_SHOW
-      await prisma.booking.updateMany({
-        where: {
-          gymId: { in: gymIds },
-          status: "COMPLETED",
-          checkIn: { verifiedAt: null },
-        },
-        data: { status: "NO_SHOW" },
-      });
+      // Auto-correct any unverified bookings marked as completed to NO_SHOW.
+      // A failure here must not blank the rest of the dashboard.
+      try {
+        await prisma.booking.updateMany({
+          where: {
+            gymId: { in: gymIds },
+            status: "COMPLETED",
+            checkIn: { verifiedAt: null },
+          },
+          data: { status: "NO_SHOW" },
+        });
+      } catch (err) {
+        console.error("[gym dashboard] Could not mark unverified visits as missed", err);
+      }
 
       // Recent Check-ins: ONLY verified check-ins confirmed by desk staff
       const recentCheckins = await prisma.booking.findMany({
@@ -1278,10 +1283,6 @@ router.get(
       for (const b of bookings) {
         if (!b.user) continue;
         const userMem = (b.user as any).membership;
-        // Strictly exclude users who explicitly purchased their primary membership at a different gym
-        if (userMem?.primaryGymId && !gymIds.includes(userMem.primaryGymId)) {
-          continue;
-        }
 
         if (!memberMap[b.userId]) {
           const name = b.user.name?.trim() || b.user.email?.split("@")[0] || "Member";
@@ -1517,8 +1518,11 @@ router.get(
         payouts: payouts.map(p => ({
           id: p.id,
           period: `${formatKolkata(new Date(p.periodStart), { day: "numeric", month: "short", year: "numeric" })} - ${formatKolkata(new Date(p.periodEnd), { day: "numeric", month: "short", year: "numeric" })}`,
-          amount: `₹${p.amountPaise / 100}`,
-          status: p.status,
+          amount: `₹${(p.amountPaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+          kind: p.payoutType === "EXTRA_VISITS" ? "Extra visit" : "Plan visits",
+          visits: p.visitCount,
+          note: p.description || "",
+          status: p.status === "PAID" ? "PAID" : "PENDING",
           date: p.payoutDate ? formatKolkata(new Date(p.payoutDate), { day: "numeric", month: "short", year: "numeric" }) : "Pending"
         }))
       });

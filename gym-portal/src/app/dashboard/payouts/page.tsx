@@ -11,6 +11,7 @@ export default function PayoutsPage() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [requesting, setRequesting] = useState(false);
 
   const fetchPayouts = async (branchId = selectedBranchId) => {
@@ -21,12 +22,17 @@ export default function PayoutsPage() {
       const res = await fetch(`/api/gyms/analytics/payouts${qs}`, {
         headers: { "Authorization": `Bearer ${token}` }
       });
-      const result = await res.json();
+      const text = await res.text();
+      const result = text.trim() ? JSON.parse(text) : {};
+      if (!res.ok) throw new Error(result.message || "Could not load payouts.");
+      setLoadError("");
       setData(result);
       if (Array.isArray(result.branches)) setBranches(result.branches);
       if (typeof result.selectedGymId === "string") setSelectedBranchId(result.selectedGymId);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to fetch payouts", err);
+      setData(null);
+      setLoadError(err?.message || "Could not load payouts.");
     } finally {
       setLoading(false);
     }
@@ -109,6 +115,12 @@ export default function PayoutsPage() {
         </div>
 
         {/* Overview Cards */}
+        {loadError ? (
+          <div className="mb-6 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+            {loadError}
+          </div>
+        ) : null}
+
         {loading ? (
           <div className="text-center py-12 text-gray-400 font-medium">Loading Payouts Data...</div>
         ) : (
@@ -149,7 +161,10 @@ export default function PayoutsPage() {
                   </div>
                   <div className="flex items-center justify-between text-sm bg-gray-50 rounded-xl px-3 py-2.5">
                     <span className="text-xs text-gray-500">{payout.date}</span>
-                    <span className="font-black text-black text-base">{payout.amount}</span>
+                    <span className="text-right">
+                      <span className="font-black text-black text-base block">{payout.amount}</span>
+                      {payout.kind ? <span className="text-[11px] text-gray-500">{payout.kind}{payout.visits ? ` · ${payout.visits}` : ""}</span> : null}
+                    </span>
                   </div>
                   <InvoiceActions kind="payout" id={payout.id} />
                 </div>
@@ -180,7 +195,12 @@ export default function PayoutsPage() {
                       <tr key={payout.id} className="hover:bg-gray-50/50 transition-colors">
                         <td className="py-4 px-5 font-mono text-xs text-gray-600 whitespace-nowrap">{payout.id.slice(0, 12)}</td>
                         <td className="py-4 px-5 text-sm font-medium text-black whitespace-nowrap">{payout.period}</td>
-                        <td className="py-4 px-5 font-bold text-black whitespace-nowrap">{payout.amount}</td>
+                        <td className="py-4 px-5 whitespace-nowrap">
+                          <div className="font-bold text-black">{payout.amount}</div>
+                          {payout.kind ? (
+                            <div className="text-[11px] text-gray-500">{payout.kind}{payout.visits ? ` · ${payout.visits} visit${payout.visits === 1 ? "" : "s"}` : ""}</div>
+                          ) : null}
+                        </td>
                         <td className="py-4 px-5 whitespace-nowrap">
                           <span className={`inline-block px-3 py-1 text-xs font-bold rounded-full ${payout.status === 'PAID' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                             {payout.status}

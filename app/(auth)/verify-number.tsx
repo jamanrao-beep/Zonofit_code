@@ -17,6 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { ZonoNoticeMark } from "@/components/ZonoNoticeMark";
 import { requestGoogleIdToken } from "@/lib/googleAuth";
 import { ackPush, ackReplace } from "@/lib/tapAck";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
 
@@ -50,7 +51,7 @@ export default function VerifyNumberScreen() {
   const [guestBusy, setGuestBusy] = useState(false);
   const [doneTitle, setDoneTitle] = useState("You're signed in");
   const [doneSub, setDoneSub] = useState("Taking you to gyms near you.");
-  const [nextHref, setNextHref] = useState<"/(tabs)" | "/(auth)/create-account">("/(tabs)");
+  const [nextHref, setNextHref] = useState<"/(tabs)" | "resume">("/(tabs)");
   const [focus, setFocus] = useState<string | null>(null);
 
   const boxRefs = useRef<Array<TextInput | null>>([null, null, null, null]);
@@ -92,8 +93,8 @@ export default function VerifyNumberScreen() {
 
   const openSignedIn = (isOnboarded: boolean) => {
     setDoneTitle("You're signed in");
-    setDoneSub(isOnboarded ? "Taking you to gyms near you." : "Next: finish your account.");
-    setNextHref(isOnboarded ? "/(tabs)" : "/(auth)/create-account");
+    setDoneSub(isOnboarded ? "Taking you to gyms near you." : "Next: continue where you left off.");
+    setNextHref(isOnboarded ? "/(tabs)" : "resume");
     setStep("done");
   };
 
@@ -230,6 +231,10 @@ export default function VerifyNumberScreen() {
   const finish = () => {
     if (leaving.current) return;
     leaving.current = true;
+    if (nextHref === "resume") {
+      openSignedInEntry(router);
+      return;
+    }
     router.replace(nextHref);
   };
 

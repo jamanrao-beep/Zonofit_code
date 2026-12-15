@@ -15,6 +15,16 @@ function inr(n: number) {
   return Number(n || 0).toLocaleString("en-IN");
 }
 
+async function readApi(res: Response): Promise<Record<string, unknown> | null> {
+  const text = await res.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 export default function AdminDashboardPage() {
   const [data, setData] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
@@ -33,14 +43,19 @@ export default function AdminDashboardPage() {
       fetch("/api/admin/dashboard", { headers }).catch(() => null),
       fetch("/api/admin/audit-logs", { headers }).catch(() => null),
     ]);
-    const dash = dashRes ? await dashRes.json().catch(() => null) : null;
-    const audit = auditRes ? await auditRes.json().catch(() => null) : null;
-    if (!dashRes || !dashRes.ok) {
-      setLoadError(dash?.message || "Could not load dashboard numbers.");
+    const dash = dashRes ? await readApi(dashRes) : null;
+    const audit = auditRes ? await readApi(auditRes) : null;
+    if (!dashRes || !dashRes.ok || !dash || dash.error) {
+      setLoadError(
+        typeof dash?.message === "string" && dash.message
+          ? dash.message
+          : "Dashboard numbers did not come back. Try again."
+      );
+      setData(null);
     } else {
       setLoadError("");
+      setData(dash);
     }
-    setData(dash && !dash.error ? dash : null);
     setLogs(Array.isArray(audit?.logs) ? audit.logs.slice(0, 4) : []);
   }, []);
 
@@ -52,8 +67,11 @@ export default function AdminDashboardPage() {
     return <div className="p-4 text-[#66756B] sm:p-8">Loading dashboard...</div>;
   }
 
+  const unavailable = new Set<string>(Array.isArray(data?.unavailable) ? data.unavailable : []);
+  const shown = (key: string, value: unknown) => (!data || unavailable.has(key) ? "—" : Number(value) || 0);
   const economy = data?.economy || {};
-  const credits = Number(economy.creditsCirculated ?? data?.creditsCirculated) || 0;
+  const creditsKnown = Boolean(data) && !unavailable.has("creditsCirculated");
+  const credits = creditsKnown ? Number(economy.creditsCirculated ?? data?.creditsCirculated) || 0 : 0;
   const creditPurchasePrice = Number(data?.creditPurchasePrice) || 10;
   const creditConversionValue = Number(data?.creditConversionValue) || 8;
   const creditsFitnessValueInr = Number(economy.creditsFitnessValueInr ?? credits * creditPurchasePrice) || 0;
@@ -104,31 +122,38 @@ export default function AdminDashboardPage() {
     {
       href: "/dashboard/gyms",
       label: "Gym applications",
-      count: Number(data?.pendingApplications) || 0,
+      count: shown("pendingApplications", data?.pendingApplications),
       icon: Dumbbell,
     },
     {
       href: "/dashboard/support",
       label: "Open support tickets",
-      count: Number(data?.pendingTickets) || 0,
+      count: shown("pendingTickets", data?.pendingTickets),
       icon: LifeBuoy,
     },
     {
       href: "/dashboard/finance",
       label: "Payouts waiting",
-      count: Number(data?.pendingPayouts) || 0,
+      count: shown("pendingPayouts", data?.pendingPayouts),
       icon: BadgeDollarSign,
+    },
+    {
+      href: "/dashboard/memberships",
+      label: "Members waiting for gym approval",
+      count: shown("pendingGymApprovals", data?.pendingGymApprovals),
+      icon: ShieldCheck,
     },
   ];
 
   const stats: [string, string | number, string][] = [
-    ["Members", data?.totalUsers ?? 0, `${data?.paidUsers ?? 0} paid`],
-    ["Signed up only", data?.signedUpUsers ?? 0, "no paid plan yet"],
-    ["Active (30d)", data?.activeUsers ?? 0, "worked out"],
-    ["Partner gyms", data?.totalPartnerGyms ?? 0, `${data?.activeGyms ?? 0} live`],
-    ["Signups today", data?.newSignupsToday ?? 0, "new member accounts"],
-    ["Memberships today", data?.membershipsSoldToday ?? 0, "paid plans"],
+    ["Members", shown("totalUsers", data?.totalUsers), unavailable.has("paidUsers") ? "paid count unavailable" : `${shown("paidUsers", data?.paidUsers)} paid`],
+    ["Signed up only", shown("signedUpUsers", data?.signedUpUsers), "no paid plan yet"],
+    ["Active (30d)", shown("activeUsers", data?.activeUsers), "worked out"],
+    ["Partner gyms", shown("totalPartnerGyms", data?.totalPartnerGyms), unavailable.has("activeGyms") ? "live count unavailable" : `${shown("activeGyms", data?.activeGyms)} verified`],
+    ["Signups today", shown("newSignupsToday", data?.newSignupsToday), "new member accounts"],
+    ["Memberships today", shown("membershipsSoldToday", data?.membershipsSoldToday), "paid plans"],
   ];
+  const attentionClear = Boolean(data) && attention.every((item) => item.count === 0);
 
   return (
     <div className="mx-auto w-full max-w-[1280px] min-w-0 p-4 sm:p-8">
@@ -136,7 +161,24 @@ export default function AdminDashboardPage() {
         <h1 className="text-[26px] leading-tight text-[#0F2417] min-[900px]:text-[32px]">{greeting()}</h1>
         <p className="mt-1.5 text-[#66756B]">Here is what needs you today.</p>
         {loadError ? (
-          <p className="mt-3 rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-800">{loadError}</p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+            <p>{loadError}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                loadDashboard().finally(() => setLoading(false));
+              }}
+              className="rounded-lg bg-white px-3 py-1.5 font-bold text-red-800"
+            >
+              Try again
+            </button>
+          </div>
+        ) : null}
+        {unavailable.size > 0 ? (
+          <p className="mt-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
+            Some counts could not be loaded. Those show as —.
+          </p>
         ) : null}
       </div>
 
@@ -145,7 +187,8 @@ export default function AdminDashboardPage() {
         style={{ background: "linear-gradient(160deg, #2B8A4B, #1F7A3F 65%)" }}
       >
         <div className="pointer-events-none absolute -right-14 -top-14 h-48 w-48 rounded-full bg-white/10" />
-        <h2 className="relative mb-3 text-[22px]">Needs your attention</h2>
+        <h2 className="relative mb-1 text-[22px]">{attentionClear ? "All clear" : "Needs your attention"}</h2>
+        {attentionClear ? <p className="relative mb-3 text-sm text-white/85">Nothing is waiting on you.</p> : null}
         {attention.map((item) => {
           const Icon = item.icon;
           return (
@@ -178,7 +221,7 @@ export default function AdminDashboardPage() {
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <span className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-[#66756B]">Credits in circulation</span>
-              <b className="zf-num mt-1 block text-4xl leading-none">{inr(credits)}</b>
+              <b className="zf-num mt-1 block text-4xl leading-none">{creditsKnown ? inr(credits) : "—"}</b>
               <small className="mt-1.5 block text-[#66756B]">
                 ₹{inr(creditsFitnessValueInr)} fitness value (₹{creditPurchasePrice}/cr) · ₹{inr(creditsCashValueInr)} cash eq.
                 {walletsCount > 0 ? ` · ${inr(walletsCount)} wallets` : ""}
@@ -244,7 +287,9 @@ export default function AdminDashboardPage() {
           <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-[#FFF4D9] px-4 py-3 text-sm font-medium text-[#8A5A00]">
             <ShieldCheck size={18} className="mt-0.5 shrink-0" />
             <span>
-              Credits are unspent member liabilities (membership grants + purchases minus visit spends, conversions &amp; expiries). {inr(credits)} credits in circulation equals up to ₹{inr(creditsFitnessValueInr)} in gym visits.
+              {creditsKnown
+                ? `${inr(credits)} unspent credits can cover up to ₹${inr(creditsFitnessValueInr)} of gym visits.`
+                : "Credit circulation could not be loaded."}
             </span>
           </div>
         </div>
@@ -264,9 +309,11 @@ export default function AdminDashboardPage() {
                 <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#E9F0FB] text-[#2B5FB3]">
                   <ShieldCheck size={18} />
                 </div>
-                <div className="min-w-0">
-                  <b className="block font-semibold">{log.details || log.actionType || "Admin action"}</b>
-                  <small className="text-[#66756B]">
+                <div className="min-w-0 flex-1">
+                  <b className="block break-words font-semibold leading-snug" title={log.details || log.actionType || "Admin action"}>
+                    {log.details || log.actionType || "Admin action"}
+                  </b>
+                  <small className="mt-0.5 block break-words text-[#66756B]">
                     {log.actionType || "Admin"} · {log.createdAt ? new Date(log.createdAt).toLocaleString("en-IN") : ""}
                   </small>
                 </div>

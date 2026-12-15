@@ -151,17 +151,9 @@ router.post("/", auth_1.requireAuth, [
             finalCreditCost = Math.max(0, finalCreditCost - discountCredits);
             appliedCouponId = coupon.id;
         }
-        // 4. Check wallet balance or primary visits
-        let isPrimaryVisit = false;
-        if (membership.primaryGymId === gym.id && membership.primaryGymVisits > 0) {
-            isPrimaryVisit = true;
-        }
-        // Enforce Udaipur restriction:
-        // In Udaipur, local visits are restricted strictly to the user's designated Primary Gym.
-        const isUdaipurGym = (gym.city || "").toLowerCase().trim() === "udaipur";
-        if (isUdaipurGym && membership.primaryGymId && membership.primaryGymId !== gym.id) {
-            throw (0, errorHandler_1.createError)("Local visits in Udaipur are restricted to your designated Primary Gym. Network credits can only be used in other partner cities (e.g. Delhi NCR, Mumbai, Jaipur) when traveling.", 403, "RestrictedCityGym");
-        }
+        // 4. A plan visit is used first, at any gym. Credits start only after those visits are gone.
+        const isPlanVisit = membership.primaryGymVisits > 0;
+        const paysHostingGym = isPlanVisit && membership.primaryGymId !== gym.id;
         let wallet = await tx.creditWallet.findUnique({
             where: { userId: req.dbUserId },
         });
@@ -175,7 +167,7 @@ router.post("/", auth_1.requireAuth, [
                 },
             });
         }
-        if (!isPrimaryVisit && wallet.balance < finalCreditCost) {
+        if (!isPlanVisit && wallet.balance < finalCreditCost) {
             throw (0, errorHandler_1.createError)(`Insufficient credits. You need ${finalCreditCost} credits to book this visit, but you have ${wallet.balance}.`, 400, "InsufficientCredits");
         }
         // 4. Check for duplicate booking (same user, same gym, same date)
@@ -234,12 +226,11 @@ router.post("/", auth_1.requireAuth, [
         // 7. Atomically deduct credits (or primary visits)
         let updatedWallet = wallet;
         let primaryRemainingAfter = null;
-        if (isPrimaryVisit) {
+        if (isPlanVisit) {
             const claimed = await tx.membership.updateMany({
                 where: {
                     id: membership.id,
                     status: "ACTIVE",
-                    primaryGymId: gym.id,
                     primaryGymVisits: { gt: 0 },
                 },
                 data: { primaryGymVisits: { decrement: 1 } },
@@ -257,46 +248,12 @@ router.post("/", auth_1.requireAuth, [
                     completedVisits: (0, visitMath_1.completedFromRemaining)(fresh.primaryGymVisits, fresh.mandatoryVisits, fresh.cycleNumber),
                 },
             });
+            if (paysHostingGym)
+                await recordExtraVisitPayout(tx, gym);
         }
         else {
             updatedWallet = await (0, wallet_1.decrementCredits)(tx, req.dbUserId, finalCreditCost);
-            // Extra visits (11th visit onwards at primary gym or credit visit at partner gym):
-            // Automatically surface under Pending Payments for the gym in the Financial Center!
-            const extraVisitPayoutPaise = Math.round((0, gymCommercial_1.visitPayoutInr)(gym) * 100);
-            if (extraVisitPayoutPaise > 0) {
-                const pendingExtraPayout = await tx.gymPayout.findFirst({
-                    where: {
-                        gymId: gym.id,
-                        status: "PENDING",
-                        payoutType: "EXTRA_VISITS",
-                    },
-                });
-                if (pendingExtraPayout) {
-                    await tx.gymPayout.update({
-                        where: { id: pendingExtraPayout.id },
-                        data: {
-                            amountPaise: { increment: extraVisitPayoutPaise },
-                            visitCount: { increment: 1 },
-                            periodEnd: new Date(),
-                            description: `Extra visits (${pendingExtraPayout.visitCount + 1} visits: 11th+ / credit visits) at ${gym.name}`,
-                        },
-                    });
-                }
-                else {
-                    await tx.gymPayout.create({
-                        data: {
-                            gymId: gym.id,
-                            payoutType: "EXTRA_VISITS",
-                            visitCount: 1,
-                            amountPaise: extraVisitPayoutPaise,
-                            status: "PENDING",
-                            periodStart: new Date(),
-                            periodEnd: new Date(),
-                            description: `Extra visits (11th+ / credit visits) at ${gym.name}`,
-                        },
-                    });
-                }
-            }
+            await recordExtraVisitPayout(tx, gym);
         }
         // 8. Compute gym sequential token number
         const lastBookingAtGym = await tx.booking.findFirst({
@@ -314,13 +271,13 @@ router.post("/", auth_1.requireAuth, [
                 visitDate: visitDateObj,
                 timeSlot: storedTimeSlot,
                 status: "CONFIRMED",
-                creditsDeducted: isPrimaryVisit ? 0 : finalCreditCost,
+                creditsDeducted: isPlanVisit ? 0 : finalCreditCost,
                 passCode,
                 tokenNumber,
             },
         });
         // 9. Mark coupon as used if applied
-        if (appliedCouponId && !isPrimaryVisit) {
+        if (appliedCouponId && !isPlanVisit) {
             await tx.marketingCoupon.update({
                 where: { id: appliedCouponId },
                 data: { usageCount: { increment: 1 } }
@@ -352,10 +309,10 @@ router.post("/", auth_1.requireAuth, [
                 userId: req.dbUserId,
                 walletId: wallet.id,
                 type: "VISIT_SPEND",
-                amount: isPrimaryVisit ? 0 : -finalCreditCost,
+                amount: isPlanVisit ? 0 : -finalCreditCost,
                 balanceAfter: updatedWallet.balance,
-                description: isPrimaryVisit
-                    ? `Primary Gym Visit booked at ${gym.name} (Cost: 0 credits). Remaining: ${primaryRemainingAfter ?? Math.max(0, membership.primaryGymVisits - 1)}`
+                description: isPlanVisit
+                    ? `Plan visit booked at ${gym.name} (Cost: 0 credits). Remaining: ${primaryRemainingAfter ?? Math.max(0, membership.primaryGymVisits - 1)}${paysHostingGym ? " Partner payout recorded." : ""}`
                     : `Visit booked at ${gym.name} on ${formattedVisitDate}`,
                 bookingId: booking.id,
             },
@@ -594,6 +551,42 @@ router.get("/today", auth_1.requireAuth, async (req, res) => {
     }
     res.json({ booking: effectiveBooking });
 });
+async function recordExtraVisitPayout(tx, gym) {
+    const extraVisitPayoutPaise = Math.round((0, gymCommercial_1.visitPayoutInr)(gym) * 100);
+    if (extraVisitPayoutPaise <= 0)
+        return;
+    const pendingExtraPayout = await tx.gymPayout.findFirst({
+        where: {
+            gymId: gym.id,
+            status: "PENDING",
+            payoutType: "EXTRA_VISITS",
+        },
+    });
+    if (pendingExtraPayout) {
+        await tx.gymPayout.update({
+            where: { id: pendingExtraPayout.id },
+            data: {
+                amountPaise: { increment: extraVisitPayoutPaise },
+                visitCount: { increment: 1 },
+                periodEnd: new Date(),
+                description: `Extra visits (${pendingExtraPayout.visitCount + 1} visits: 11th+ / credit visits) at ${gym.name}`,
+            },
+        });
+        return;
+    }
+    await tx.gymPayout.create({
+        data: {
+            gymId: gym.id,
+            payoutType: "EXTRA_VISITS",
+            visitCount: 1,
+            amountPaise: extraVisitPayoutPaise,
+            status: "PENDING",
+            periodStart: new Date(),
+            periodEnd: new Date(),
+            description: `Extra visits (11th+ / credit visits) at ${gym.name}`,
+        },
+    });
+}
 async function reverseOneExtraVisit(tx, gymId, gym) {
     const extraVisitPayoutPaise = Math.round((0, gymCommercial_1.visitPayoutInr)(gym) * 100);
     const pending = await tx.gymPayout.findFirst({
@@ -743,10 +736,13 @@ const cancelBookingHandler = async (req, res) => {
             const wasPrimaryVisit = originalTx
                 ? (0, visitMath_1.isPrimaryVisitBooking)(booking.creditsDeducted, originalTx.description)
                 : Boolean(membership && membership.primaryGymId === booking.gymId);
+            const hostedOnPlanVisit = Boolean(originalTx?.description?.includes("Partner payout recorded."));
             const updatedWallet = await (0, wallet_1.decrementCredits)(tx, req.dbUserId, 2);
             newBalance = updatedWallet.balance;
             if (wasPrimaryVisit && membership) {
                 await restoreOnePlanVisit(tx, membership.id);
+                if (hostedOnPlanVisit)
+                    await reverseOneExtraVisit(tx, booking.gymId, booking.gym);
             }
             else if (!wasPrimaryVisit) {
                 await reverseOneExtraVisit(tx, booking.gymId, booking.gym);
@@ -829,8 +825,11 @@ async function applyCashCancellationInTx(tx, userId, bookingId, paymentReference
     const wasPrimaryVisit = originalTx
         ? (0, visitMath_1.isPrimaryVisitBooking)(booking.creditsDeducted, originalTx.description)
         : Boolean(membership && membership.primaryGymId === booking.gymId);
+    const hostedOnPlanVisit = Boolean(originalTx?.description?.includes("Partner payout recorded."));
     if (wasPrimaryVisit && membership) {
         await restoreOnePlanVisit(tx, membership.id);
+        if (hostedOnPlanVisit)
+            await reverseOneExtraVisit(tx, booking.gymId, booking.gym);
     }
     else if (!wasPrimaryVisit) {
         await reverseOneExtraVisit(tx, booking.gymId, booking.gym);

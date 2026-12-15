@@ -81,7 +81,7 @@ export default function PartnerGymsScreen() {
   const { bookingStatus } = useBookingStore();
   const { credits, cashBalance, membershipInfo } = useCreditsStore();
   const { isGuest, selectedGymId, selectedGymName, selectGym, endGuestSession } = useGuestStore();
-  const { token, user } = useAuthStore();
+  const { token } = useAuthStore();
   const { visitsRemaining } = useUserStore();
 
   const [gyms, setGyms] = useState<Gym[]>([]);
@@ -98,7 +98,6 @@ export default function PartnerGymsScreen() {
 
   const openGym = (gym: { id: string; name: string; image?: string; address?: string; membershipPrice?: number; city?: string }) => {
     if (openingLock.current) return;
-    const isRestricted = Boolean(isUdaipur && !isGuest && (!primaryGym || gym.id !== primaryGym.id));
     const started = ackRoute("Opening…", () => {
       router.push({
         pathname: `/gym/${gym.id}`,
@@ -108,7 +107,6 @@ export default function PartnerGymsScreen() {
           image: gym.image || "",
           price: gym.membershipPrice ? String(gym.membershipPrice) : "",
           city: gym.city || selectedCity || "Udaipur",
-          restricted: isRestricted ? "true" : "false",
         },
       } as any);
     }, () => {
@@ -244,8 +242,7 @@ export default function PartnerGymsScreen() {
       return;
     }
 
-    const isPrimary = primaryGym && gym.id === primaryGym.id;
-    const isMandatory = isPrimary && visitsRemaining > 0;
+    const isMandatory = visitsRemaining > 0;
 
     if (!isMandatory) {
       const isCashVenue = gym.type === 'turf' || gym.type === 'sports';
@@ -279,8 +276,7 @@ export default function PartnerGymsScreen() {
     const timeToUse = slotTime || "07:00 PM";
     const dateToUse = dateIso || new Date().toISOString();
     
-    const isPrimary = Boolean(primaryGym && selectedGym.id === primaryGym.id);
-    const isMandatory = Boolean(isPrimary && visitsRemaining > 0);
+    const isMandatory = visitsRemaining > 0;
 
     try {
       const { bookVisit } = useBookingStore.getState();
@@ -327,6 +323,7 @@ export default function PartnerGymsScreen() {
   };
 
   // Primary Gym
+  const userPrimaryId = useUserStore((s) => s.primaryGymId);
   const userPrimaryName = useUserStore((s) => s.primaryGymName);
   const primaryGymName = (
     membershipInfo?.gymName && 
@@ -334,24 +331,19 @@ export default function PartnerGymsScreen() {
     membershipInfo.gymName !== "Primary Gym" &&
     membershipInfo.gymName !== "ZonoFit Partner Gym" &&
     membershipInfo.gymName !== "FitZone Pro"
-  ) ? membershipInfo.gymName : (userPrimaryName || selectedGymName || user?.primaryGym || "");
+  ) ? membershipInfo.gymName : (userPrimaryName || "");
 
   const primaryGym = useMemo(() => {
     if (gyms.length === 0) return null;
-    if (selectedGymId) {
-      const found = gyms.find((g) => g.id === selectedGymId);
-      if (found) return found;
+    if (userPrimaryId) {
+      const byId = gyms.find((g) => g.id === userPrimaryId);
+      if (byId) return byId;
     }
     if (primaryGymName) {
-      const found = gyms.find((g) => 
-        g.name.toLowerCase() === primaryGymName.toLowerCase() ||
-        g.name.toLowerCase().includes(primaryGymName.toLowerCase()) ||
-        primaryGymName.toLowerCase().includes(g.name.toLowerCase())
-      );
-      if (found) return found;
+      return gyms.find((g) => g.name.toLowerCase() === primaryGymName.toLowerCase()) || null;
     }
-    return gyms[0] || null;
-  }, [gyms, selectedGymId, primaryGymName]);
+    return null;
+  }, [gyms, userPrimaryId, primaryGymName]);
 
   // Filtered & Sorted Gyms
   const filteredGyms = useMemo(() => {
@@ -609,45 +601,20 @@ export default function PartnerGymsScreen() {
               </View>
             </View>
           </View>
-        ) : isUdaipur ? (
-          <View style={styles.udaipurBanner}>
-            <View style={styles.udaipurBannerRow}>
-              <View style={styles.udaipurLockIconCircle}>
-                <Ionicons name="lock-closed" size={20} color="#DC2626" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                  <Text style={styles.udaipurBannerTitle}>Home City Network Restriction</Text>
-                  <View style={styles.udaipurLockBadge}>
-                    <Text style={styles.udaipurLockBadgeText}>LOCKED</Text>
-                  </View>
-                </View>
-                <Text style={styles.udaipurBannerDesc}>
-                  You cannot visit any other gym in Udaipur. As per membership policy, network visits within your home city (Udaipur) are restricted to your designated Primary Gym.
-                </Text>
-                <Text style={styles.udaipurBannerSub}>
-                  Want to use credits at partner gyms? Explore our network in other cities like Delhi NCR, Mumbai, or Jaipur when traveling.
-                </Text>
-                <Pressable 
-                  onPress={() => ackPush(router, "/partner-cities")}
-                  style={styles.changeCityBtn}
-                >
-                  <Ionicons name="location-outline" size={14} color="#FFFFFF" />
-                  <Text style={styles.changeCityBtnText}>Select Another City</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
         ) : (
           <View style={styles.travelBanner}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
               <View style={styles.travelPlaneCircle}>
-                <Ionicons name="airplane" size={16} color="#166534" />
+                <Ionicons name={isUdaipur ? "location" : "airplane"} size={16} color="#166534" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.travelBannerTitle}>Visiting {selectedCity}?</Text>
+                <Text style={styles.travelBannerTitle}>
+                  {isUdaipur ? selectedCity : `Visiting ${selectedCity}?`}
+                </Text>
                 <Text style={styles.travelBannerDesc}>
-                  Book any verified partner centre in {selectedCity} with your credits!
+                  {visitsRemaining > 0
+                    ? "Your plan visits book any gym here. Credits start after those visits are used."
+                    : `Book any verified partner centre in ${selectedCity} with your credits!`}
                 </Text>
               </View>
               <Pressable 
@@ -690,21 +657,7 @@ export default function PartnerGymsScreen() {
               return (
                 <Pressable
                   key={gym.id}
-                    onPress={() => {
-                      if (isUdaipur && !isGuest && (!primaryGym || gym.id !== primaryGym.id)) {
-                        Alert.alert(
-                          "Udaipur Restriction",
-                          `You cannot visit ${gym.name} in Udaipur. As per policy, local visits are restricted to your Primary Gym. Network credits can be used in other cities (e.g. Delhi NCR, Mumbai, Jaipur) when traveling.`,
-                          [
-                            { text: "View Details (Read Only)", onPress: () => openGym(gym) },
-                            { text: "Select Another City", onPress: () => ackPush(router, "/partner-cities") },
-                            { text: "Close", style: "cancel" }
-                          ]
-                        );
-                      } else {
-                        openGym(gym);
-                      }
-                    }}
+                    onPress={() => openGym(gym)}
                     style={styles.gymCard}
                   >
                     {/* Big Gym Photo */}
@@ -792,23 +745,6 @@ export default function PartnerGymsScreen() {
                             <Ionicons name={selectedGymId === gym.id ? "checkmark-circle" : "eye-outline"} size={11} color="#166534" />
                             <Text style={styles.bookPillText}>{selectedGymId === gym.id ? "Your pick" : "Select"}</Text>
                           </Pressable>
-                        ) : isUdaipur ? (
-                          <Pressable 
-                            onPress={() => Alert.alert(
-                              "Udaipur Restriction",
-                              "You cannot visit other gyms in Udaipur. Your ZonoFit membership allows local visits only at your designated Primary Gym. Network credits can be used in other cities (e.g. Delhi NCR, Mumbai, Jaipur) when traveling.",
-                              [
-                                { text: "View Details (Read Only)", onPress: () => openGym(gym) },
-                                { text: "Select Another City", onPress: () => ackPush(router, "/partner-cities") },
-                                { text: "Got It", style: "cancel" }
-                              ]
-                            )}
-                            style={styles.lockedPillBtn}
-                            hitSlop={6}
-                          >
-                            <Ionicons name="lock-closed" size={11} color="#DC2626" />
-                            <Text style={styles.lockedPillText}>Locked in Udaipur</Text>
-                          </Pressable>
                         ) : (
                           <Pressable 
                             onPress={() => handleOpenBooking(gym)}
@@ -816,7 +752,13 @@ export default function PartnerGymsScreen() {
                             hitSlop={6}
                           >
                             <Ionicons name="flash" size={11} color="#166534" />
-                            <Text style={styles.bookPillText}>{gym.cost > 0 ? `${gym.cost} Credits` : "Book"}</Text>
+                            <Text style={styles.bookPillText}>
+                              {visitsRemaining > 0
+                                ? "Plan visit"
+                                : gym.cost > 0
+                                  ? `${gym.cost} Credits`
+                                  : "Book"}
+                            </Text>
                           </Pressable>
                         )}
                       </View>
@@ -1423,74 +1365,6 @@ const styles = StyleSheet.create({
   pageNumberTextActive: {
     color: "#FFFFFF",
   },
-  udaipurBanner: {
-    backgroundColor: "#FEF2F2",
-    borderRadius: 20,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: "#FECACA",
-  },
-  udaipurBannerRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-  },
-  udaipurLockIconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "#FEE2E2",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  udaipurBannerTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#991B1B",
-  },
-  udaipurLockBadge: {
-    backgroundColor: "#DC2626",
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  udaipurLockBadgeText: {
-    color: "#FFFFFF",
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 0.5,
-  },
-  udaipurBannerDesc: {
-    fontSize: 11.5,
-    color: "#B91C1C",
-    marginTop: 4,
-    lineHeight: 16.5,
-    fontWeight: "500",
-  },
-  udaipurBannerSub: {
-    fontSize: 11,
-    color: "#7F1D1D",
-    marginTop: 6,
-    lineHeight: 15,
-    fontWeight: "400",
-  },
-  changeCityBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: "#DC2626",
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    marginTop: 10,
-    gap: 5,
-  },
-  changeCityBtnText: {
-    color: "#FFFFFF",
-    fontSize: 11,
-    fontWeight: "800",
-  },
   travelBanner: {
     backgroundColor: "#F0FDF4",
     borderRadius: 18,
@@ -1530,21 +1404,5 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: "700",
     color: "#166534",
-  },
-  lockedPillBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FEE2E2",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    gap: 4,
-    borderWidth: 1,
-    borderColor: "#FECACA",
-  },
-  lockedPillText: {
-    fontSize: 10.5,
-    fontWeight: "800",
-    color: "#DC2626",
   },
 });

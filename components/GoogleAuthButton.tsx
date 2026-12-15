@@ -1,4 +1,5 @@
 import { requestGoogleIdToken } from "@/lib/googleAuth";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -17,7 +18,7 @@ export function GoogleAuthButton() {
                 if (res?.isOnboarded) {
                     router.replace("/(tabs)");
                 } else {
-                    router.replace("/(auth)/profile-details");
+                    openSignedInEntry(router);
                 }
             }
         } catch (err: any) {

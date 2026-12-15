@@ -38,12 +38,23 @@ export default function MembersPage() {
       const res = await fetch(`/api/gyms/analytics/members${qs}`, {
         headers: { "Authorization": `Bearer ${token}` }
       });
-      const data = await res.json();
-      if (data.members) setMembers(data.members);
+      const text = await res.text();
+      let data: { members?: MemberRow[]; branches?: BranchItem[]; selectedGymId?: string; message?: string } = {};
+      try {
+        data = text.trim() ? JSON.parse(text) : {};
+      } catch {
+        throw new Error("The members list came back empty.");
+      }
+      if (!res.ok) {
+        throw new Error(data.message || "Could not load members.");
+      }
+      setMembers(Array.isArray(data.members) ? data.members : []);
       if (Array.isArray(data.branches)) setBranches(data.branches);
       if (typeof data.selectedGymId === "string") setSelectedBranchId(data.selectedGymId);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to fetch members", err);
+      setMembers([]);
+      setErrorMsg(err?.message || "Could not load members.");
     } finally {
       setLoading(false);
     }
@@ -96,7 +107,7 @@ export default function MembersPage() {
     }
   };
 
-  const pendingMembers = members.filter((m) => m.gymApprovalStatus === "PENDING");
+  const pendingMembers = members.filter((m) => m.gymApprovalStatus === "PENDING" && m.isPrimaryMember !== false);
 
   return (
     <GymGuard>
@@ -205,7 +216,7 @@ export default function MembersPage() {
             </div>
           ) : (
             members.map((member) => {
-              const isPending = member.gymApprovalStatus === "PENDING";
+              const isPending = member.gymApprovalStatus === "PENDING" && member.isPrimaryMember !== false;
               return (
                 <div key={member.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
@@ -218,9 +229,9 @@ export default function MembersPage() {
                         {member.plan}
                       </span>
                       <span className={`inline-block px-2 py-0.5 text-[10px] font-bold rounded-full ${
-                        isPending ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"
+                        isPending ? "bg-amber-100 text-amber-800" : member.isPrimaryMember === false ? "bg-gray-100 text-gray-600" : "bg-emerald-50 text-emerald-700"
                       }`}>
-                        {isPending ? "Pending Approval" : "Approved"}
+                        {isPending ? "Pending Approval" : member.isPrimaryMember === false ? "Visited" : "Approved"}
                       </span>
                     </div>
                   </div>
@@ -273,7 +284,7 @@ export default function MembersPage() {
                   <tr><td colSpan={6} className="text-center py-12 text-gray-400">Loading...</td></tr>
                 ) : (
                   members.map((member) => {
-                    const isPending = member.gymApprovalStatus === "PENDING";
+                    const isPending = member.gymApprovalStatus === "PENDING" && member.isPrimaryMember !== false;
                     return (
                       <tr key={member.id} className="hover:bg-gray-50/50 transition-colors">
                         <td className="py-4 px-5 whitespace-nowrap">
@@ -299,6 +310,10 @@ export default function MembersPage() {
                                 {approvingId === member.id ? "Approving..." : "Approve"}
                               </button>
                             </div>
+                          ) : member.isPrimaryMember === false ? (
+                            <span className="inline-block px-2.5 py-0.5 bg-gray-100 text-gray-600 text-xs font-bold rounded-full">
+                              Visited
+                            </span>
                           ) : (
                             <span className="inline-block px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-xs font-bold rounded-full">
                               Approved

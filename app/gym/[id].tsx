@@ -10,6 +10,7 @@ import { useBookingStore } from '@/store/useBookingStore';
 import { useCreditsStore } from '@/store/useCreditsStore';
 import { useUserStore } from '@/store/useUserStore';
 import { apiFetch } from '@/lib/api';
+import { saveOnboardingDraft } from '@/lib/onboardingDraft';
 import { gymPhotoUrls, httpUrl, stringList } from '@/lib/gymPhotos';
 import BookingConfirmedModal from '@/components/BookingConfirmedModal';
 import BookingModal from '@/components/BookingModal';
@@ -72,10 +73,11 @@ export default function GymDetailScreen() {
     address?: string;
     price?: string;
     city?: string;
-    restricted?: string;
   }>();
   const id = params.id;
   const isFromOnboarding = useAuthStore(state => state.isViewingOnboardingGym);
+  const isSignedIn = useAuthStore(state => state.isSignedIn);
+  const isOnboarded = useAuthStore(state => state.isOnboarded);
   const isGuest = useGuestStore(state => state.isGuest);
   const selectGym = useGuestStore(state => state.selectGym);
   const endGuestSession = useGuestStore(state => state.endGuestSession);
@@ -86,6 +88,7 @@ export default function GymDetailScreen() {
   const inrWallet = useCreditsStore(state => state.inrWallet);
   const cashBalance = inrWallet?.balanceINR ?? 0;
   const primaryGymId = useUserStore(state => state.primaryGymId);
+  const continueSetup = isFromOnboarding || (isSignedIn && !isGuest && !isOnboarded);
   const visitsRemaining = useUserStore(state => state.visitsRemaining);
   const insets = useSafeAreaInsets();
   const [activeImage, setActiveImage] = useState(0);
@@ -103,7 +106,17 @@ export default function GymDetailScreen() {
     React.useCallback(() => {
       openingNextLock.current = false;
       setOpeningNext(false);
-    }, [])
+      if (!continueSetup || !id) return;
+      useAuthStore.getState().setIsViewingOnboardingGym(true);
+      saveOnboardingDraft({
+        step: "preview",
+        gymId: String(id),
+        gymName: params.name,
+        city: params.city,
+        address: params.address,
+        price: params.price,
+      }).catch(() => {});
+    }, [continueSetup, id, params.name, params.city, params.address, params.price])
   );
   const [confirmedBookingData, setConfirmedBookingData] = useState<{
     timeSlot: string;
@@ -158,30 +171,11 @@ export default function GymDetailScreen() {
   }, [live?.id]);
 
   const isPrimaryGym = Boolean(primaryGymId && primaryGymId === id);
-  const isMandatoryVisit = isPrimaryGym && visitsRemaining > 0;
-  const isUdaipurGym = Boolean(
-    params.city?.toLowerCase()?.trim() === "udaipur" ||
-    live?.city?.toLowerCase()?.trim() === "udaipur" ||
-    (typeof params.address === "string" && /udaipur/i.test(params.address)) ||
-    (typeof live?.address === "string" && /udaipur/i.test(live.address || "")) ||
-    params.restricted === "true"
-  );
-  const isRestrictedInUdaipur = isUdaipurGym && !isPrimaryGym && !isGuest && !isFromOnboarding;
+  const isMandatoryVisit = visitsRemaining > 0;
 
   const handleOpenBooking = () => {
     if (!loaded || !live) {
       Alert.alert("Gym unavailable", loaded ? "This gym could not be loaded." : "Gym details are still loading.");
-      return;
-    }
-    if (isRestrictedInUdaipur) {
-      Alert.alert(
-        "Booking Restricted in Udaipur",
-        "As per ZonoFit membership rules, visits within Udaipur are restricted exclusively to your designated Primary Gym.\n\nYou can use your network credits when visiting partner gyms in other cities (such as Delhi NCR, Mumbai, Jaipur).",
-        [
-          { text: "Select Another City", onPress: () => ackPush(router, "/partner-cities") },
-          { text: "Close", style: "cancel" },
-        ]
-      );
       return;
     }
     if (isGuest) {
@@ -273,12 +267,13 @@ export default function GymDetailScreen() {
 
   const goBack = () => {
     ackRoute("Going back…", () => {
-      if (isFromOnboarding) {
+      if (continueSetup) {
         useAuthStore.getState().setIsViewingOnboardingGym(false);
+        saveOnboardingDraft({ step: "gym" }).catch(() => {});
       }
       if (router.canGoBack()) {
         router.back();
-      } else if (isFromOnboarding) {
+      } else if (continueSetup) {
         router.replace("/onboarding/choose-gym" as any);
       } else {
         router.replace("/partner-gyms" as any);
@@ -350,7 +345,7 @@ export default function GymDetailScreen() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8, gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 24, fontWeight: '800', color: '#111827', letterSpacing: -0.5 }}>{gymName}</Text>
-              {!isFromOnboarding && isPrimaryGym && (
+              {!continueSetup && isPrimaryGym && (
                 <View style={{ alignSelf: 'flex-start', backgroundColor: '#1F7A3E', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 6 }}>
                   <Text style={{ fontSize: 10, fontWeight: '800', color: '#FFF' }}>PRIMARY GYM</Text>
                 </View>
@@ -363,7 +358,7 @@ export default function GymDetailScreen() {
                   <Text style={{ fontSize: 11, fontWeight: '700', color: '#16A34A', marginLeft: 4 }}>Partner gym</Text>
                 </View>
               )}
-              {!isFromOnboarding && live && !isPrimaryGym && (
+              {!continueSetup && live && !isPrimaryGym && (
                 <Pressable
                   onPress={() => {
                     useUserStore.getState().setPrimaryGym(live.id, live.name);
@@ -389,52 +384,6 @@ export default function GymDetailScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 }}>
               <Ionicons name="location-outline" size={16} color="#6B7280" style={{ marginTop: 1 }} />
               <Text style={{ flex: 1, fontSize: 13, color: '#4B5563', marginLeft: 6, lineHeight: 18 }}>{place}</Text>
-            </View>
-          )}
-
-          {isRestrictedInUdaipur && (
-            <View style={{
-              backgroundColor: '#FEF2F2',
-              borderRadius: 16,
-              padding: 14,
-              marginBottom: 16,
-              borderWidth: 1,
-              borderColor: '#FCA5A5',
-              flexDirection: 'row',
-              alignItems: 'flex-start',
-              gap: 12,
-            }}>
-              <View style={{
-                width: 36,
-                height: 36,
-                borderRadius: 18,
-                backgroundColor: '#FEE2E2',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}>
-                <Ionicons name="lock-closed" size={18} color="#DC2626" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 14, fontWeight: '700', color: '#991B1B' }}>
-                  Restricted in Udaipur
-                </Text>
-                <Text style={{ fontSize: 12, color: '#7F1D1D', marginTop: 4, lineHeight: 18 }}>
-                  Visits within Udaipur are restricted exclusively to your designated Primary Gym. Network credits can only be used at partner gyms in other cities.
-                </Text>
-                <Pressable
-                  onPress={() => ackPush(router, "/partner-cities")}
-                  style={{
-                    alignSelf: 'flex-start',
-                    marginTop: 8,
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
-                    backgroundColor: '#DC2626',
-                    borderRadius: 8,
-                  }}
-                >
-                  <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>Select Another City</Text>
-                </Pressable>
-              </View>
             </View>
           )}
 
@@ -574,7 +523,7 @@ export default function GymDetailScreen() {
           <Text style={styles.bottomLabel}>Activate Membership</Text>
           <Ionicons name="arrow-forward" size={18} color="white" />
         </Pressable>
-      ) : isFromOnboarding ? (
+      ) : continueSetup ? (
         <Pressable 
           style={[styles.bottomBar, { bottom: Math.max(insets.bottom, 16) }]}
           onPress={() => {
@@ -607,45 +556,6 @@ export default function GymDetailScreen() {
         >
           <Text style={styles.bottomLabel}>{openingNext ? "Opening..." : "Next"}</Text>
           <Ionicons name="arrow-forward" size={18} color="white" />
-        </Pressable>
-      ) : isRestrictedInUdaipur ? (
-        <Pressable 
-          onPress={() => {
-            Alert.alert(
-              "Booking Restricted in Udaipur",
-              "As per ZonoFit membership rules, visits within Udaipur are restricted exclusively to your designated Primary Gym.\n\nYou can use your network credits when visiting partner gyms in other cities (such as Delhi NCR, Mumbai, Jaipur).",
-              [
-                { text: "Select Another City", onPress: () => ackPush(router, "/partner-cities") },
-                { text: "Close", style: "cancel" },
-              ]
-            );
-          }}
-          style={[styles.bookBar, {
-            bottom: Math.max(insets.bottom, 16),
-            backgroundColor: '#DC2626',
-            shadowColor: '#DC2626',
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.3,
-            shadowRadius: 8,
-            elevation: 4,
-          }]}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-            <Ionicons name="lock-closed" size={24} color="white" />
-            <View style={{ marginLeft: 12, flex: 1 }}>
-              <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
-                Locked in Udaipur
-              </Text>
-              <Text style={{ color: 'white', fontSize: 12, opacity: 0.9 }}>
-                Local visits restricted to Primary Gym
-              </Text>
-            </View>
-          </View>
-          <View style={{ width: 1, height: 32, backgroundColor: 'rgba(255,255,255,0.3)', marginHorizontal: 12 }} />
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ color: 'white', fontSize: 13, fontWeight: '700', marginRight: 4 }}>RESTRICTED</Text>
-            <Ionicons name="alert-circle" size={16} color="white" />
-          </View>
         </Pressable>
       ) : (
         <Pressable 

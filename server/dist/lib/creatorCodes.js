@@ -18,6 +18,7 @@ exports.createCreatorCode = createCreatorCode;
 exports.setCreatorActive = setCreatorActive;
 exports.updateCreatorCode = updateCreatorCode;
 exports.deleteCreatorCode = deleteCreatorCode;
+exports.ensureCreatorTables = ensureCreatorTables;
 exports.presentCreatorAdminRow = presentCreatorAdminRow;
 exports.listCreatorsForAdmin = listCreatorsForAdmin;
 const crypto_1 = __importDefault(require("crypto"));
@@ -442,6 +443,68 @@ function earnedAtIso(value) {
     const date = value instanceof Date ? value : new Date(String(value ?? ""));
     return Number.isNaN(date.getTime()) ? "" : date.toISOString();
 }
+const CREATOR_TABLES = [
+    `CREATE TABLE IF NOT EXISTS \`creator_codes\` (
+    \`id\` VARCHAR(191) NOT NULL,
+    \`code\` VARCHAR(32) NOT NULL,
+    \`creatorName\` VARCHAR(80) NOT NULL,
+    \`city\` VARCHAR(80) NOT NULL DEFAULT 'Udaipur',
+    \`discountPercent\` INTEGER NOT NULL DEFAULT 10,
+    \`commissionPercent\` INTEGER NOT NULL DEFAULT 5,
+    \`isActive\` TINYINT(1) NOT NULL DEFAULT 1,
+    \`expiresAt\` DATETIME(3) NULL,
+    \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`creator_codes_code_key\` (\`code\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+    "ALTER TABLE `creator_codes` ADD COLUMN `expiresAt` DATETIME(3) NULL",
+    `CREATE TABLE IF NOT EXISTS \`creator_code_uses\` (
+    \`id\` VARCHAR(191) NOT NULL,
+    \`codeId\` VARCHAR(191) NOT NULL,
+    \`userId\` VARCHAR(191) NOT NULL,
+    \`gatewayOrderId\` VARCHAR(191) NOT NULL,
+    \`billPaise\` INTEGER NOT NULL,
+    \`discountPaise\` INTEGER NOT NULL,
+    \`chargedPaise\` INTEGER NOT NULL,
+    \`commissionPaise\` INTEGER NOT NULL,
+    \`status\` VARCHAR(16) NOT NULL DEFAULT 'EARNED',
+    \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (\`id\`),
+    UNIQUE KEY \`creator_code_uses_gatewayOrderId_key\` (\`gatewayOrderId\`),
+    KEY \`creator_code_uses_codeId\` (\`codeId\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+];
+/** Creates only the creator tables. The full schema migration is too slow to run inside this page request. */
+async function ensureCreatorTables() {
+    for (const sql of CREATOR_TABLES) {
+        try {
+            await prisma_1.default.$executeRawUnsafe(sql);
+        }
+        catch (err) {
+            const message = String(err?.message ?? "");
+            if (/duplicate|exists|check that column/i.test(message))
+                continue;
+            console.error("[creators] table setup", message.slice(0, 240));
+        }
+    }
+}
+async function loadCreatorCodeRows() {
+    try {
+        return await prisma_1.default.$queryRaw `
+      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
+      FROM \`creator_codes\`
+      ORDER BY createdAt DESC
+    `;
+    }
+    catch {
+        return await prisma_1.default.$queryRaw `
+      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive
+      FROM \`creator_codes\`
+      ORDER BY createdAt DESC
+    `;
+    }
+}
 async function queryRows(run, fallback = []) {
     try {
         return await run();
@@ -490,18 +553,12 @@ function presentCreatorAdminRow(code, uses, legacyUses) {
 async function listCreatorsForAdmin() {
     let codes;
     try {
-        codes = await prisma_1.default.$queryRaw `
-      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
-      FROM \`creator_codes\`
-      ORDER BY createdAt DESC
-    `;
+        codes = await loadCreatorCodeRows();
     }
-    catch {
-        codes = await prisma_1.default.$queryRaw `
-      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive
-      FROM \`creator_codes\`
-      ORDER BY createdAt DESC
-    `;
+    catch (err) {
+        console.error("[creators] list", err);
+        await ensureCreatorTables();
+        codes = await loadCreatorCodeRows();
     }
     const uses = await queryRows(() => prisma_1.default.$queryRaw `
     SELECT u.id, u.codeId, u.billPaise, u.discountPaise, u.chargedPaise, u.commissionPaise,

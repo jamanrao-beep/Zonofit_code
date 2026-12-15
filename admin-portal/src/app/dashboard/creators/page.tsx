@@ -49,6 +49,22 @@ function when(iso: string): string {
   return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 }
 
+async function readApi(res: Response): Promise<{ message?: string; creators?: CreatorRow[]; [key: string]: unknown }> {
+  const text = await res.text();
+  if (!text.trim()) {
+    throw new Error(
+      res.ok
+        ? "The creator list came back empty. Try again."
+        : "The creator service did not respond. Try again."
+    );
+  }
+  try {
+    return JSON.parse(text) as { message?: string; creators?: CreatorRow[]; [key: string]: unknown };
+  } catch {
+    throw new Error("The creator service sent a broken response. Try again.");
+  }
+}
+
 function billExampleNote(name: string, discountPct: number, commissionPct: number) {
   const sampleBill = 1500;
   const userSaves = Math.floor((sampleBill * Math.max(0, Math.min(95, discountPct))) / 100);
@@ -88,7 +104,7 @@ export default function AdminCreatorsPage() {
       const res = await fetch("/api/admin/creators", {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await readApi(res);
       if (!res.ok) throw new Error(data?.message || "Could not load creator codes.");
       setLoadError(null);
       setCreators(data.creators || []);
@@ -107,7 +123,7 @@ export default function AdminCreatorsPage() {
         const res = await fetch("/api/admin/creators", {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const data = await res.json();
+        const data = await readApi(res);
         if (cancelled) return;
         if (!res.ok) throw new Error(data?.message || "Could not load creator codes.");
         setLoadError(null);
@@ -153,7 +169,7 @@ export default function AdminCreatorsPage() {
           ...(form.validDays.trim() !== "" ? { validDays: Number(form.validDays) } : {}),
         }),
       });
-      const data = await res.json();
+      const data = await readApi(res);
       if (!res.ok) throw new Error(data?.message || "Could not create that creator code.");
       setForm({ name: "", code: "", city: "Udaipur", discountPercent: "10", commissionPercent: "5", validDays: "7" });
       setShowForm(false);
@@ -211,7 +227,7 @@ export default function AdminCreatorsPage() {
             : {}),
         }),
       });
-      const data = await res.json();
+      const data = await readApi(res);
       if (!res.ok) throw new Error(data?.message || "Could not update that creator code.");
       setEditingId(null);
       await load();
@@ -234,7 +250,7 @@ export default function AdminCreatorsPage() {
         },
         body: JSON.stringify({ isActive: !creator.isActive }),
       });
-      const data = await res.json();
+      const data = await readApi(res);
       if (!res.ok) throw new Error(data?.message || "Could not update that code.");
       await load();
     } catch (err) {
@@ -250,7 +266,7 @@ export default function AdminCreatorsPage() {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await readApi(res);
       if (!res.ok) throw new Error(data?.message || "Could not delete that code.");
       await load();
     } catch (err) {
@@ -367,7 +383,21 @@ export default function AdminCreatorsPage() {
         </form>
       )}
 
-      {loadError ? <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">{loadError}</p> : null}
+      {loadError ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">
+          <p>{loadError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              void load();
+            }}
+            className="rounded-lg bg-white px-3 py-1.5 font-bold text-red-800"
+          >
+            Try again
+          </button>
+        </div>
+      ) : null}
 
       {loading ? (
         <p className="text-gray-500">Loading creator bills…</p>

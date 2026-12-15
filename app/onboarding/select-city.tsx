@@ -439,8 +439,8 @@ export default function SelectCityScreen() {
         <View style={styles.note}>
           <Text style={styles.noteMark}>i</Text>
           <Text style={styles.noteText}>
-            <Text style={styles.noteStrong}>Credits are for travel. </Text>
-            In Udaipur you use your primary gym visits. Credits unlock partner gyms in other cities as they go live.
+            <Text style={styles.noteStrong}>Visits, then credits. </Text>
+            A plan visit books any partner gym. After those visits are used, bookings use credits.
           </Text>
         </View>
       </ScrollView>
@@ -463,24 +463,24 @@ export default function SelectCityScreen() {
                   <Text style={styles.sheetTitle}>Udaipur is your home city</Text>
                 </View>
                 <Text style={styles.sheetBody}>
-                  Zonofit is live here. Credits work in other cities, so they unlock as we launch.
+                  Zonofit is live here. A plan visit books any partner gym. Credits start after those visits are used.
                 </Text>
                 <View style={styles.rule}>
                   <View style={styles.ruleMark}>
                     <Text style={styles.ruleLetter}>U</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.ruleTitle}>In Udaipur</Text>
-                    <Text style={styles.ruleSub}>Use your primary gym visits</Text>
+                    <Text style={styles.ruleTitle}>While visits remain</Text>
+                    <Text style={styles.ruleSub}>Book any partner gym with a plan visit</Text>
                   </View>
                 </View>
                 <View style={styles.rule}>
                   <View style={styles.ruleMark}>
-                    <Ionicons name="airplane-outline" size={18} color="#1F7A3F" />
+                    <Ionicons name="flash-outline" size={18} color="#1F7A3F" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.ruleTitle}>In other cities</Text>
-                    <Text style={styles.ruleSub}>Spend credits at any partner gym</Text>
+                    <Text style={styles.ruleTitle}>After visits are used</Text>
+                    <Text style={styles.ruleSub}>Book with credits at any partner gym</Text>
                   </View>
                 </View>
                 <Pressable style={styles.primary} onPress={confirmHome}>

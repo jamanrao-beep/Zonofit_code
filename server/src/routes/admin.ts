@@ -20,11 +20,10 @@ import { createError } from "../middleware/errorHandler";
 import { inferStateFromCity, issueCreditNote } from "../lib/invoices";
 import { kolkataDayBounds } from "../lib/bookingTime";
 import { adSpendInrToPaise, clampAdSpendPaise, computeEconomyMetrics } from "../lib/economyMetrics";
-import { createCreatorCode, deleteCreatorCode, listCreatorsForAdmin, updateCreatorCode } from "../lib/creatorCodes";
+import { createCreatorCode, deleteCreatorCode, ensureCreatorTables, listCreatorsForAdmin, updateCreatorCode } from "../lib/creatorCodes";
 import { DeleteAccountError, deleteUserAccount } from "../lib/deleteAccount";
 import { memberWhere, paidMemberWhere, settledCount, signedUpMemberWhere } from "../lib/adminStats";
 import { getSystemSettings } from "../services/settings";
-import { ensureSchema } from "../lib/ensureSchema";
 import {
   clampDefaultGeofenceRadius,
   clampDwellMinutes,
@@ -160,6 +159,7 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
       pendingTicketsResult,
       pendingPayoutsResult,
       pendingApplicationsResult,
+      pendingGymApprovalsResult,
       recentGymSignupsResult,
     ] = await Promise.allSettled([
       prisma.user.count({ where: members }),
@@ -176,8 +176,8 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
           },
         },
       }),
-      prisma.gym.count({ where: { isVerified: true, isActive: true } }),
-      prisma.gym.count({ where: { isVerified: true } }),
+      prisma.gym.count({ where: { isActive: true, isVerified: true } }),
+      prisma.gym.count({ where: { isActive: true } }),
       prisma.user.count({ where: { ...members, createdAt: { gte: today } } }),
       prisma.paymentOrder.count({
         where: {
@@ -204,6 +204,7 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
       prisma.supportTicket.count({ where: { status: "OPEN" } }),
       prisma.gymPayout.count({ where: { status: "PENDING" } }),
       prisma.gymApplication.count({ where: { status: "PENDING" } }),
+      prisma.membership.count({ where: { gymApprovalStatus: "PENDING" } }),
       prisma.gym.findMany({
         orderBy: { createdAt: "desc" },
         take: 5,
@@ -211,6 +212,31 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
       }),
     ]);
 
+    const counted = {
+      totalUsers: totalMembersResult,
+      paidUsers: paidUsersResult,
+      signedUpUsers: signedUpUsersResult,
+      activeUsers: activeUsersResult,
+      activeGyms: activeGymsResult,
+      totalPartnerGyms: totalPartnerGymsResult,
+      newSignupsToday: newSignupsTodayResult,
+      pendingTickets: pendingTicketsResult,
+      pendingPayouts: pendingPayoutsResult,
+      pendingApplications: pendingApplicationsResult,
+      pendingGymApprovals: pendingGymApprovalsResult,
+    };
+    const unavailable = Object.entries(counted)
+      .filter(([, result]) => result.status !== "fulfilled")
+      .map(([key]) => key);
+    for (const [key, result] of Object.entries(counted)) {
+      if (result.status === "rejected") {
+        console.error("[admin/dashboard]", key, result.reason);
+      }
+    }
+    if (membershipsSoldTodayResult.status !== "fulfilled" && gymPaymentsSoldTodayResult.status !== "fulfilled") {
+      unavailable.push("membershipsSoldToday");
+    }
+    if (walletsResult.status !== "fulfilled") unavailable.push("creditsCirculated");
     const totalUsers = settledCount(totalMembersResult);
     const paidUsers = settledCount(paidUsersResult);
     const signedUpUsers = settledCount(signedUpUsersResult);
@@ -260,6 +286,8 @@ router.get("/dashboard", requireAuth, requireAdmin, async (req: Request, res: Re
       pendingTickets: settledCount(pendingTicketsResult),
       pendingPayouts: settledCount(pendingPayoutsResult),
       pendingApplications: settledCount(pendingApplicationsResult),
+      pendingGymApprovals: settledCount(pendingGymApprovalsResult),
+      unavailable,
     });
   } catch (err: any) {
     console.error("[admin/dashboard]", err);
@@ -1548,18 +1576,13 @@ router.get("/creators", requireAuth, requireAdmin, async (_req: Request, res: Re
   try {
     const creators = await listCreatorsForAdmin();
     res.json({ creators });
-  } catch (err: any) {
-    try {
-      await ensureSchema();
-      const creators = await listCreatorsForAdmin();
-      res.json({ creators });
-    } catch (retryErr: any) {
-      console.error("[admin/creators]", retryErr);
-      res.status(500).json({
-        error: "ServerError",
-        message: retryErr?.message || err?.message || "Could not load creator codes.",
-      });
-    }
+  } catch (err: unknown) {
+    console.error("[admin/creators]", err);
+    if (res.headersSent) return;
+    res.status(500).json({
+      error: "ServerError",
+      message: "Could not load creator codes.",
+    });
   }
 });
 
@@ -1590,7 +1613,7 @@ router.post("/creators", requireAuth, requireAdmin, async (req: Request, res: Re
   } catch (err: any) {
     if (!err.statusCode) {
       try {
-        await ensureSchema();
+        await ensureCreatorTables();
         const name = typeof req.body?.name === "string" ? req.body.name : "";
         const code = typeof req.body?.code === "string" ? req.body.code : "";
         const city = typeof req.body?.city === "string" ? req.body.city : "";
@@ -2016,6 +2039,38 @@ router.get("/memberships", requireAuth, requireAdmin, async (req: Request, res: 
       orderBy: { createdAt: "desc" }
     });
     res.json({ memberships });
+  } catch (err: any) {
+    res.status(500).json({ error: "ServerError", message: err.message });
+  }
+});
+
+// ─── PUT /api/admin/memberships/:id/approval ─────────────────────────────────
+router.put("/memberships/:id/approval", requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const membershipId = req.params.id as string;
+    const nextStatus = req.body?.gymApprovalStatus === "PENDING" ? "PENDING" : "APPROVED";
+    const membership = await prisma.membership.update({
+      where: { id: membershipId },
+      data: {
+        gymApprovalStatus: nextStatus,
+        gymApprovedAt: nextStatus === "APPROVED" ? new Date() : null,
+      },
+      include: {
+        user: { select: { id: true, name: true } },
+        primaryGym: { select: { id: true, name: true } },
+      },
+    });
+
+    await prisma.adminAuditLog.create({
+      data: {
+        adminId: req.dbUserId!,
+        actionType: "UPDATE_GYM_APPROVAL",
+        targetId: membership.id,
+        details: `Set gym approval to ${nextStatus} for ${membership.user?.name || membership.userId}`,
+      },
+    });
+
+    res.json({ membership });
   } catch (err: any) {
     res.status(500).json({ error: "ServerError", message: err.message });
   }

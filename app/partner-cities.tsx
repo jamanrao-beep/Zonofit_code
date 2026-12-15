@@ -324,7 +324,6 @@ export default function PartnerCitiesScreen() {
   };
 
   const handleSelectHomeCity = () => {
-    // Open home city modal detailing Udaipur Primary Gym restriction rules
     setSheet({ kind: "home" });
   };
 
@@ -498,7 +497,7 @@ export default function PartnerCitiesScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.homeName}>Udaipur</Text>
                 <Text style={styles.homeSub}>
-                  Your home city • Primary Gym visits
+                  Your home city • Visits, then credits
                 </Text>
               </View>
               <View style={styles.live}>
@@ -601,8 +600,8 @@ export default function PartnerCitiesScreen() {
         <View style={styles.note}>
           <Text style={styles.noteMark}>i</Text>
           <Text style={styles.noteText}>
-            <Text style={styles.noteStrong}>Credits are for travel. </Text>
-            In Udaipur you use your primary gym visits. Credits unlock partner gyms in other cities as you travel.
+            <Text style={styles.noteStrong}>Visits, then credits. </Text>
+            A plan visit books any partner gym. After those visits are used, bookings use credits.
           </Text>
         </View>
       </ScrollView>
@@ -655,15 +654,14 @@ export default function PartnerCitiesScreen() {
                       Udaipur is your home city
                     </Text>
                     <Text style={styles.sheetSubBadge}>
-                      PRIMARY GYM ACCESS ONLY
+                      VISITS, THEN CREDITS
                     </Text>
                   </View>
                 </View>
 
                 <Text style={styles.sheetBody}>
-                  As per membership policy, network visits in your home city
-                  (Udaipur) are restricted to your designated Primary Gym.
-                  Network credits cannot be spent in Udaipur.
+                  A plan visit books any partner gym, in Udaipur or while you
+                  travel. Once those visits are used, bookings use credits.
                 </Text>
 
                 <View style={styles.rule}>
@@ -671,21 +669,21 @@ export default function PartnerCitiesScreen() {
                     <Text style={styles.ruleLetter}>U</Text>
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.ruleTitle}>In Udaipur</Text>
+                    <Text style={styles.ruleTitle}>While visits remain</Text>
                     <Text style={styles.ruleSub}>
-                      Use your designated Primary Gym visits
+                      Book any partner gym with a plan visit
                     </Text>
                   </View>
                 </View>
 
                 <View style={styles.rule}>
                   <View style={styles.ruleMark}>
-                    <Ionicons name="airplane" size={18} color="#1F7A3F" />
+                    <Ionicons name="flash" size={18} color="#1F7A3F" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.ruleTitle}>In other cities</Text>
+                    <Text style={styles.ruleTitle}>After visits are used</Text>
                     <Text style={styles.ruleSub}>
-                      Spend credits at partner gyms (Delhi NCR, Mumbai, Bengaluru, Jaipur)
+                      Book with credits, in Udaipur and in other cities
                     </Text>
                   </View>
                 </View>
@@ -703,7 +701,7 @@ export default function PartnerCitiesScreen() {
                   style={styles.secondaryBtn}
                 >
                   <Text style={styles.secondaryLink}>
-                    View Udaipur Gyms (Restricted)
+                    View Udaipur Gyms
                   </Text>
                 </Pressable>
               </View>

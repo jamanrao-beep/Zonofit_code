@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -15,7 +15,7 @@ import {
   BackHandler,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useGuestStore } from "@/store/useGuestStore";
 import { ackBack, ackPush } from "@/lib/tapAck";
@@ -23,6 +23,7 @@ import { useUserStore } from "@/store/useUserStore";
 import { useAddressStore } from "@/store/useAddressStore";
 import { ZonoNoticeMark } from "@/components/ZonoNoticeMark";
 import { apiFetch } from "@/lib/api";
+import { getOnboardingDraft, saveOnboardingDraft } from "@/lib/onboardingDraft";
 
 export type OptionId = "new" | "other_gym" | "other_platform" | "returning";
 
@@ -73,7 +74,8 @@ export default function EligibilityScreen() {
   const primaryGymId = useUserStore((state) => state.primaryGymId);
   const primaryGymName = useUserStore((state) => state.primaryGymName);
 
-  const currentGymId = params.gymId || selectedGymId || primaryGymId || "";
+  const draft = getOnboardingDraft();
+  const currentGymId = params.gymId || selectedGymId || draft?.gymId || primaryGymId || "";
   const [liveName, setLiveName] = useState("");
   const [livePlace, setLivePlace] = useState("");
   const [liveCity, setLiveCity] = useState("");
@@ -90,6 +92,18 @@ export default function EligibilityScreen() {
   const [done, setDone] = useState(false);
   const shake = useRef(new Animated.Value(0)).current;
   const leaving = useRef(false);
+
+  useFocusEffect(useCallback(() => {
+    if (!currentGymId) return;
+    saveOnboardingDraft({
+      step: "experience",
+      gymId: currentGymId,
+      gymName: params.gymName || selectedGymName || primaryGymName || undefined,
+      city: params.city,
+      address: params.address,
+      price: params.price,
+    }).catch(() => {});
+  }, [currentGymId, params.gymName, params.city, params.address, params.price, selectedGymName, primaryGymName]));
 
   useEffect(() => {
     if (!currentGymId) return;

@@ -13,6 +13,7 @@ import * as SplashScreen from "expo-splash-screen";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState } from "react";
 import { ensureIconFonts } from "@/lib/ensureIconFonts";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 import { LogBox, View } from "react-native";
 import { warmUpApiConnection } from "@/lib/api";
 import "../global.css";
@@ -71,14 +72,13 @@ function AuthGate() {
     // segments is empty ([]) or has "index" when on the root starting animation
     const isOnRoot = (segments as string[]).length === 0 || firstSegment === "index" || !firstSegment;
 
-    const isViewingOnboardingGym = useAuthStore.getState().isViewingOnboardingGym;
-
-    // Don't redirect away from the animated splash screen, onboarding, or gym preview during onboarding.
-    if (isOnRoot || inOnboarding || isViewingOnboardingGym || inGoogleReturn) return;
+    // Don't redirect away from the animated splash screen or an onboarding screen.
+    // Gym detail is left alone below so a member can still press Next to choose it.
+    if (isOnRoot || inOnboarding || inGoogleReturn) return;
 
     if (inIntro) {
       if (isSignedIn && !isGuest) {
-        router.replace(isOnboarded ? "/(tabs)" : "/(auth)/create-account");
+        openSignedInEntry(router);
       }
       return;
     }
@@ -96,7 +96,8 @@ function AuthGate() {
       const user = useAuthStore.getState().user;
       const hasPhone = !!(user?.phone && user.phone.trim().length >= 10);
 
-      if (isOnboarded) {
+      const hasPrimaryGym = !!user?.primaryGym;
+      if (isOnboarded && hasPrimaryGym) {
         // Stay on sign-in long enough for the "You're signed in" step.
         // Continue on that screen sends them into the app.
         if (inAuthGroup && secondSegment !== "verify-number") {
@@ -117,15 +118,10 @@ function AuthGate() {
         return;
       }
 
-      // Signed in with a verified phone, but profile/gym onboarding not finished
-      if (inTabs) {
-        const needsProfile = !user?.username || user.username === "ZonoFit Member" || user.username === "Google User";
-        if (needsProfile) {
-          router.replace("/(auth)/create-account" as any);
-        } else {
-          router.replace("/onboarding/select-city" as any);
-        }
-      }
+      // Signed in, but the membership is not finished. Gym detail stays put so Next can
+      // save the primary gym. Everywhere else reopens the screen they left.
+      if (firstSegment === "gym") return;
+      openSignedInEntry(router);
     }
   }, [isLoaded, isSignedIn, isOnboarded, isGuest, isGuestExpired, segments]);
 

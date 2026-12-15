@@ -133,6 +133,12 @@ export const useGuestStore = create<GuestState>((set, get) => ({
         selectedGymName: gymName || null,
       });
     }
+    try {
+      const { rememberSelectedGym } = require("@/lib/onboardingDraft");
+      await rememberSelectedGym(gymId, gymName);
+    } catch {
+      // The in-memory pick still works for this session.
+    }
   },
 
   convertGuest: async () => {

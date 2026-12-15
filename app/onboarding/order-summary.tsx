@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { 
   View, 
   Text, 
@@ -12,7 +12,7 @@ import {
   TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
@@ -22,7 +22,8 @@ import { useUserStore } from "@/store/useUserStore";
 import DeliveryAddressModal from "@/components/DeliveryAddressModal";
 import { CREDIT_CASH_VALUE, CREDIT_FITNESS_VALUE } from "@/constants/credits";
 import { apiFetch } from "@/lib/api";
-import { ackBack } from "@/lib/tapAck";
+import { ackBack, ackRoute } from "@/lib/tapAck";
+import { getOnboardingDraft, saveOnboardingDraft } from "@/lib/onboardingDraft";
 import { afterPaint } from "@/lib/afterPaint";
 import { usePatientHint } from "@/lib/usePatientHint";
 
@@ -187,13 +188,26 @@ export default function OrderSummaryScreen() {
   // Determine if the user is purchasing for the first time or repurchasing
   const isExplicitRepurchase = params.mode === "repurchase";
   const isExplicitPurchase = params.mode === "purchase" || params.isFirstTime === "true";
-  const isRepurchaseMode = isExplicitRepurchase || (!isExplicitPurchase && Boolean(isOnboarded && user?.isOnboarded));
+  const isRepurchaseMode = isExplicitRepurchase || (!isExplicitPurchase && Boolean(isOnboarded && user?.primaryGym));
   const isFirstTime = !isRepurchaseMode;
 
   // Gym display details — in repurchase mode, prefer user's actual primary gym over stale guest selection
+  const draftGymId = getOnboardingDraft()?.gymId || "";
   const currentGymId = isRepurchaseMode
     ? (params.gymId || membershipInfo?.primaryGymId || primaryGymId || selectedGymId || "")
-    : (params.gymId || selectedGymId || primaryGymId || membershipInfo?.primaryGymId || "");
+    : (params.gymId || selectedGymId || draftGymId || primaryGymId || membershipInfo?.primaryGymId || "");
+
+  useFocusEffect(useCallback(() => {
+    if (!isFirstTime || !currentGymId) return;
+    saveOnboardingDraft({
+      step: "payment",
+      gymId: currentGymId,
+      gymName: params.gymName || selectedGymName || primaryGymName || undefined,
+      city: params.city,
+      address: params.address,
+      price: params.price,
+    }).catch(() => {});
+  }, [isFirstTime, currentGymId, params.gymName, params.city, params.address, params.price, selectedGymName, primaryGymName]));
   useEffect(() => {
     if (!currentGymId) {
       setLiveGym(null);
@@ -432,7 +446,23 @@ export default function OrderSummaryScreen() {
       {/* Header with Dynamic Title based on First-Time Purchase vs Repurchase */}
       <View style={styles.header}>
         <Pressable 
-          onPress={() => ackBack(router, "/onboarding/choose-gym")} 
+          onPress={() => {
+            if (!isFirstTime || !currentGymId) {
+              ackBack(router, isFirstTime ? "/onboarding/choose-gym" : "/(tabs)");
+              return;
+            }
+            const backParams = {
+              gymId: currentGymId,
+              gymName: params.gymName || selectedGymName || primaryGymName || "",
+              city: params.city || "",
+              address: params.address || "",
+              price: params.price || "",
+            };
+            saveOnboardingDraft({ step: "experience", ...backParams }).catch(() => {});
+            ackRoute("Going back…", () => {
+              router.replace({ pathname: "/onboarding/eligibility", params: backParams } as any);
+            });
+          }} 
           style={styles.backButton}
           hitSlop={10}
         >

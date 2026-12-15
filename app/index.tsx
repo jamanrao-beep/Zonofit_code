@@ -1,5 +1,6 @@
 import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
+import { openSignedInEntry } from "@/lib/onboardingDraft";
 import {
   Canvas,
   Group,
@@ -138,24 +139,12 @@ export default function SplashAnimationScreen() {
     let cancelled = false;
     (async () => {
       try {
-        if (!useAuthStore.getState().isLoaded) {
-          await useAuthStore.getState().initialize();
-        }
+        await useAuthStore.getState().initialize();
         if (cancelled) return;
 
-        const { isOnboarded, user, isSignedIn: signedIn } = useAuthStore.getState();
+        const { isSignedIn: signedIn } = useAuthStore.getState();
         if (signedIn) {
-          if (isOnboarded) {
-            nextRouteRef.current = "/(tabs)";
-          } else {
-            const phoneDigits = (user?.phone || "").replace(/\D/g, "");
-            const needsProfile =
-              phoneDigits.length < 10 ||
-              !user?.username ||
-              user.username === "ZonoFit Member" ||
-              user.username === "Google User";
-            nextRouteRef.current = needsProfile ? "/(auth)/create-account" : "/onboarding/select-city";
-          }
+          nextRouteRef.current = "resume";
           return;
         }
 
@@ -199,11 +188,12 @@ export default function SplashAnimationScreen() {
     const navigateNext = () => {
       if (!alive || isNavigating.current) return;
       isNavigating.current = true;
-      const { isSignedIn: signedIn, isOnboarded } = useAuthStore.getState();
-      let target = nextRouteRef.current || "/intro";
-      if (signedIn && isOnboarded) {
-        target = "/(tabs)";
+      const { isSignedIn: signedIn } = useAuthStore.getState();
+      if (signedIn || nextRouteRef.current === "resume") {
+        openSignedInEntry(routerRef.current);
+        return;
       }
+      const target = nextRouteRef.current || "/intro";
       routerRef.current.replace(target as never);
     };
 
