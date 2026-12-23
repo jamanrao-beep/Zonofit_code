@@ -2,7 +2,7 @@
  * landing.ts — the interactive parts of the home page (index.html):
  *   1. hero parallax (the arcs and the characters move at slightly different speeds when you scroll)
  *   2. compare cards: missed-day dots, coins flying into the credits counter, number count-ups
- *   3. the 30-day strip with the "Months 1–4 / Months 5–12" toggle
+ *   3. the 30-day strip (10 fixed visits every month)
  *   4. the savings calculator: slider → animated numbers + dot strip
  *
  * CHANGE HERE: the animation behaviour. To change the NUMBERS (price, visits per month) edit src/config/plan.ts.

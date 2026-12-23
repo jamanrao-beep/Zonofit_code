@@ -147,8 +147,8 @@ async function resolveGym(tx, primaryGymId, gymName) {
     }
     return gym;
 }
-function cycleMembershipAllocation(membershipPrice, cycleNumber) {
-    const initialVisits = cycleNumber <= 4 ? 10 : 15;
+function cycleMembershipAllocation(membershipPrice, _cycleNumber = 1) {
+    const initialVisits = 10;
     const perVisitCost = Math.round((membershipPrice / 25) * 100) / 100;
     const mandatoryAllocation = Math.round(perVisitCost * initialVisits * 100) / 100;
     const remainingCreditsToAdd = Math.max(0, Math.round((membershipPrice - mandatoryAllocation) / 10));
@@ -225,6 +225,10 @@ async function activatePaidMembership(tx, userId, input) {
         throw (0, errorHandler_1.createError)("This gym does not have a payable membership price yet.", 400, "PriceNotConfigured");
     }
     const membershipPrice = pricePaise / 100;
+    const planMonths = Math.max(1, Math.round(durationDays / 30));
+    if (currentCycle + planMonths > 12) {
+        throw (0, errorHandler_1.createError)("The 12-month cumulative membership limit has been reached.", 400, "CycleLimitReached");
+    }
     const { initialVisits, remainingCreditsToAdd } = cycleMembershipAllocation(membershipPrice, nextCycleNumber);
     const endDate = new Date(baseDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
     let wallet = await tx.creditWallet.findUnique({ where: { userId } });

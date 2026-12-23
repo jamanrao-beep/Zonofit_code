@@ -154,7 +154,8 @@ export default function EligibilityScreen() {
         closeSheet();
         return true;
       }
-      return false;
+      ackBack(router, "/onboarding/choose-gym");
+      return true;
     });
     return () => sub.remove();
   }, [done, rulesOpen, sheetOpen]);

@@ -168,8 +168,8 @@ async function resolveGym(tx: Tx, primaryGymId: string, gymName?: string | null)
   return gym;
 }
 
-export function cycleMembershipAllocation(membershipPrice: number, cycleNumber: number) {
-  const initialVisits = cycleNumber <= 4 ? 10 : 15;
+export function cycleMembershipAllocation(membershipPrice: number, _cycleNumber = 1) {
+  const initialVisits = 10;
   const perVisitCost = Math.round((membershipPrice / 25) * 100) / 100;
   const mandatoryAllocation = Math.round(perVisitCost * initialVisits * 100) / 100;
   const remainingCreditsToAdd = Math.max(0, Math.round((membershipPrice - mandatoryAllocation) / 10));
@@ -250,6 +250,10 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
   }
 
   const membershipPrice = pricePaise / 100;
+  const planMonths = Math.max(1, Math.round(durationDays / 30));
+  if (currentCycle + planMonths > 12) {
+    throw createError("The 12-month cumulative membership limit has been reached.", 400, "CycleLimitReached");
+  }
   const { initialVisits, remainingCreditsToAdd } = cycleMembershipAllocation(membershipPrice, nextCycleNumber);
   const endDate = new Date(baseDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
 

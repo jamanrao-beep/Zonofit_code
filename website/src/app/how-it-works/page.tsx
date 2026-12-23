@@ -73,7 +73,7 @@ export default function HowItWorksPage() {
         <div className="glass rounded-3xl p-10 text-center border border-emerald-500/20 bg-emerald-50/50">
           <h2 className="text-3xl font-bold text-black mb-4">Ready to start your fitness journey?</h2>
           <p className="text-gray-600 mb-8 max-w-xl mx-auto">
-            Download the app today, grab your first credit pack, and walk into any partner gym within minutes.
+            Download the app today, pick your partner gym, and walk in within minutes.
           </p>
           <div className="flex flex-wrap justify-center gap-4">
             <Link href="/plans" className="bg-primary hover:bg-primary-dark text-white px-8 py-4 rounded-full font-semibold transition-all shadow-[0_4px_20px_rgba(16,185,129,0.3)]">

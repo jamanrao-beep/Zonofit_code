@@ -77,7 +77,7 @@ function forYou(): Safe {
 
 function how(): Safe {
   const s = L.how;
-  const [a, b] = PLAN.stages;
+  const [a] = PLAN.stages;
   return html`
   <!-- HOW IT WORKS -->
   <section class="section" id="how" aria-labelledby="how-title">
@@ -89,10 +89,9 @@ function how(): Safe {
       <div class="cal" data-reveal>
         <div class="cal-head">
           <h3 id="cal-title">${s.calendarTitle}</h3>
-          <div class="seg" role="group" aria-label="${s.stageGroupLabel}" data-seg data-active="0">
+          <div class="seg" role="status" data-seg data-active="0">
             <span class="thumb" aria-hidden="true"></span>
             <button type="button" aria-pressed="true" data-commit="${a.visits}"><b>${a.label}</b><small>${a.visits} ${s.visitsUnit}</small></button>
-            <button type="button" aria-pressed="false" data-commit="${b.visits}"><b>${b.label}</b><small>${b.visits} ${s.visitsUnit}</small></button>
           </div>
         </div>
         <div class="grid30" data-grid30 role="img" aria-label="${a.visits} of ${PLAN.daysInMonth} days are ${s.fixedVisits}; the other days become credits if you skip them"></div>

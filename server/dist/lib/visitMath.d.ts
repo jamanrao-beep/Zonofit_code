@@ -1,5 +1,5 @@
 /** Plan-visit counters. Remaining never leaves 0..mandatory, and completed is the rest. */
-export declare function mandatoryVisitTotal(mandatoryVisits: number, cycleNumber: number): number;
+export declare function mandatoryVisitTotal(mandatoryVisits: number, _cycleNumber?: number): number;
 export declare function completedFromRemaining(remaining: number, mandatoryVisits: number, cycleNumber: number): number;
 /** One compulsory visit used at booking. Remaining stays at 0 once the plan is used up. */
 export declare function bookPrimaryVisit(remaining: number, mandatoryVisits: number, cycleNumber: number): {

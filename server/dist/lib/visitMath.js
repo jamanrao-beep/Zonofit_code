@@ -8,12 +8,11 @@ exports.restorePrimaryVisit = restorePrimaryVisit;
 exports.creditCancelRefund = creditCancelRefund;
 exports.isPrimaryVisitBooking = isPrimaryVisitBooking;
 exports.resolveRequestedGymKey = resolveRequestedGymKey;
-function mandatoryVisitTotal(mandatoryVisits, cycleNumber) {
+function mandatoryVisitTotal(mandatoryVisits, _cycleNumber) {
     const stored = Number.isFinite(mandatoryVisits) ? Math.trunc(mandatoryVisits) : 0;
     if (stored > 0)
         return stored;
-    const cycle = Number.isFinite(cycleNumber) ? Math.trunc(cycleNumber) : 1;
-    return cycle <= 4 ? 10 : 15;
+    return 10;
 }
 function completedFromRemaining(remaining, mandatoryVisits, cycleNumber) {
     const total = mandatoryVisitTotal(mandatoryVisits, cycleNumber);

@@ -33,7 +33,31 @@ type CreatorRow = {
   commissionPercent: unknown;
   isActive: unknown;
   expiresAt?: Date | string | null;
+  allowedPlanTypes?: string | null;
 };
+
+const VALID_PLAN_TYPES = new Set(["DAY", "WEEKLY", "MONTHLY", "THREE_MONTH", "SIX_MONTH"]);
+
+export function normalizeAllowedPlanTypes(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) return "ALL";
+  const upper = value.trim().toUpperCase();
+  if (upper === "ALL") return "ALL";
+  const tokens = upper
+    .split(",")
+    .map((t) => t.trim())
+    .filter((t) => VALID_PLAN_TYPES.has(t));
+  return tokens.length > 0 ? Array.from(new Set(tokens)).join(",") : "ALL";
+}
+
+export function isCreatorCodeAllowedForPlan(
+  allowedPlanTypes: string | null | undefined,
+  planType: string | null | undefined
+): boolean {
+  const normalized = normalizeAllowedPlanTypes(allowedPlanTypes);
+  if (normalized === "ALL") return true;
+  if (!planType) return false;
+  return normalized.split(",").includes(planType.trim().toUpperCase());
+}
 
 /** Whole numbers from MySQL integers, bigints, and decimal strings. Anything else is NaN. */
 export function asCount(value: unknown): number {
@@ -166,7 +190,7 @@ async function findCreatorRow(raw: string): Promise<CreatorRow | null> {
   const preferred = aliases[0];
   const alternate = aliases[1] ?? aliases[0];
   const rows = await prisma.$queryRaw<CreatorRow[]>`
-    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
+    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt, allowedPlanTypes
     FROM creator_codes
     WHERE code = ${preferred} OR code = ${alternate}
     ORDER BY CASE WHEN code = ${preferred} THEN 0 ELSE 1 END
@@ -224,6 +248,7 @@ export async function priceMembershipWithCreator(input: {
   userId: string;
   billPaise: number;
   creatorCode?: string | null;
+  planType?: string | null;
 }): Promise<{
   billPaise: number;
   creator: CreatorSnapshot | null;
@@ -249,6 +274,9 @@ export async function priceMembershipWithCreator(input: {
       }
       if (isRowExpired(row.expiresAt)) {
         throw createError("That creator code has expired.", 400, "CreatorCodeExpired");
+      }
+      if (!isCreatorCodeAllowedForPlan(row.allowedPlanTypes, input.planType)) {
+        throw createError("This offer code is not valid for the selected plan.", 400, "CreatorCodePlanMismatch");
       }
       if (await hasUserUsedCreatorCode(input.userId)) {
         throw createError("Offer codes can only be used once per account.", 400, "CreatorCodeAlreadyUsed");
@@ -297,7 +325,9 @@ export async function priceMembershipWithCreator(input: {
     }
   }
 
-  const savedLaunch = await launchReferralForUser(input.userId);
+  const isMultiMonth =
+    input.planType === "THREE_MONTH" || input.planType === "SIX_MONTH";
+  const savedLaunch = isMultiMonth ? null : await launchReferralForUser(input.userId);
   const launchDiscountPaise = launchDiscountForUse(savedLaunch, input.billPaise);
   const launch: LaunchBillDiscount | null = savedLaunch && launchDiscountPaise > 0
     ? { code: savedLaunch.code, percent: savedLaunch.percent, discountPaise: launchDiscountPaise }
@@ -365,6 +395,7 @@ export async function createCreatorCode(input: {
   commissionPercent?: unknown;
   validDays?: unknown;
   expiresAt?: unknown;
+  allowedPlanTypes?: unknown;
 }) {
   const creatorName = input.name.trim().slice(0, 80);
   if (!creatorName) throw createError("A creator name is required.", 400, "ValidationError");
@@ -372,6 +403,7 @@ export async function createCreatorCode(input: {
   const discountPercent = parseCreatorPercent(input.discountPercent, 10, "Member discount %", 95);
   const commissionPercent = parseCreatorPercent(input.commissionPercent, 5, "Creator commission %", 100);
   const expiresAt = parseExpiresAt({ validDays: input.validDays, expiresAt: input.expiresAt }) ?? null;
+  const allowedPlanTypes = normalizeAllowedPlanTypes(input.allowedPlanTypes);
   const code = normalizeCreatorCode(
     input.code?.trim() ? input.code : defaultCreatorCode(creatorName, discountPercent)
   );
@@ -382,9 +414,9 @@ export async function createCreatorCode(input: {
   try {
     await prisma.$executeRaw`
       INSERT INTO creator_codes
-        (id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt, createdAt, updatedAt)
+        (id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt, allowedPlanTypes, createdAt, updatedAt)
       VALUES
-        (${id}, ${code}, ${creatorName}, ${city}, ${discountPercent}, ${commissionPercent}, 1, ${expiresAt}, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
+        (${id}, ${code}, ${creatorName}, ${city}, ${discountPercent}, ${commissionPercent}, 1, ${expiresAt}, ${allowedPlanTypes}, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
     `;
   } catch (err) {
     if (/duplicate/i.test(String((err as { message?: string })?.message ?? ""))) {
@@ -401,6 +433,7 @@ export async function createCreatorCode(input: {
     commissionPercent,
     isActive: true,
     expiresAt: expiresAt ? expiresAt.toISOString() : null,
+    allowedPlanTypes,
   };
 }
 
@@ -556,6 +589,7 @@ const CREATOR_TABLES = [
     UNIQUE KEY \`creator_codes_code_key\` (\`code\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
   "ALTER TABLE `creator_codes` ADD COLUMN `expiresAt` DATETIME(3) NULL",
+  "ALTER TABLE `creator_codes` ADD COLUMN `allowedPlanTypes` VARCHAR(120) NOT NULL DEFAULT 'ALL'",
   `CREATE TABLE IF NOT EXISTS \`creator_code_uses\` (
     \`id\` VARCHAR(191) NOT NULL,
     \`codeId\` VARCHAR(191) NOT NULL,
@@ -589,7 +623,7 @@ export async function ensureCreatorTables(): Promise<void> {
 async function loadCreatorCodeRows(): Promise<CreatorRow[]> {
   try {
     return await prisma.$queryRaw<CreatorRow[]>`
-      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
+      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt, allowedPlanTypes
       FROM \`creator_codes\`
       ORDER BY createdAt DESC
     `;
@@ -627,6 +661,7 @@ export function presentCreatorAdminRow(
     commissionPercent: asCount(code.commissionPercent) || 0,
     isActive: isActiveFlag(code.isActive),
     expiresAt: code.expiresAt ? earnedAtIso(code.expiresAt) : null,
+    allowedPlanTypes: normalizeAllowedPlanTypes(code.allowedPlanTypes),
     isExpired: isRowExpired(code.expiresAt),
     paidUses: earned.length,
     billPaise: sum((row) => row.billPaise),

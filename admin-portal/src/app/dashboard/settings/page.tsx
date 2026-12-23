@@ -162,6 +162,30 @@ export default function AdminSettingsPage() {
             />
           </div>
           <div>
+            <label className="block text-sm font-bold text-black mb-2">Day Pass Lifetime Cap (Non-Members)</label>
+            <input
+              type="number"
+              min={0}
+              max={20}
+              name="trialDayCapLifetime"
+              value={settings?.trialDayCapLifetime ?? 2}
+              onChange={handleChange}
+              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-black mb-2">Weekly Pass Lifetime Cap (Non-Members)</label>
+            <input
+              type="number"
+              min={0}
+              max={10}
+              name="trialWeeklyCapLifetime"
+              value={settings?.trialWeeklyCapLifetime ?? 1}
+              onChange={handleChange}
+              className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-black"
+            />
+          </div>
+          <div>
             <label className="block text-sm font-bold text-black mb-2">Default Geofence Radius (Meters)</label>
             <input
               type="number"

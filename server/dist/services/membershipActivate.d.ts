@@ -30,7 +30,7 @@ export declare function parsePendingRenewal(raw?: string | null): PendingRenewal
  */
 export declare function rolloverPendingRenewalInTx(tx: Tx, userId: string): Promise<boolean>;
 export declare function rolloverPendingRenewalIfDue(userId: string): Promise<boolean>;
-export declare function cycleMembershipAllocation(membershipPrice: number, cycleNumber: number): {
+export declare function cycleMembershipAllocation(membershipPrice: number, _cycleNumber?: number): {
     initialVisits: number;
     perVisitCost: number;
     mandatoryAllocation: number;

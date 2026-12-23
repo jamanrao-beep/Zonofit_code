@@ -59,12 +59,12 @@ export default function TermsAndConditionsPage() {
 
             <section className="space-y-2">
               <h2 className="text-lg font-bold text-slate-950">2. Your ZonoFit Plan</h2>
-              <p>A ZonoFit gym plan is purchased for the gym selected by you as your primary gym. Plans operate on a monthly basis and may be renewed according to the applicable plan and payment terms shown at checkout. The exact plan price, included benefits, minimum monthly access requirement and available wallet credits will be shown before purchase.</p>
+              <p>A ZonoFit gym plan is purchased for the gym selected by you as your primary gym. Plans are available in Day Pass, Weekly Pass, Monthly, 3-Month, and 6-Month durations (up to 12 cumulative months total), and may be renewed according to the applicable plan and payment terms shown at checkout. Day Pass and Weekly Pass access applies to your primary gym only. The exact plan price, included benefits, minimum access requirement and available flexible credits will be shown before purchase.</p>
             </section>
 
             <section className="space-y-2">
               <h2 className="text-lg font-bold text-slate-950">3. Minimum Monthly Gym Access</h2>
-              <p>For the initial four months of a qualifying plan, the applicable minimum monthly gym-access requirement is 10 visits. From the fifth month onward, the applicable minimum monthly gym-access requirement is 15 visits, unless a different requirement is clearly displayed for your plan. The minimum-access component is part of the monthly plan structure. If you do not use all applicable minimum visits during the relevant month, unused minimum visits do not become a cash refund.</p>
+              <p>For all qualifying ZonoFit membership plans, the applicable minimum monthly gym-access requirement is consistently <strong>10 mandatory visits per month</strong> (e.g. 10 visits for Monthly, 30 visits across a 3-Month plan, and 60 visits across a 6-Month plan), usable during the active plan period. The minimum-access component is part of the plan structure, and primary gym visits deduct from mandatory visits first. Unused mandatory visits do not become a cash refund.</p>
             </section>
 
             <section className="space-y-2">
@@ -74,7 +74,7 @@ export default function TermsAndConditionsPage() {
 
             <section className="space-y-2">
               <h2 className="text-lg font-bold text-slate-950">5. Credit Expiry</h2>
-              <p>Credits associated with a monthly plan remain available according to the applicable plan period and expire 15 days after the end of the relevant monthly membership period, unless otherwise stated at purchase or required by applicable law. Expired credits cannot ordinarily be restored.</p>
+              <p>Flexible credits associated with a plan remain available for the duration of the active plan and expire 15 days after the end of the plan period, unless otherwise stated at purchase or required by applicable law. During the 15-day post-expiry window, credits cannot be used for gym visits and are available only for non-gym-visit deductions. Expired credits cannot ordinarily be restored.</p>
             </section>
 
             <section className="space-y-2">

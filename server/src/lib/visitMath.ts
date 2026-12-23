@@ -1,10 +1,9 @@
 /** Plan-visit counters. Remaining never leaves 0..mandatory, and completed is the rest. */
 
-export function mandatoryVisitTotal(mandatoryVisits: number, cycleNumber: number): number {
+export function mandatoryVisitTotal(mandatoryVisits: number, _cycleNumber?: number): number {
   const stored = Number.isFinite(mandatoryVisits) ? Math.trunc(mandatoryVisits) : 0;
   if (stored > 0) return stored;
-  const cycle = Number.isFinite(cycleNumber) ? Math.trunc(cycleNumber) : 1;
-  return cycle <= 4 ? 10 : 15;
+  return 10;
 }
 
 export function completedFromRemaining(

@@ -19,7 +19,10 @@ type CreatorRow = {
     commissionPercent: unknown;
     isActive: unknown;
     expiresAt?: Date | string | null;
+    allowedPlanTypes?: string | null;
 };
+export declare function normalizeAllowedPlanTypes(value: unknown): string;
+export declare function isCreatorCodeAllowedForPlan(allowedPlanTypes: string | null | undefined, planType: string | null | undefined): boolean;
 /** Whole numbers from MySQL integers, bigints, and decimal strings. Anything else is NaN. */
 export declare function asCount(value: unknown): number;
 /** AMAN10 and AMAN10% are the same code. */
@@ -64,6 +67,7 @@ export declare function priceMembershipWithCreator(input: {
     userId: string;
     billPaise: number;
     creatorCode?: string | null;
+    planType?: string | null;
 }): Promise<{
     billPaise: number;
     creator: CreatorSnapshot | null;
@@ -95,6 +99,7 @@ export declare function createCreatorCode(input: {
     commissionPercent?: unknown;
     validDays?: unknown;
     expiresAt?: unknown;
+    allowedPlanTypes?: unknown;
 }): Promise<{
     id: `${string}-${string}-${string}-${string}-${string}`;
     code: string;
@@ -104,6 +109,7 @@ export declare function createCreatorCode(input: {
     commissionPercent: number;
     isActive: boolean;
     expiresAt: string | null;
+    allowedPlanTypes: string;
 }>;
 export declare function setCreatorActive(id: string, isActive: boolean): Promise<void>;
 export declare function updateCreatorCode(id: string, input: {
@@ -151,6 +157,7 @@ export declare function presentCreatorAdminRow(code: CreatorRow, uses: UseRow[],
     commissionPercent: number;
     isActive: boolean;
     expiresAt: string | null;
+    allowedPlanTypes: string;
     isExpired: boolean;
     paidUses: number;
     billPaise: number;
@@ -181,6 +188,7 @@ export declare function listCreatorsForAdmin(): Promise<{
     commissionPercent: number;
     isActive: boolean;
     expiresAt: string | null;
+    allowedPlanTypes: string;
     isExpired: boolean;
     paidUses: number;
     billPaise: number;

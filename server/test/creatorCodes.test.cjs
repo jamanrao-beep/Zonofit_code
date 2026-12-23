@@ -11,6 +11,8 @@ const {
   parseExpiresAt,
   isRowExpired,
   presentCreatorAdminRow,
+  normalizeAllowedPlanTypes,
+  isCreatorCodeAllowedForPlan,
 } = require("../dist/lib/creatorCodes.js");
 
 test("AMAN10 and AMAN10% are the same creator code", () => {
@@ -146,4 +148,13 @@ test("admin creator rows stay JSON-safe when percents come back as strings and u
   assert.equal(row.uses.length, 1);
   assert.equal(row.uses[0].memberName, "Riya");
   JSON.stringify(row);
+});
+
+test("creator code plan scoping blocks Monthly-only codes on 3-month and 6-month plans", () => {
+  assert.equal(normalizeAllowedPlanTypes(undefined), "ALL");
+  assert.equal(normalizeAllowedPlanTypes("monthly, three_month"), "MONTHLY,THREE_MONTH");
+  assert.equal(isCreatorCodeAllowedForPlan("ALL", "SIX_MONTH"), true);
+  assert.equal(isCreatorCodeAllowedForPlan("MONTHLY", "MONTHLY"), true);
+  assert.equal(isCreatorCodeAllowedForPlan("MONTHLY", "THREE_MONTH"), false);
+  assert.equal(isCreatorCodeAllowedForPlan("MONTHLY", "SIX_MONTH"), false);
 });

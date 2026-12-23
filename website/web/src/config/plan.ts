@@ -12,10 +12,10 @@ export const PLAN = {
   daysInMonth: 30,
   /** Days missed in the compare-card example. */
   missedExample: 15,
-  /** Fixed visits per month, by how long the person has been on the plan. */
+  /** Fixed visits per month — consistently 10 visits/month across all months. */
+  fixedVisitsPerMonth: 10,
   stages: [
-    { label: 'Months 1–4', visits: 10 },
-    { label: 'Months 5–12', visits: 15 },
+    { label: 'Every month', visits: 10 },
   ],
 } as const;
 

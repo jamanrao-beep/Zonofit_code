@@ -9,7 +9,7 @@
  */
 import { PLAN, PER_DAY, formatINR, wastedAt, creditsAt } from '../config/plan';
 
-const [stageA, stageB] = PLAN.stages;
+const [stageA] = PLAN.stages;
 const startDays = PLAN.daysInMonth - PLAN.missedExample;
 
 export const LANDING = {
@@ -134,7 +134,7 @@ export const LANDING = {
       { q: 'What if I miss days?', a: "No money is wasted. The days you don't use become credits." },
       {
         q: 'What are the fixed visits?',
-        a: `To help you build a habit: ${stageA.visits} visits a month for ${stageA.label.toLowerCase()}, then ${stageB.visits} visits a month for ${stageB.label.toLowerCase()}.`,
+        a: `To help you build a habit: ${stageA.visits} fixed visits a month, every month. Unused days beyond those ${stageA.visits} visits become credits.`,
       },
       {
         q: 'Where can I use credits?',
