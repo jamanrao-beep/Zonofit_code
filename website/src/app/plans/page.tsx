@@ -178,6 +178,7 @@ export default function PlansPage() {
   const [monthlyFee, setMonthlyFee] = useState<number>(3000);
   const [liveGyms, setLiveGyms] = useState<LiveGym[]>([]);
   const [selectedGymId, setSelectedGymId] = useState<string>("");
+  const [activeTab, setActiveTab] = useState<"trial" | "membership">("membership");
 
   useEffect(() => {
     let cancelled = false;
@@ -213,6 +214,8 @@ export default function PlansPage() {
   }, []);
 
   const plans = useMemo(() => computeDisplayPlans(monthlyFee), [monthlyFee]);
+  const selectedGym = liveGyms.find((g) => g.id === selectedGymId);
+  const visiblePlans = activeTab === "trial" ? plans.slice(0, 2) : plans.slice(2);
 
   return (
     <div className="relative min-h-[calc(100vh-80px)] overflow-hidden flex flex-col pt-24 pb-20">
@@ -241,18 +244,22 @@ export default function PlansPage() {
           </p>
         </div>
 
-        {/* Interactive M Preview */}
-        <div className="glass rounded-3xl p-6 md:p-8 border border-black/5 mb-10 max-w-3xl mx-auto">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+        {/* Gym & Mode Header */}
+        <div className="max-w-5xl mx-auto mb-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-primary mb-1">
-                Indicative Price Preview
+              <p className="text-xs font-bold uppercase tracking-widest text-gray-500 mb-1">
+                Plans at this gym
               </p>
-              <h2 className="text-xl font-bold text-black">
-                Gym&apos;s Monthly Fee: {formatINR(monthlyFee)}
+              <h2 className="text-2xl md:text-3xl font-extrabold text-black tracking-tight">
+                {selectedGym ? selectedGym.name : `Gym Monthly Fee: ${formatINR(monthlyFee)}`}
               </h2>
+              <p className="text-sm text-gray-500 mt-1">
+                {selectedGym?.area ? `${selectedGym.area} · ` : ""}GST included · 10 mandatory visits/month
+              </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+
+            <div className="flex flex-wrap items-center gap-3">
               {liveGyms.length > 0 ? (
                 <select
                   aria-label="Select partner gym"
@@ -262,7 +269,7 @@ export default function PlansPage() {
                     setSelectedGymId(e.target.value);
                     if (gym?.monthlyPrice) setMonthlyFee(gym.monthlyPrice);
                   }}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-gray-200 text-gray-800"
+                  className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-white border border-gray-200 text-gray-800 shadow-sm"
                 >
                   {liveGyms.map((g) => (
                     <option key={g.id} value={g.id}>
@@ -276,10 +283,10 @@ export default function PlansPage() {
                     key={preset}
                     type="button"
                     onClick={() => setMonthlyFee(preset)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                    className={`px-3.5 py-2 rounded-full text-xs font-semibold transition-all ${
                       monthlyFee === preset
-                        ? "bg-primary text-white shadow-sm"
-                        : "bg-white/80 text-gray-700 border border-gray-200 hover:bg-white"
+                        ? "bg-black text-white shadow-sm"
+                        : "bg-white text-gray-700 border border-gray-200 hover:bg-gray-50"
                     }`}
                   >
                     {formatINR(preset)}/mo
@@ -288,107 +295,81 @@ export default function PlansPage() {
               )}
             </div>
           </div>
-          <input
-            type="range"
-            min={1000}
-            max={6000}
-            step={100}
-            value={monthlyFee}
-            onChange={(e) => setMonthlyFee(Number(e.target.value))}
-            aria-label="Gym monthly fee preview"
-            className="w-full accent-emerald-600 cursor-pointer"
-          />
-          <p className="text-xs text-gray-500 mt-2">
-            Preview only — final payable price is always calculated by the
-            ZonoFit server for your selected partner gym at checkout.
-          </p>
-        </div>
 
-        {/* Trial Plans */}
-        <div className="grid md:grid-cols-2 gap-6 mb-8">
-          {plans.slice(0, 2).map((plan) => (
-            <div
-              key={plan.id}
-              className="glass rounded-3xl p-7 border border-black/5 flex flex-col justify-between"
+          {/* Try First / Memberships Segmented Toggle */}
+          <div className="inline-flex p-1 rounded-full bg-[#f1efe6] border border-black/5">
+            <button
+              type="button"
+              onClick={() => setActiveTab("trial")}
+              className={`px-5 py-2 rounded-full text-sm font-semibold transition-all ${
+                activeTab === "trial"
+                  ? "bg-[#111915] text-white shadow-sm"
+                  : "text-gray-600 hover:text-black"
+              }`}
             >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-4">
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-                    {plan.name}
-                  </span>
-                  <span className="text-xs font-semibold text-gray-500">
-                    {plan.scope}
-                  </span>
-                </div>
-                <div className="flex items-baseline gap-2 mb-1">
-                  <span className="text-3xl font-bold text-black">
-                    {formatINR(plan.userPrice)}
-                  </span>
-                  <span className="text-sm text-gray-500">
-                    ({formatINR(plan.perVisit)} / visit)
-                  </span>
-                </div>
-                <p className="text-sm text-gray-600 mb-5">{plan.tagline}</p>
-                <div className="space-y-2.5">
-                  {plan.features.map((feat, i) => (
-                    <div key={i} className="flex items-start gap-2.5">
-                      <div className="bg-emerald-100 text-emerald-600 rounded-full p-1 mt-0.5">
-                        <Check size={12} strokeWidth={3} />
-                      </div>
-                      <span className="text-gray-600 text-sm">{feat}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ))}
+              Try First
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("membership")}
+              className={`px-5 py-2 rounded-full text-sm font-semibold transition-all ${
+                activeTab === "membership"
+                  ? "bg-[#111915] text-white shadow-sm"
+                  : "text-gray-600 hover:text-black"
+              }`}
+            >
+              Memberships
+            </button>
+          </div>
         </div>
 
-        {/* Membership Plans */}
-        <div className="grid md:grid-cols-3 gap-7 mb-14">
-          {plans.slice(2).map((plan) => (
+        {/* Active Plan Cards */}
+        <div
+          className={`max-w-5xl mx-auto grid gap-6 mb-14 ${
+            activeTab === "trial" ? "md:grid-cols-2" : "md:grid-cols-3"
+          }`}
+        >
+          {visiblePlans.map((plan) => (
             <div
               key={plan.id}
-              className={`glass relative rounded-3xl p-7 border flex flex-col justify-between ${
+              className={`bg-white relative rounded-3xl p-7 border flex flex-col justify-between transition-all ${
                 plan.popular
-                  ? "border-primary shadow-xl md:scale-[1.03] z-10"
-                  : "border-black/5"
+                  ? "border-primary shadow-lg"
+                  : "border-black/10 shadow-sm"
               }`}
             >
               {plan.popular ? (
-                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-primary text-white px-4 py-1 rounded-full text-xs font-bold flex items-center gap-1 shadow-md">
-                  <Zap size={13} /> MOST POPULAR
+                <div className="absolute -top-3 left-6 bg-primary text-white px-3.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 shadow-sm">
+                  <Zap size={12} /> MOST POPULAR
                 </div>
               ) : plan.badge ? (
-                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-emerald-900 text-white px-3.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 shadow-sm">
-                  <Sparkles size={12} /> {plan.badge}
+                <div className="inline-flex w-fit mb-3 px-3 py-1 rounded-full text-xs font-semibold bg-[#f1efe6] text-gray-700">
+                  {plan.badge}
                 </div>
               ) : null}
 
               <div>
-                <div className="flex items-center justify-between gap-2 mb-4">
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
-                    {plan.name}
-                  </span>
-                  <span className="text-xs font-semibold text-gray-500">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-lg font-bold text-black">{plan.name}</h3>
+                  <span className="text-xs font-medium text-gray-500">
                     {plan.scope}
                   </span>
                 </div>
 
                 <div className="flex items-baseline gap-2 mb-1">
-                  <span className="text-4xl font-bold text-black">
+                  <span className="text-4xl font-extrabold text-black tracking-tight">
                     {formatINR(plan.userPrice)}
                   </span>
                   <span className="text-xs text-gray-500 font-medium">
                     ({formatINR(plan.perVisit)} / visit)
                   </span>
                 </div>
-                <p className="text-sm text-gray-600 mb-6">{plan.tagline}</p>
+                <p className="text-sm text-gray-600 mb-5">{plan.tagline}</p>
 
-                <div className="space-y-3 mb-7">
+                <div className="space-y-2.5 mb-7">
                   {plan.features.map((feat, i) => (
                     <div key={i} className="flex items-start gap-2.5">
-                      <div className="bg-emerald-100 text-emerald-600 rounded-full p-1 mt-0.5">
+                      <div className="bg-emerald-100 text-emerald-700 rounded-full p-1 mt-0.5">
                         <Check size={12} strokeWidth={3} />
                       </div>
                       <span className="text-gray-600 text-sm">{feat}</span>
@@ -399,10 +380,10 @@ export default function PlansPage() {
 
               <a
                 href="/find-gym"
-                className={`w-full py-3.5 rounded-xl font-semibold transition-all text-center block ${
+                className={`w-full py-3 rounded-full font-semibold transition-all text-center block border ${
                   plan.popular
-                    ? "bg-primary hover:bg-primary-dark text-white"
-                    : "glass border border-gray-200 hover:bg-white text-black"
+                    ? "bg-primary hover:bg-primary-dark text-white border-primary"
+                    : "bg-white hover:bg-gray-50 text-emerald-900 border-black/15"
                 }`}
               >
                 Explore Partner Gyms
