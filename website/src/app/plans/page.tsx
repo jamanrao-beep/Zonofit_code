@@ -134,7 +134,7 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
       features: [
         "Exact gym monthly price — zero markup",
         "10 mandatory visits/month (deducted first at primary gym)",
-        `${formatINR(15 * monthly.perVisit)} flexible money usable across partner gyms, sports & wellness`,
+        `${formatINR(15 * monthly.perVisit)} flexible credits usable across partner gyms, sports & wellness`,
       ],
     },
     {
@@ -150,7 +150,7 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
       badge: "Lower per-visit",
       features: [
         "30 mandatory visits (10/mo) usable anytime during the 3 months",
-        `${formatINR(24 * threeMo.perVisit)} flexible money usable at your gym or anywhere on ZonoFit`,
+        `${formatINR(24 * threeMo.perVisit)} flexible credits usable at your gym or anywhere on ZonoFit`,
         "Lower per-visit rate than Monthly",
       ],
     },
@@ -167,7 +167,7 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
       badge: "Best value",
       features: [
         "60 mandatory visits (10/mo) usable anytime during the 6 months",
-        `${formatINR(30 * sixMo.perVisit)} flexible money usable at your gym or anywhere on ZonoFit`,
+        `${formatINR(30 * sixMo.perVisit)} flexible credits usable at your gym or anywhere on ZonoFit`,
         "Lowest per-visit rate across all ZonoFit plans",
       ],
     },
