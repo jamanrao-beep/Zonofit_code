@@ -190,8 +190,20 @@ export default function PlansPage() {
         );
         if (withPrice.length > 0) {
           setLiveGyms(withPrice);
-          setSelectedGymId(withPrice[0].id);
-          setMonthlyFee(withPrice[0].monthlyPrice as number);
+          const requestedGym =
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("gym")
+              : null;
+          const matched = requestedGym
+            ? withPrice.find(
+                (g) =>
+                  g.id === requestedGym ||
+                  g.name.toLowerCase() === requestedGym.toLowerCase()
+              )
+            : null;
+          const initial = matched ?? withPrice[0];
+          setSelectedGymId(initial.id);
+          setMonthlyFee(initial.monthlyPrice as number);
         }
       })
       .catch(() => {});

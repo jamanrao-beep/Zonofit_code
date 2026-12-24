@@ -165,6 +165,11 @@ function gymCard(g: ViewGym, i: number): HTMLElement {
   const a = must('[data-link]', li);
   a.setAttribute('href', g.link);
   a.setAttribute('aria-label', F.results.mapsLabel(g.name));
+  li.style.cursor = 'pointer';
+  li.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement | null)?.closest('a, button')) return;
+    window.location.href = `/plans?gym=${encodeURIComponent(g.id)}`;
+  });
   return li;
 }
 
