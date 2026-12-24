@@ -166,9 +166,5 @@ export function signedInEntryHref() {
 }
 
 export function openSignedInEntry(router: ReplaceRouter) {
-  const entry = signedInEntryHref();
-  if ("viewingGym" in entry && entry.viewingGym) {
-    useAuthStore.getState().setIsViewingOnboardingGym(true);
-  }
-  router.replace(entry.href);
+  router.replace("/(tabs)");
 }
