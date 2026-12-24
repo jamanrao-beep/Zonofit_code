@@ -123,7 +123,7 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
     {
       id: "monthly",
       name: "Monthly",
-      tagline: "25 visits · 10 mandatory + 15 flexible",
+      tagline: `25 visits · 10 mandatory + ${formatINR(15 * monthly.perVisit)} flexible`,
       visits: 25,
       mandatory: 10,
       flexible: 15,
@@ -134,13 +134,13 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
       features: [
         "Exact gym monthly price — zero markup",
         "10 mandatory visits/month (deducted first at primary gym)",
-        "15 flexible credits usable across partner gyms, sports & wellness",
+        `${formatINR(15 * monthly.perVisit)} flexible money usable across partner gyms, sports & wellness`,
       ],
     },
     {
       id: "three_month",
       name: "3-Month",
-      tagline: "54 visits (18/mo) · 30 mandatory + 24 flexible",
+      tagline: `54 visits (18/mo) · 30 mandatory + ${formatINR(24 * threeMo.perVisit)} flexible`,
       visits: 54,
       mandatory: 30,
       flexible: 24,
@@ -150,14 +150,14 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
       badge: "Lower per-visit",
       features: [
         "30 mandatory visits (10/mo) usable anytime during the 3 months",
-        "24 flexible credits usable at your gym or anywhere on ZonoFit",
+        `${formatINR(24 * threeMo.perVisit)} flexible money usable at your gym or anywhere on ZonoFit`,
         "Lower per-visit rate than Monthly",
       ],
     },
     {
       id: "six_month",
       name: "6-Month",
-      tagline: "90 visits (15/mo) · 60 mandatory + 30 flexible",
+      tagline: `90 visits (15/mo) · 60 mandatory + ${formatINR(30 * sixMo.perVisit)} flexible`,
       visits: 90,
       mandatory: 60,
       flexible: 30,
@@ -167,7 +167,7 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
       badge: "Best value",
       features: [
         "60 mandatory visits (10/mo) usable anytime during the 6 months",
-        "30 flexible credits usable at your gym or anywhere on ZonoFit",
+        `${formatINR(30 * sixMo.perVisit)} flexible money usable at your gym or anywhere on ZonoFit`,
         "Lowest per-visit rate across all ZonoFit plans",
       ],
     },
