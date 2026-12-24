@@ -244,6 +244,14 @@ router.post(
           },
         });
 
+        if (!user && req.dbUserId) {
+          user = await prisma.user.update({
+            where: { id: req.dbUserId },
+            data: { phone },
+            include: { wallet: true, membership: true },
+          });
+        }
+
         if (!user) {
           const uniqueReferralCode = await generateUniqueReferralCode();
           user = await prisma.user.create({

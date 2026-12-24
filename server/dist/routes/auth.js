@@ -212,6 +212,13 @@ router.post("/verify", auth_1.optionalAuth, [
                     membership: true,
                 },
             });
+            if (!user && req.dbUserId) {
+                user = await prisma_1.default.user.update({
+                    where: { id: req.dbUserId },
+                    data: { phone },
+                    include: { wallet: true, membership: true },
+                });
+            }
             if (!user) {
                 const uniqueReferralCode = await (0, referral_1.generateUniqueReferralCode)();
                 user = await prisma_1.default.user.create({
