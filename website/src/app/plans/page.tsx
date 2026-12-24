@@ -99,7 +99,7 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
       badge: "Trial",
       features: [
         "1 visit at your selected primary gym",
-        "Up to 2 lifetime Day Passes for new members",
+        "Great for a single trial workout",
         "No long-term commitment",
       ],
     },
@@ -116,8 +116,8 @@ function computeDisplayPlans(monthlyFee: number): PlanCard[] {
       badge: "Trial",
       features: [
         "3 visits within 7 days at your primary gym",
-        "1 lifetime Weekly Pass for new members",
-        "Great way to test timings and equipment",
+        "Ideal for testing timings and equipment",
+        "No long-term commitment",
       ],
     },
     {
