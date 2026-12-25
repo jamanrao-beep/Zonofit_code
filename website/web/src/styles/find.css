@@ -262,3 +262,90 @@ html:active-view-transition .search { animation: none; }
   font-size: 12.5px;
   font-weight: 700;
 }
+
+.card.is-selected {
+  border: 2px solid #11663b !important;
+  transform: translateY(-4px);
+  box-shadow: 0 14px 30px rgba(17, 102, 59, 0.14);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.zf-plan-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.zf-popular-pill {
+  background: #8ce96c;
+  color: #0a3d25;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.zf-calc-strip {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: #f9f7ef;
+  border: 1px solid #e6e2d3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+.zf-calc-left {
+  flex: 1 1 240px;
+}
+.zf-calc-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #122119;
+  margin-bottom: 8px;
+}
+.zf-calc-range {
+  width: 100%;
+  accent-color: #11663b;
+  cursor: pointer;
+}
+.zf-calc-right {
+  text-align: right;
+}
+.zf-calc-amt {
+  font-size: 24px;
+  font-weight: 800;
+  color: #0a3d25;
+}
+.zf-calc-cap {
+  font-size: 12px;
+  color: #11663b;
+}
+.zf-credits-details {
+  margin-top: 16px;
+  border-top: 1px solid #e2e9e3;
+  padding-top: 12px;
+}
+.zf-credits-details summary {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #35463c;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.zf-credits-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: #516359;
+}
+.zf-credits-cols b {
+  display: block;
+  color: #122119;
+  margin-bottom: 3px;
+}

@@ -206,20 +206,34 @@ function computeGymPlans(M: number) {
 }
 
 let activeInlinePanel: HTMLElement | null = null;
+let activeSelectedCard: HTMLElement | null = null;
 function openInlinePlans(li: HTMLElement, g: ViewGym): void {
+  if (activeSelectedCard) {
+    activeSelectedCard.classList.remove('is-selected');
+    activeSelectedCard = null;
+  }
   if (activeInlinePanel) {
     const same = activeInlinePanel.dataset.gymId === g.id;
     activeInlinePanel.remove();
     activeInlinePanel = null;
     if (same) return;
   }
+  li.classList.add('is-selected');
+  activeSelectedCard = li;
   const M = liveGymPrices.get(g.id) ?? liveGymPrices.get(g.name.toLowerCase()) ?? 3000;
   const data = computeGymPlans(M);
   let mode: 'trial' | 'membership' = 'membership';
 
   const panel = h('li', { class: 'zf-plans-panel', attrs: { 'data-gym-id': g.id } });
   const closeBtn = h('button', { class: 'zf-plans-close', text: '✕', attrs: { type: 'button', 'aria-label': 'Close plans' } });
-  closeBtn.addEventListener('click', () => { panel.remove(); activeInlinePanel = null; });
+  closeBtn.addEventListener('click', () => {
+    panel.remove();
+    activeInlinePanel = null;
+    if (activeSelectedCard) {
+      activeSelectedCard.classList.remove('is-selected');
+      activeSelectedCard = null;
+    }
+  });
 
   const header = h('div', { class: 'zf-plans-head' }, [
     h('div', {}, [
@@ -251,7 +265,10 @@ function openInlinePlans(li: HTMLElement, g: ViewGym): void {
     } else {
       for (const p of data.membership) {
         grid.append(h('div', { class: `zf-plan-card${p.popular ? ' is-popular' : ''}` }, [
-          h('div', { class: 'zf-plan-name', text: p.name }),
+          h('div', { class: 'zf-plan-top' }, [
+            h('div', { class: 'zf-plan-name', text: p.name }),
+            p.popular ? h('span', { class: 'zf-popular-pill', text: 'Popular' }) : null,
+          ]),
           h('div', { class: 'zf-plan-price', text: p.price }),
           h('div', { class: 'zf-plan-sub', text: p.sub }),
           h('div', { class: 'zf-plan-save', text: p.save }),
@@ -262,7 +279,47 @@ function openInlinePlans(li: HTMLElement, g: ViewGym): void {
   btnTrial.addEventListener('click', () => { mode = 'trial'; renderCards(); });
   btnMem.addEventListener('click', () => { mode = 'membership'; renderCards(); });
   renderCards();
-  panel.append(header, toggle, grid);
+
+  const perDay = M / 25;
+  const calcLabel = h('div', { class: 'zf-calc-label', text: 'If you visit 12 days this month' });
+  const calcRange = h('input', { class: 'zf-calc-range', attrs: { type: 'range', min: '0', max: '25', value: '12', 'aria-label': 'Days visited this month' } }) as HTMLInputElement;
+  const calcAmt = h('div', { class: 'zf-calc-amt', text: `₹${Math.round(13 * perDay).toLocaleString('en-IN')}` });
+  calcRange.addEventListener('input', () => {
+    const d = Number(calcRange.value);
+    const savedVisits = Math.max(0, 25 - Math.max(d, 10));
+    calcLabel.textContent = `If you visit ${d} days this month`;
+    calcAmt.textContent = `₹${Math.round(savedVisits * perDay).toLocaleString('en-IN')}`;
+  });
+  const calcStrip = h('div', { class: 'zf-calc-strip' }, [
+    h('div', { class: 'zf-calc-left' }, [calcLabel, calcRange]),
+    h('div', { class: 'zf-calc-right' }, [
+      calcAmt,
+      h('div', { class: 'zf-calc-cap', text: 'saved in ZonoFit Credits' }),
+    ]),
+  ]);
+
+  const details = h('details', { class: 'zf-credits-details' }, [
+    h('summary', {}, [
+      document.createTextNode('How ZonoFit Credits & trial limits work'),
+      h('span', { text: '▾' }),
+    ]),
+    h('div', { class: 'zf-credits-cols' }, [
+      h('div', {}, [
+        h('b', { text: '15-day grace window' }),
+        document.createTextNode('After your membership ends, unused flexible credits stay usable through a 15-day grace window, but not for gym visits.'),
+      ]),
+      h('div', {}, [
+        h('b', { text: '20% transfer cut' }),
+        document.createTextNode('Credits left when the 15-day grace window ends convert into your next plan or pass at 80% value, with a 20% transfer cut.'),
+      ]),
+      h('div', {}, [
+        h('b', { text: 'Trial limits' }),
+        document.createTextNode('Trial pass limits apply per new user at your selected primary gym.'),
+      ]),
+    ]),
+  ]);
+
+  panel.append(header, toggle, grid, calcStrip, details);
 
   const parent = li.parentElement;
   const siblings = parent ? Array.from(parent.children).filter(el => el !== panel) : [];
