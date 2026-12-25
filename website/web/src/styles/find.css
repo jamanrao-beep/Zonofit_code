@@ -147,10 +147,11 @@ html:active-view-transition .search { animation: none; }
 /* Inline gym plans panel */
 .zf-plans-panel {
   grid-column: 1 / -1;
-  background: #ffffff;
-  border: 1px solid #e2e9e3;
+  background: var(--card, #ffffff);
+  border: 1px solid var(--line, #e2e9e3);
   border-radius: 26px;
   padding: 24px;
+  font-family: inherit;
   box-shadow: 0 12px 32px rgba(15, 28, 20, 0.06);
 }
 .zf-plans-head {
@@ -169,9 +170,11 @@ html:active-view-transition .search { animation: none; }
   margin: 0 0 4px;
 }
 .zf-plans-title {
+  font-family: inherit;
   font-size: 22px;
   font-weight: 800;
-  color: #122119;
+  letter-spacing: -0.02em;
+  color: var(--ink, #142219);
   margin: 0;
 }
 .zf-plans-sub {
@@ -223,18 +226,21 @@ html:active-view-transition .search { animation: none; }
   color: #122119;
 }
 .zf-plan-card.is-popular {
-  background: #0a3d25;
+  background: var(--deep, #133b25);
   color: #ffffff;
-  border-color: #0a3d25;
+  border-color: var(--deep, #133b25);
 }
 .zf-plan-name {
+  font-family: inherit;
   font-weight: 700;
-  font-size: 15px;
+  font-size: 16px;
   margin-bottom: 8px;
 }
 .zf-plan-price {
-  font-size: 28px;
+  font-family: inherit;
+  font-size: 30px;
   font-weight: 800;
+  letter-spacing: -0.03em;
   margin-bottom: 4px;
 }
 .zf-plan-sub {
