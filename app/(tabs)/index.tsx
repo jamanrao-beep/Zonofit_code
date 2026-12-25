@@ -170,8 +170,9 @@ export default function HomeScreen() {
   ) ? membershipInfo.gymName 
     : (userPrimaryGymName || selectedGymName || user?.primaryGym || "Your Primary Gym");
 
-  const cycleNum = membershipInfo?.cycleNumber || currentMonth || 1;
-  const mandatoryVisits = membershipInfo?.mandatoryVisits || (cycleNum <= 4 ? 10 : 15);
+  const hasActiveMembership = Boolean(membershipInfo && membershipInfo.status === "ACTIVE");
+  const cycleNum = hasActiveMembership ? (membershipInfo?.cycleNumber || currentMonth || 0) : 0;
+  const mandatoryVisits = hasActiveMembership ? (membershipInfo?.mandatoryVisits || 10) : 0;
   const visitsLeft = typeof visitsRemaining === "number" && visitsRemaining <= mandatoryVisits
     ? Math.max(0, visitsRemaining)
     : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
