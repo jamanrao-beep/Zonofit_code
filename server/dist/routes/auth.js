@@ -173,20 +173,38 @@ router.post("/verify", auth_1.optionalAuth, [
         }
         const taken = await prisma_1.default.user.findFirst({
             where: { phone, NOT: { id: req.dbUserId } },
-            select: { id: true },
+            select: { id: true, email: true },
         });
         if (taken) {
-            res.status(409).json({
-                error: "PhoneInUse",
-                message: "That phone number is already on another account. Sign in with it instead.",
+            const current = await prisma_1.default.user.findUnique({
+                where: { id: req.dbUserId },
+                select: { id: true, email: true, phone: true, membership: { select: { id: true } } },
             });
-            return;
+            if (taken.email.endsWith("@zonofit.com") && current && !current.phone && !current.membership) {
+                user = await prisma_1.default.$transaction(async (tx) => {
+                    await tx.user.delete({ where: { id: current.id } });
+                    return tx.user.update({
+                        where: { id: taken.id },
+                        data: { email: current.email },
+                        include: { wallet: true, membership: true },
+                    });
+                });
+            }
+            else {
+                res.status(409).json({
+                    error: "PhoneInUse",
+                    message: "That phone number is already on another account. Sign in with it instead.",
+                });
+                return;
+            }
         }
-        user = await prisma_1.default.user.update({
-            where: { id: req.dbUserId },
-            data: { phone },
-            include: { wallet: true, membership: true },
-        });
+        else {
+            user = await prisma_1.default.user.update({
+                where: { id: req.dbUserId },
+                data: { phone },
+                include: { wallet: true, membership: true },
+            });
+        }
         const token = (0, jwt_1.signToken)({ dbUserId: user.id, phone: user.phone || undefined });
         const isOnboarded = memberIsOnboarded(user);
         res.json({
