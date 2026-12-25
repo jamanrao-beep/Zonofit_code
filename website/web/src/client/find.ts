@@ -144,6 +144,134 @@ async function show(node: HTMLElement): Promise<void> {
   clear(root).append(node);
 }
 
+type LiveGymPriceMap = Map<string, number>;
+const liveGymPrices: LiveGymPriceMap = new Map();
+if (typeof location !== 'undefined' && location.protocol.startsWith('http')) {
+  void fetch('/api/gyms', { headers: { Accept: 'application/json' } })
+    .then(r => (r.ok ? r.json() : null))
+    .then((payload: { gyms?: Array<{ id?: string; name?: string; monthlyPrice?: number | null }> } | null) => {
+      if (!payload || !Array.isArray(payload.gyms)) return;
+      for (const g of payload.gyms) {
+        if (typeof g.monthlyPrice === 'number' && g.monthlyPrice > 0) {
+          if (g.id) liveGymPrices.set(g.id, g.monthlyPrice);
+          if (g.name) liveGymPrices.set(g.name.toLowerCase(), g.monthlyPrice);
+        }
+      }
+    })
+    .catch(() => {});
+}
+
+function roundTo(x: number, step: number): number {
+  return step * Math.floor(x / step + 0.5);
+}
+
+function roundUpTo7Or9(x: number): number {
+  let n = Math.ceil(Math.round(x * 100) / 100);
+  if (n < 7) n = 7;
+  while (true) {
+    const d = ((n % 10) + 10) % 10;
+    if (d === 7 || d === 9) return n;
+    n += 1;
+  }
+}
+
+function computeGymPlans(M: number) {
+  const safeM = Number.isFinite(M) && M > 0 ? M : 3000;
+  const P = (safeM / 30) * 0.8;
+  const floorPV = P + 5;
+  const finalize = (visits: number, base: number, payout: number, apply79: boolean) => {
+    let user = apply79 ? payout + roundUpTo7Or9(Math.max(0, base - payout)) : base;
+    const minTotal = visits * floorPV;
+    if (user < minTotal) user = apply79 ? payout + roundUpTo7Or9(minTotal - payout) : Math.ceil(minTotal);
+    const rUser = Math.round(user * 100) / 100;
+    return { userPrice: rUser, perVisit: Math.round((rUser / visits) * 100) / 100 };
+  };
+  const day = finalize(1, roundTo(P / 0.67, 10), P, true);
+  const weekly = finalize(3, roundTo((3 * P) / 0.85, 10), 3 * P, true);
+  const monthly = finalize(25, safeM, 25 * P, false);
+  const threeMo = finalize(54, roundTo((18 * P) / 0.875, 10) * 3, 54 * P, true);
+  const sixMo = finalize(90, roundTo((15 * P) / 0.9, 10) * 6, 90 * P, true);
+  const fmt = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN');
+  return {
+    trial: [
+      { name: 'Day Pass', price: fmt(day.userPrice), sub: '1 visit · single-day access', badge: 'Primary gym only' },
+      { name: 'Weekly Pass', price: fmt(weekly.userPrice), sub: '3 visits · valid for 7 days', badge: 'Primary gym only' },
+    ],
+    membership: [
+      { name: 'Monthly', price: fmt(monthly.userPrice), sub: '25 visits · 10 fixed + flexible credits', save: `Up to ${fmt(15 * monthly.perVisit)} in ZonoFit Credits`, popular: true },
+      { name: '3-Month', price: fmt(threeMo.userPrice), sub: '54 visits · 30 fixed + flexible credits', save: `Up to ${fmt(24 * threeMo.perVisit)} in ZonoFit Credits`, popular: false },
+      { name: '6-Month', price: fmt(sixMo.userPrice), sub: '90 visits · 60 fixed + flexible credits', save: `Up to ${fmt(30 * sixMo.perVisit)} in ZonoFit Credits`, popular: false },
+    ],
+  };
+}
+
+let activeInlinePanel: HTMLElement | null = null;
+function openInlinePlans(li: HTMLElement, g: ViewGym): void {
+  if (activeInlinePanel) {
+    const same = activeInlinePanel.dataset.gymId === g.id;
+    activeInlinePanel.remove();
+    activeInlinePanel = null;
+    if (same) return;
+  }
+  const M = liveGymPrices.get(g.id) ?? liveGymPrices.get(g.name.toLowerCase()) ?? 3000;
+  const data = computeGymPlans(M);
+  let mode: 'trial' | 'membership' = 'membership';
+
+  const panel = h('li', { class: 'card', attrs: { 'data-gym-id': g.id, style: 'grid-column:1/-1;padding:24px;border-radius:24px;background:#fff;border:1px solid #e2e9e3;' } });
+  const closeBtn = h('button', { text: '✕', attrs: { type: 'button', 'aria-label': 'Close plans', style: 'width:36px;height:36px;border-radius:50%;background:#f5f3ea;font-weight:700;cursor:pointer;' } });
+  closeBtn.addEventListener('click', () => { panel.remove(); activeInlinePanel = null; });
+
+  const header = h('div', { attrs: { style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px;' } }, [
+    h('div', {}, [
+      h('p', { text: 'PLANS AT THIS GYM', attrs: { style: 'font-size:11px;font-weight:700;letter-spacing:1.2px;color:#5a6b60;margin-bottom:4px;' } }),
+      h('h3', { text: g.name, attrs: { style: 'font-size:22px;font-weight:800;margin:0;' } }),
+      h('p', { text: `${g.area} · GST included`, attrs: { style: 'font-size:13px;color:#5a6b60;margin-top:2px;' } }),
+    ]),
+    closeBtn,
+  ]);
+
+  const btnTrial = h('button', { text: 'Try First', attrs: { type: 'button', style: 'padding:8px 18px;border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;' } });
+  const btnMem = h('button', { text: 'Memberships', attrs: { type: 'button', style: 'padding:8px 18px;border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;' } });
+  const toggle = h('div', { attrs: { style: 'display:inline-flex;padding:4px;border-radius:999px;background:#f1efe6;margin-bottom:18px;gap:4px;' } }, [btnTrial, btnMem]);
+  const grid = h('div', { attrs: { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;' } });
+
+  const renderCards = () => {
+    btnTrial.style.background = mode === 'trial' ? '#111915' : 'transparent';
+    btnTrial.style.color = mode === 'trial' ? '#fff' : '#5a6b60';
+    btnMem.style.background = mode === 'membership' ? '#111915' : 'transparent';
+    btnMem.style.color = mode === 'membership' ? '#fff' : '#5a6b60';
+    clear(grid);
+    if (mode === 'trial') {
+      for (const p of data.trial) {
+        grid.append(h('div', { attrs: { style: 'border:1px solid #e2e9e3;border-radius:20px;padding:18px;background:#fff;' } }, [
+          h('div', { text: p.name, attrs: { style: 'font-weight:700;font-size:15px;margin-bottom:8px;' } }),
+          h('div', { text: p.price, attrs: { style: 'font-size:28px;font-weight:800;margin-bottom:4px;' } }),
+          h('div', { text: p.sub, attrs: { style: 'font-size:13px;color:#5a6b60;margin-bottom:12px;' } }),
+          h('span', { text: p.badge, attrs: { style: 'display:inline-block;background:#f1efe6;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;' } }),
+        ]));
+      }
+    } else {
+      for (const p of data.membership) {
+        const bg = p.popular ? '#0a3d25' : '#fff';
+        const fg = p.popular ? '#fff' : '#122119';
+        const subFg = p.popular ? '#c8e6d5' : '#5a6b60';
+        grid.append(h('div', { attrs: { style: `border:1px solid #e2e9e3;border-radius:20px;padding:18px;background:${bg};color:${fg};` } }, [
+          h('div', { text: p.name, attrs: { style: 'font-weight:700;font-size:15px;margin-bottom:8px;' } }),
+          h('div', { text: p.price, attrs: { style: 'font-size:28px;font-weight:800;margin-bottom:4px;' } }),
+          h('div', { text: p.sub, attrs: { style: `font-size:13px;color:${subFg};margin-bottom:12px;` } }),
+          h('div', { text: p.save, attrs: { style: 'background:#e9f6ec;color:#0a3d25;padding:10px 12px;border-radius:12px;font-size:12.5px;font-weight:700;' } }),
+        ]));
+      }
+    }
+  };
+  btnTrial.addEventListener('click', () => { mode = 'trial'; renderCards(); });
+  btnMem.addEventListener('click', () => { mode = 'membership'; renderCards(); });
+  renderCards();
+  panel.append(header, toggle, grid);
+  li.insertAdjacentElement('afterend', panel);
+  activeInlinePanel = panel;
+}
+
 // ------------------------------------------------------------ results
 function gymCard(g: ViewGym, i: number): HTMLElement {
   const li = fromTemplate('tpl-gym');
@@ -168,7 +296,7 @@ function gymCard(g: ViewGym, i: number): HTMLElement {
   li.style.cursor = 'pointer';
   li.addEventListener('click', (e) => {
     if ((e.target as HTMLElement | null)?.closest('a, button')) return;
-    window.location.href = `/plans?gym=${encodeURIComponent(g.id)}`;
+    openInlinePlans(li, g);
   });
   return li;
 }
