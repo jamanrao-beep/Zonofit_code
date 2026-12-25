@@ -143,3 +143,122 @@ html:active-view-transition .search { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .search { view-transition-name: none; }
 }
+
+/* Inline gym plans panel */
+.zf-plans-panel {
+  grid-column: 1 / -1;
+  background: #ffffff;
+  border: 1px solid #e2e9e3;
+  border-radius: 26px;
+  padding: 24px;
+  box-shadow: 0 12px 32px rgba(15, 28, 20, 0.06);
+}
+.zf-plans-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.zf-plans-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: #5a6b60;
+  margin: 0 0 4px;
+}
+.zf-plans-title {
+  font-size: 22px;
+  font-weight: 800;
+  color: #122119;
+  margin: 0;
+}
+.zf-plans-sub {
+  font-size: 13px;
+  color: #5a6b60;
+  margin: 2px 0 0;
+}
+.zf-plans-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #f5f3ea;
+  border: 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+.zf-plans-toggle {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: #f1efe6;
+  margin-bottom: 18px;
+  gap: 4px;
+}
+.zf-plans-tab {
+  padding: 8px 18px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: #5a6b60;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+.zf-plans-tab.is-active {
+  background: #111915;
+  color: #ffffff;
+}
+.zf-plans-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+.zf-plan-card {
+  border: 1px solid #e2e9e3;
+  border-radius: 20px;
+  padding: 18px;
+  background: #ffffff;
+  color: #122119;
+}
+.zf-plan-card.is-popular {
+  background: #0a3d25;
+  color: #ffffff;
+  border-color: #0a3d25;
+}
+.zf-plan-name {
+  font-weight: 700;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.zf-plan-price {
+  font-size: 28px;
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+.zf-plan-sub {
+  font-size: 13px;
+  color: #5a6b60;
+  margin-bottom: 12px;
+}
+.zf-plan-card.is-popular .zf-plan-sub {
+  color: #c8e6d5;
+}
+.zf-plan-badge {
+  display: inline-block;
+  background: #f1efe6;
+  color: #122119;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.zf-plan-save {
+  background: #e9f6ec;
+  color: #0a3d25;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+}

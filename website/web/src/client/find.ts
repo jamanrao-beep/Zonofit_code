@@ -217,49 +217,44 @@ function openInlinePlans(li: HTMLElement, g: ViewGym): void {
   const data = computeGymPlans(M);
   let mode: 'trial' | 'membership' = 'membership';
 
-  const panel = h('li', { class: 'card', attrs: { 'data-gym-id': g.id, style: 'grid-column:1/-1;padding:24px;border-radius:24px;background:#fff;border:1px solid #e2e9e3;' } });
-  const closeBtn = h('button', { text: '✕', attrs: { type: 'button', 'aria-label': 'Close plans', style: 'width:36px;height:36px;border-radius:50%;background:#f5f3ea;font-weight:700;cursor:pointer;' } });
+  const panel = h('li', { class: 'zf-plans-panel', attrs: { 'data-gym-id': g.id } });
+  const closeBtn = h('button', { class: 'zf-plans-close', text: '✕', attrs: { type: 'button', 'aria-label': 'Close plans' } });
   closeBtn.addEventListener('click', () => { panel.remove(); activeInlinePanel = null; });
 
-  const header = h('div', { attrs: { style: 'display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px;' } }, [
+  const header = h('div', { class: 'zf-plans-head' }, [
     h('div', {}, [
-      h('p', { text: 'PLANS AT THIS GYM', attrs: { style: 'font-size:11px;font-weight:700;letter-spacing:1.2px;color:#5a6b60;margin-bottom:4px;' } }),
-      h('h3', { text: g.name, attrs: { style: 'font-size:22px;font-weight:800;margin:0;' } }),
-      h('p', { text: `${g.area} · GST included`, attrs: { style: 'font-size:13px;color:#5a6b60;margin-top:2px;' } }),
+      h('p', { class: 'zf-plans-eyebrow', text: 'PLANS AT THIS GYM' }),
+      h('h3', { class: 'zf-plans-title', text: g.name }),
+      h('p', { class: 'zf-plans-sub', text: `${g.area} · GST included` }),
     ]),
     closeBtn,
   ]);
 
-  const btnTrial = h('button', { text: 'Try First', attrs: { type: 'button', style: 'padding:8px 18px;border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;' } });
-  const btnMem = h('button', { text: 'Memberships', attrs: { type: 'button', style: 'padding:8px 18px;border-radius:999px;font-weight:600;font-size:13px;cursor:pointer;' } });
-  const toggle = h('div', { attrs: { style: 'display:inline-flex;padding:4px;border-radius:999px;background:#f1efe6;margin-bottom:18px;gap:4px;' } }, [btnTrial, btnMem]);
-  const grid = h('div', { attrs: { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;' } });
+  const btnTrial = h('button', { class: 'zf-plans-tab', text: 'Try First', attrs: { type: 'button' } });
+  const btnMem = h('button', { class: 'zf-plans-tab', text: 'Memberships', attrs: { type: 'button' } });
+  const toggle = h('div', { class: 'zf-plans-toggle' }, [btnTrial, btnMem]);
+  const grid = h('div', { class: 'zf-plans-grid' });
 
   const renderCards = () => {
-    btnTrial.style.background = mode === 'trial' ? '#111915' : 'transparent';
-    btnTrial.style.color = mode === 'trial' ? '#fff' : '#5a6b60';
-    btnMem.style.background = mode === 'membership' ? '#111915' : 'transparent';
-    btnMem.style.color = mode === 'membership' ? '#fff' : '#5a6b60';
+    btnTrial.classList.toggle('is-active', mode === 'trial');
+    btnMem.classList.toggle('is-active', mode === 'membership');
     clear(grid);
     if (mode === 'trial') {
       for (const p of data.trial) {
-        grid.append(h('div', { attrs: { style: 'border:1px solid #e2e9e3;border-radius:20px;padding:18px;background:#fff;' } }, [
-          h('div', { text: p.name, attrs: { style: 'font-weight:700;font-size:15px;margin-bottom:8px;' } }),
-          h('div', { text: p.price, attrs: { style: 'font-size:28px;font-weight:800;margin-bottom:4px;' } }),
-          h('div', { text: p.sub, attrs: { style: 'font-size:13px;color:#5a6b60;margin-bottom:12px;' } }),
-          h('span', { text: p.badge, attrs: { style: 'display:inline-block;background:#f1efe6;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;' } }),
+        grid.append(h('div', { class: 'zf-plan-card' }, [
+          h('div', { class: 'zf-plan-name', text: p.name }),
+          h('div', { class: 'zf-plan-price', text: p.price }),
+          h('div', { class: 'zf-plan-sub', text: p.sub }),
+          h('span', { class: 'zf-plan-badge', text: p.badge }),
         ]));
       }
     } else {
       for (const p of data.membership) {
-        const bg = p.popular ? '#0a3d25' : '#fff';
-        const fg = p.popular ? '#fff' : '#122119';
-        const subFg = p.popular ? '#c8e6d5' : '#5a6b60';
-        grid.append(h('div', { attrs: { style: `border:1px solid #e2e9e3;border-radius:20px;padding:18px;background:${bg};color:${fg};` } }, [
-          h('div', { text: p.name, attrs: { style: 'font-weight:700;font-size:15px;margin-bottom:8px;' } }),
-          h('div', { text: p.price, attrs: { style: 'font-size:28px;font-weight:800;margin-bottom:4px;' } }),
-          h('div', { text: p.sub, attrs: { style: `font-size:13px;color:${subFg};margin-bottom:12px;` } }),
-          h('div', { text: p.save, attrs: { style: 'background:#e9f6ec;color:#0a3d25;padding:10px 12px;border-radius:12px;font-size:12.5px;font-weight:700;' } }),
+        grid.append(h('div', { class: `zf-plan-card${p.popular ? ' is-popular' : ''}` }, [
+          h('div', { class: 'zf-plan-name', text: p.name }),
+          h('div', { class: 'zf-plan-price', text: p.price }),
+          h('div', { class: 'zf-plan-sub', text: p.sub }),
+          h('div', { class: 'zf-plan-save', text: p.save }),
         ]));
       }
     }
@@ -268,7 +263,12 @@ function openInlinePlans(li: HTMLElement, g: ViewGym): void {
   btnMem.addEventListener('click', () => { mode = 'membership'; renderCards(); });
   renderCards();
   panel.append(header, toggle, grid);
-  li.insertAdjacentElement('afterend', panel);
+
+  const parent = li.parentElement;
+  const siblings = parent ? Array.from(parent.children).filter(el => el !== panel) : [];
+  const idx = siblings.indexOf(li);
+  const rowEnd = idx >= 0 && idx % 2 === 0 && siblings[idx + 1] ? siblings[idx + 1] : li;
+  rowEnd.insertAdjacentElement('afterend', panel);
   activeInlinePanel = panel;
 }
 
