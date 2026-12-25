@@ -223,6 +223,7 @@ function openInlinePlans(li: HTMLElement, g: ViewGym): void {
   const M = liveGymPrices.get(g.id) ?? liveGymPrices.get(g.name.toLowerCase()) ?? 3000;
   const data = computeGymPlans(M);
   let mode: 'trial' | 'membership' = 'membership';
+  let pickedPlan: string | null = null;
 
   const panel = h('li', { class: 'zf-plans-panel', attrs: { 'data-gym-id': g.id } });
   const closeBtn = h('button', { class: 'zf-plans-close', text: '✕', attrs: { type: 'button', 'aria-label': 'Close plans' } });
@@ -255,16 +256,31 @@ function openInlinePlans(li: HTMLElement, g: ViewGym): void {
     clear(grid);
     if (mode === 'trial') {
       for (const p of data.trial) {
-        grid.append(h('div', { class: 'zf-plan-card' }, [
+        const isPicked = pickedPlan === p.name;
+        const btn = h('button', {
+          class: `zf-choose-btn${isPicked ? ' is-picked' : ''}`,
+          text: isPicked ? 'Selected ✓' : 'Choose Plan',
+          attrs: { type: 'button' },
+        });
+        btn.addEventListener('click', () => { pickedPlan = p.name; renderCards(); });
+        grid.append(h('div', { class: `zf-plan-card${isPicked ? ' is-picked' : ''}` }, [
           h('div', { class: 'zf-plan-name', text: p.name }),
           h('div', { class: 'zf-plan-price', text: p.price }),
           h('div', { class: 'zf-plan-sub', text: p.sub }),
           h('span', { class: 'zf-plan-badge', text: p.badge }),
+          btn,
         ]));
       }
     } else {
       for (const p of data.membership) {
-        grid.append(h('div', { class: `zf-plan-card${p.popular ? ' is-popular' : ''}` }, [
+        const isPicked = pickedPlan === p.name;
+        const btn = h('button', {
+          class: `zf-choose-btn${isPicked ? ' is-picked' : ''}`,
+          text: isPicked ? 'Selected ✓' : 'Choose Plan',
+          attrs: { type: 'button' },
+        });
+        btn.addEventListener('click', () => { pickedPlan = p.name; renderCards(); });
+        grid.append(h('div', { class: `zf-plan-card${p.popular ? ' is-popular' : ''}${isPicked ? ' is-picked' : ''}` }, [
           h('div', { class: 'zf-plan-top' }, [
             h('div', { class: 'zf-plan-name', text: p.name }),
             p.popular ? h('span', { class: 'zf-popular-pill', text: 'Popular' }) : null,
@@ -272,6 +288,7 @@ function openInlinePlans(li: HTMLElement, g: ViewGym): void {
           h('div', { class: 'zf-plan-price', text: p.price }),
           h('div', { class: 'zf-plan-sub', text: p.sub }),
           h('div', { class: 'zf-plan-save', text: p.save }),
+          btn,
         ]));
       }
     }

@@ -349,3 +349,32 @@ html:active-view-transition .search { animation: none; }
   color: #122119;
   margin-bottom: 3px;
 }
+
+.card.is-selected {
+  border-color: #0a3d25 !important;
+}
+.zf-plan-card.is-picked {
+  border: 2px solid #0a3d25;
+}
+.zf-choose-btn {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid #0a3d25;
+  background: #ffffff;
+  color: #0a3d25;
+  font-weight: 700;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.zf-plan-card.is-popular .zf-choose-btn {
+  background: #8ce96c;
+  border-color: #8ce96c;
+  color: #0a3d25;
+}
+.zf-choose-btn.is-picked {
+  background: #0a3d25 !important;
+  border-color: #0a3d25 !important;
+  color: #ffffff !important;
+}
