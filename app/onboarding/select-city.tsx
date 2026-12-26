@@ -301,7 +301,9 @@ export default function SelectCityScreen() {
       const found = places[0]?.city || places[0]?.subregion || places[0]?.district || "";
       setGpsMessage(found ? `Detected: ${found}` : "Could not read your city");
       const match = knownCity(found);
-      if (match === "Udaipur") setSheet({ kind: "home" });
+      if (match === "Udaipur") {
+        ackPush(router, { pathname: "/onboarding/choose-gym", params: { city: "Udaipur" } } as any);
+      }
       else if (match) setSheet({ kind: "soon", city: match });
       else showToast(found ? `We're not in ${found} yet.` : "We're not in that city yet.");
     } catch {
