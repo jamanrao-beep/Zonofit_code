@@ -537,30 +537,11 @@ export default function GymDetailScreen() {
               Alert.alert("Gym unavailable", loaded ? "This gym could not be loaded." : "Gym details are still loading.");
               return;
             }
-            if (openingNextLock.current) return;
             selectGym(live.id, live.name);
-            const started = ackRoute("Opening…", () => {
-              useAuthStore.getState().setIsViewingOnboardingGym(false);
-              router.push({
-                pathname: '/onboarding/eligibility',
-                params: {
-                  gymId: live.id,
-                  gymName: live.name,
-                  city: live.city || params.city || '',
-                  address: place || live.city || '',
-                  price: typeof live.monthlyPrice === "number" ? String(live.monthlyPrice) : (params.price || ''),
-                },
-              } as any);
-            }, () => {
-              openingNextLock.current = false;
-              setOpeningNext(false);
-            });
-            if (!started) return;
-            openingNextLock.current = true;
-            setOpeningNext(true);
+            setShowPlansModal(true);
           }}
         >
-          <Text style={styles.bottomLabel}>{openingNext ? "Opening..." : "Next"}</Text>
+          <Text style={styles.bottomLabel}>View Plans</Text>
           <Ionicons name="arrow-forward" size={18} color="white" />
         </Pressable>
       ) : (

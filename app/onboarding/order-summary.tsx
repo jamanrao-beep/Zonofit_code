@@ -147,6 +147,7 @@ export default function OrderSummaryScreen() {
     mandatoryVisits?: string;
     city?: string;
     address?: string;
+    planType?: string;
   }>();
 
   const { completeOnboarding, loading, token, user, isOnboarded } = useAuthStore();
@@ -525,14 +526,34 @@ export default function OrderSummaryScreen() {
         <View style={styles.planCard}>
           <View style={styles.planHeaderRow}>
             <View>
-              <Text style={styles.planTitle}>Monthly Membership</Text>
+              <Text style={styles.planTitle}>
+                {params.planType === "DAY_PASS"
+                  ? "Day Pass"
+                  : params.planType === "WEEKLY_PASS"
+                  ? "Weekly Pass"
+                  : params.planType === "THREE_MONTH"
+                  ? "3-Month Membership"
+                  : params.planType === "SIX_MONTH"
+                  ? "6-Month Membership"
+                  : "Monthly Membership"}
+              </Text>
               <Text style={styles.planPrice}>
                 {showMoney && offer ? `₹${rupeesFromPaise(offer.billPaise)}` : "…"}
               </Text>
               {quoteError ? <Text style={styles.creatorError}>{quoteError}</Text> : null}
             </View>
             <View style={styles.durationBadge}>
-              <Text style={styles.durationBadgeText}>1 Month</Text>
+              <Text style={styles.durationBadgeText}>
+                {params.planType === "DAY_PASS"
+                  ? "1 Day"
+                  : params.planType === "WEEKLY_PASS"
+                  ? "7 Days"
+                  : params.planType === "THREE_MONTH"
+                  ? "3 Months"
+                  : params.planType === "SIX_MONTH"
+                  ? "6 Months"
+                  : "1 Month"}
+              </Text>
             </View>
           </View>
           <Text style={styles.planSubtitle}>
