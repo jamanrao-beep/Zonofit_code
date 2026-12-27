@@ -145,8 +145,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 26,
     paddingHorizontal: 18,
     paddingTop: 12,
-    minHeight: "60%",
-    maxHeight: "65%",
+    maxHeight: "50%",
     width: "100%",
   },
   handle: {
