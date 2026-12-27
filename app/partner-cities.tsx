@@ -51,7 +51,6 @@ type ActiveCityName = string;
 type UpcomingCityName = (typeof UPCOMING_PARTNER_CITIES)[number];
 
 type SheetState =
-  | { kind: "home" }
   | { kind: "soon"; city: UpcomingCityName }
   | null;
 
@@ -324,11 +323,6 @@ export default function PartnerCitiesScreen() {
   };
 
   const handleSelectHomeCity = () => {
-    setSheet({ kind: "home" });
-  };
-
-  const confirmHomeViewGyms = () => {
-    setSheet(null);
     ackPush(router, "/partner-gyms?city=Udaipur");
   };
 
@@ -372,7 +366,7 @@ export default function PartnerCitiesScreen() {
       setGpsMessage(found ? `Detected: ${found}` : "Could not read your city");
       const match = knownCity(found);
       if (match === "Udaipur") {
-        setSheet({ kind: "home" });
+        ackPush(router, "/partner-gyms?city=Udaipur");
       } else if (
         ACTIVE_PARTNER_CITIES.some(
           (c) => c.name.toLowerCase() === match?.toLowerCase()
@@ -641,71 +635,6 @@ export default function PartnerCitiesScreen() {
             ]}
           >
             <View style={styles.grab} />
-
-            {/* HOME CITY INFO MODAL (REINFORCING UDAIPUR RESTRICTION RULES) */}
-            {mountedSheet?.kind === "home" && (
-              <View>
-                <View style={styles.sheetTop}>
-                  <View style={styles.mark}>
-                    <CityMark name="Udaipur" selected={true} size={48} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.sheetTitle}>
-                      Udaipur is your home city
-                    </Text>
-                    <Text style={styles.sheetSubBadge}>
-                      VISITS, THEN CREDITS
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.sheetBody}>
-                  A plan visit books any partner gym, in Udaipur or while you
-                  travel. Once those visits are used, bookings use credits.
-                </Text>
-
-                <View style={styles.rule}>
-                  <View style={styles.ruleMark}>
-                    <Text style={styles.ruleLetter}>U</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.ruleTitle}>While visits remain</Text>
-                    <Text style={styles.ruleSub}>
-                      Book any partner gym with a plan visit
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.rule}>
-                  <View style={styles.ruleMark}>
-                    <Ionicons name="flash" size={18} color="#1F7A3F" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.ruleTitle}>After visits are used</Text>
-                    <Text style={styles.ruleSub}>
-                      Book with credits, in Udaipur and in other cities
-                    </Text>
-                  </View>
-                </View>
-
-                <Pressable
-                  style={styles.primary}
-                  onPress={() => setSheet(null)}
-                >
-                  <Text style={styles.primaryText}>Select a Travel City</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={confirmHomeViewGyms}
-                  hitSlop={6}
-                  style={styles.secondaryBtn}
-                >
-                  <Text style={styles.secondaryLink}>
-                    View Udaipur Gyms
-                  </Text>
-                </Pressable>
-              </View>
-            )}
 
             {/* UPCOMING CITY MODAL */}
             {mountedSheet?.kind === "soon" && (

@@ -42,7 +42,7 @@ const COMING_SOON = [
 ] as const;
 
 type SoonCity = (typeof COMING_SOON)[number];
-type SheetState = { kind: "home" } | { kind: "soon"; city: SoonCity } | null;
+type SheetState = { kind: "soon"; city: SoonCity } | null;
 
 const CITY_ICONS: Record<string, { base: ImageSourcePropType; selected: ImageSourcePropType }> = {
   Udaipur: {
@@ -459,40 +459,6 @@ export default function SelectCityScreen() {
           </Animated.View>
           <Animated.View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 12, transform: [{ translateY: sheetY }] }]}>
             <View style={styles.grab} />
-            {mountedSheet?.kind === "home" && (
-              <View>
-                <View style={styles.sheetTop}>
-                  <View style={styles.mark}>
-                    <CityMark name="Udaipur" selected={true} size={48} />
-                  </View>
-                  <Text style={styles.sheetTitle}>Udaipur is your home city</Text>
-                </View>
-                <Text style={styles.sheetBody}>
-                  Zonofit is live here. A plan visit books any partner gym. Credits start after those visits are used.
-                </Text>
-                <View style={styles.rule}>
-                  <View style={styles.ruleMark}>
-                    <Text style={styles.ruleLetter}>U</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.ruleTitle}>While visits remain</Text>
-                    <Text style={styles.ruleSub}>Book any partner gym with a plan visit</Text>
-                  </View>
-                </View>
-                <View style={styles.rule}>
-                  <View style={styles.ruleMark}>
-                    <Ionicons name="flash-outline" size={18} color="#1F7A3F" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.ruleTitle}>After visits are used</Text>
-                    <Text style={styles.ruleSub}>Book with credits at any partner gym</Text>
-                  </View>
-                </View>
-                <Pressable style={styles.primary} onPress={confirmHome}>
-                  <Text style={styles.primaryText}>Got it</Text>
-                </Pressable>
-              </View>
-            )}
             {mountedSheet?.kind === "soon" && (
               <View>
                 <View style={styles.sheetTop}>
