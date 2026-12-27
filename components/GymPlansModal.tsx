@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 10,
     paddingBottom: 28,
-    maxHeight: "40%",
+    maxHeight: "50%",
   },
   handle: {
     width: 40,
