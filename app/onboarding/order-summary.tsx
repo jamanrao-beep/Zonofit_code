@@ -14,6 +14,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { GymPlansModal } from "@/components/GymPlansModal";
+import {
+  isTrialPlanTier,
+  normalizePlanTier,
+  planDisplayTitle,
+  planDurationBadge,
+  type PlanTierKey,
+} from "@/lib/pricingEngine";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
@@ -29,6 +36,13 @@ import { afterPaint } from "@/lib/afterPaint";
 import { usePatientHint } from "@/lib/usePatientHint";
 
 type MembershipOffer = {
+  planType: PlanTierKey;
+  planName: string;
+  durationMonths: number;
+  validityDays: number;
+  isTrialPass: boolean;
+  startDate: string | null;
+  endDate: string | null;
   billPaise: number;
   launchCode: string | null;
   launchPercent: number;
@@ -40,10 +54,16 @@ type MembershipOffer = {
   waiverPaise: number;
   chargePaise: number;
   friendNote: string | null;
+  totalVisits: number;
   mandatoryVisits: number;
+  flexibleVisits: number;
   perVisitRupees: number;
   visitAllocationPaise: number;
+  flexiblePaise: number;
   creditsToGrant: number;
+  availableWalletCredits: number;
+  inGracePeriod: boolean;
+  useCreditsApplied: boolean;
   redeemCredits: number;
   creditDiscountPaise: number;
   remainingCredits: number;
@@ -90,7 +110,25 @@ function readOffer(quote: any): MembershipOffer {
   if (netPayablePaise > 0 && netPayablePaise < 100) {
     throw new Error("Could not load the membership price.");
   }
+  const planType = normalizePlanTier(quote?.planType);
+  const isTrialPass = Boolean(quote?.isTrialPass || isTrialPlanTier(planType));
+  const durationMonths = wholeNumber(quote?.durationMonths) ?? (planType === "SIX_MONTH" ? 6 : planType === "THREE_MONTH" ? 3 : planType === "MONTHLY" ? 1 : 0);
+  const validityDays = wholeNumber(quote?.validityDays) ?? (planType === "DAY" ? 1 : planType === "WEEKLY" ? 7 : durationMonths * 30);
+  const totalVisits = wholeNumber(quote?.totalVisits) ?? mandatoryVisits;
+  const flexibleVisits = wholeNumber(quote?.flexibleVisits) ?? Math.max(0, totalVisits - mandatoryVisits);
+  const flexiblePaise = wholeNumber(quote?.flexiblePaise) ?? Math.max(0, billPaise - visitAllocationPaise);
+  const availableWalletCredits = wholeNumber(quote?.availableWalletCredits) ?? 0;
+  const inGracePeriod = Boolean(quote?.inGracePeriod);
+  const useCreditsApplied = Boolean(quote?.useCreditsApplied);
+
   return {
+    planType,
+    planName: typeof quote?.planName === "string" && quote.planName.trim() ? quote.planName : planDisplayTitle(planType),
+    durationMonths,
+    validityDays,
+    isTrialPass,
+    startDate: typeof quote?.startDate === "string" ? quote.startDate : null,
+    endDate: typeof quote?.endDate === "string" ? quote.endDate : null,
     billPaise,
     launchCode: quote?.launchCode ? String(quote.launchCode) : null,
     launchPercent: Number(quote?.launchPercent || 0),
@@ -102,10 +140,16 @@ function readOffer(quote: any): MembershipOffer {
     waiverPaise,
     chargePaise,
     friendNote: quote?.friendNote ? String(quote.friendNote) : null,
+    totalVisits,
     mandatoryVisits,
+    flexibleVisits,
     perVisitRupees,
     visitAllocationPaise,
+    flexiblePaise,
     creditsToGrant,
+    availableWalletCredits,
+    inGracePeriod,
+    useCreditsApplied,
     redeemCredits,
     creditDiscountPaise,
     remainingCredits,
@@ -172,14 +216,25 @@ export default function OrderSummaryScreen() {
   const [repricing, setRepricing] = useState(false);
   const [applyingCode, setApplyingCode] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
+  const [activePlanType, setActivePlanType] = useState<PlanTierKey>(() => normalizePlanTier(params.planType));
+  const [useCreditsOptIn, setUseCreditsOptIn] = useState(false);
   const [liveGym, setLiveGym] = useState<{
     name?: string;
     address?: string;
     city?: string;
     landmark?: string;
     image?: string | null;
+    monthlyPrice?: number | null;
   } | null>(null);
   const patient = usePatientHint(isProcessing);
+
+  useEffect(() => {
+    if (params.planType) {
+      setActivePlanType(normalizePlanTier(params.planType));
+    }
+  }, [params.planType]);
+
+  const isSelectedTrial = isTrialPlanTier(activePlanType);
 
   useEffect(() => {
     if (token) {
@@ -188,10 +243,13 @@ export default function OrderSummaryScreen() {
     }
   }, [token]);
 
-  // Determine if the user is purchasing for the first time or repurchasing
-  const isExplicitRepurchase = params.mode === "repurchase";
+  // Determine if the user is purchasing for the first time or repurchasing a full membership.
+  const existingIsTrial = Boolean(membershipInfo?.isTrialPass || membershipInfo?.planType === "DAY" || membershipInfo?.planType === "WEEKLY");
+  const isExplicitRepurchase = params.mode === "repurchase" && !existingIsTrial;
   const isExplicitPurchase = params.mode === "purchase" || params.isFirstTime === "true";
-  const isRepurchaseMode = isExplicitRepurchase || (!isExplicitPurchase && Boolean(isOnboarded && user?.primaryGym));
+  const isRepurchaseMode =
+    !isSelectedTrial &&
+    (isExplicitRepurchase || (!isExplicitPurchase && !existingIsTrial && Boolean(isOnboarded && user?.primaryGym)));
   const isFirstTime = !isRepurchaseMode;
 
   // Gym display details — in repurchase mode, prefer user's actual primary gym over stale guest selection
@@ -232,6 +290,7 @@ export default function OrderSummaryScreen() {
           city: typeof data.city === "string" ? data.city : undefined,
           landmark: typeof data.landmark === "string" ? data.landmark : undefined,
           image: resolvedImg,
+          monthlyPrice: typeof data.monthlyPrice === "number" && data.monthlyPrice > 0 ? data.monthlyPrice : null,
         });
       })
       .catch(() => {});
@@ -292,7 +351,8 @@ export default function OrderSummaryScreen() {
         token,
         body: JSON.stringify({
           primaryGymId: gymId,
-          ...(params.planType ? { planType: params.planType } : {}),
+          planType: activePlanType,
+          useCredits: useCreditsOptIn,
           ...(quotedGymName ? { gymName: quotedGymName } : {}),
           ...(creatorCode ? { creatorCode } : {}),
         }),
@@ -324,7 +384,7 @@ export default function OrderSummaryScreen() {
     loadOffer().catch(() => {});
     // The saved launch discount and free month should appear before a code is typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, currentGymId, params.planType]);
+  }, [token, currentGymId, activePlanType, useCreditsOptIn]);
 
   const applyOfferCode = () => {
     const typed = codeDraft.trim();
@@ -382,6 +442,9 @@ export default function OrderSummaryScreen() {
             return;
           }
           const priceMoved =
+            fresh.planType !== shown.planType ||
+            fresh.totalVisits !== shown.totalVisits ||
+            fresh.validityDays !== shown.validityDays ||
             fresh.netPayablePaise !== shown.netPayablePaise ||
             fresh.billPaise !== shown.billPaise ||
             fresh.mandatoryVisits !== shown.mandatoryVisits ||
@@ -408,7 +471,9 @@ export default function OrderSummaryScreen() {
             return;
           }
 
-          const paid = await completeOnboarding(city, targetGymId, "Monthly", {
+          const paid = await completeOnboarding(city, targetGymId, activePlanType, {
+            planType: activePlanType,
+            useCredits: useCreditsOptIn,
             ...(quotedGymName ? { gymName: quotedGymName } : {}),
             address: selectedAddress ? `${selectedAddress.flatHouse}, ${selectedAddress.areaStreet}` : undefined,
             ...(selectedAddress?.city || city ? { city: selectedAddress?.city || city } : {}),
@@ -432,6 +497,8 @@ export default function OrderSummaryScreen() {
               scheduledStartDate: paid?.scheduledStartDate || "",
               nextVisits: String(grantedVisits),
               redeemedCredits: String(fresh.redeemCredits || 0),
+              planType: paid?.planType || fresh.planType,
+              planName: paid?.planName || fresh.planName,
             },
           } as any);
         } catch (e: any) {
@@ -461,6 +528,7 @@ export default function OrderSummaryScreen() {
               city: params.city || "",
               address: params.address || "",
               price: params.price || "",
+              planType: activePlanType,
             };
             saveOnboardingDraft({ step: "experience", ...backParams }).catch(() => {});
             ackRoute("Going back…", () => {
@@ -474,12 +542,18 @@ export default function OrderSummaryScreen() {
         </Pressable>
         <View style={styles.headerTextContainer}>
           <Text style={styles.headerTitle}>
-            {isFirstTime ? "Purchase Membership" : "Repurchase Membership"}
+            {isSelectedTrial
+              ? `Buy ${planDisplayTitle(activePlanType)}`
+              : isFirstTime
+                ? "Purchase Membership"
+                : "Repurchase Membership"}
           </Text>
           <Text style={styles.headerSubtitle}>
-            {isFirstTime 
-              ? "Your gym. Your routine. Start your journey." 
-              : "Your gym. Your routine. Keep going."}
+            {isSelectedTrial
+              ? "Try this gym first. No lock-in, Month stays 0 / 12."
+              : isFirstTime
+                ? "Your gym. Your routine. Start your journey."
+                : "Your gym. Your routine. Keep going."}
           </Text>
         </View>
         <View style={{ width: 36 }} />
@@ -518,7 +592,9 @@ export default function OrderSummaryScreen() {
             </View>
 
             <View style={styles.primaryBadge}>
-              <Text style={styles.primaryBadgeText}>Your Primary Gym</Text>
+              <Text style={styles.primaryBadgeText}>
+                {isSelectedTrial ? "Pass Gym" : isFirstTime ? "Selected Gym" : "Your Primary Gym"}
+              </Text>
             </View>
           </View>
         </View>
@@ -527,40 +603,37 @@ export default function OrderSummaryScreen() {
         <View style={styles.planCard}>
           <View style={styles.planHeaderRow}>
             <View>
-              <Text style={styles.planTitle}>
-                {params.planType === "DAY_PASS"
-                  ? "Day Pass"
-                  : params.planType === "WEEKLY_PASS"
-                  ? "Weekly Pass"
-                  : params.planType === "THREE_MONTH"
-                  ? "3-Month Membership"
-                  : params.planType === "SIX_MONTH"
-                  ? "6-Month Membership"
-                  : "Monthly Membership"}
-              </Text>
+              <Text style={styles.planTitle}>{planDisplayTitle(activePlanType)}</Text>
               <Text style={styles.planPrice}>
                 {showMoney && offer ? `₹${rupeesFromPaise(offer.billPaise)}` : "…"}
               </Text>
               {quoteError ? <Text style={styles.creatorError}>{quoteError}</Text> : null}
             </View>
             <View style={styles.durationBadge}>
-              <Text style={styles.durationBadgeText}>
-                {params.planType === "DAY_PASS"
-                  ? "1 Day"
-                  : params.planType === "WEEKLY_PASS"
-                  ? "7 Days"
-                  : params.planType === "THREE_MONTH"
-                  ? "3 Months"
-                  : params.planType === "SIX_MONTH"
-                  ? "6 Months"
-                  : "1 Month"}
-              </Text>
+              <Text style={styles.durationBadgeText}>{planDurationBadge(activePlanType)}</Text>
             </View>
           </View>
           <Text style={styles.planSubtitle}>
-            {isFirstTime 
-              ? "Your gym. Your progress. Start your fitness experience." 
-              : "Your gym. Your progress. Same great experience."}
+            {showMoney && offer?.startDate && offer?.endDate
+              ? (() => {
+                  const fmt = (iso: string) =>
+                    new Date(iso).toLocaleDateString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    });
+                  const s = fmt(offer.startDate);
+                  const e = fmt(offer.endDate);
+                  return offer.validityDays <= 1
+                    ? `Valid on ${s} · ${offer.totalVisits} visit at ${displayGymName}`
+                    : `Valid ${s} to ${e} · ${offer.totalVisits} total visits`;
+                })()
+              : isSelectedTrial
+                ? "Single-gym trial pass. Does not count toward 12-month journey."
+                : isFirstTime
+                  ? "Your gym. Your progress. Start your fitness experience."
+                  : "Your gym. Your progress. Same great experience."}
           </Text>
           <Pressable
             onPress={() => setShowPlansModal(true)}
@@ -581,12 +654,54 @@ export default function OrderSummaryScreen() {
           </Pressable>
         </View>
 
-        {/* Breakdown Section: Mandatory Visits + Wallet Credits (only for Monthly / 3-Month / 6-Month) */}
-        {params.planType !== "DAY_PASS" && params.planType !== "WEEKLY_PASS" && (
+        {/* Breakdown Section: Trial summary for Day/Weekly, Calculator Split for Monthly/3M/6M */}
+        {isSelectedTrial ? (
+          <View style={styles.breakdownSection}>
+            <Text style={styles.sectionTitle}>What's included</Text>
+            <View style={styles.breakdownCard}>
+              <View style={styles.breakdownRow}>
+                <View style={styles.iconBox}>
+                  <Ionicons name="ticket-outline" size={20} color="#166534" />
+                </View>
+                <View style={styles.breakdownDetails}>
+                  <Text style={styles.breakdownItemTitle}>
+                    {activePlanType === "WEEKLY" ? "3 Visits · 7 Days" : "1 Visit · 1 Day"}
+                  </Text>
+                  <Text style={styles.breakdownItemSub}>
+                    Valid only at {displayGymName} · No credits included · Month stays 0 / 12
+                  </Text>
+                </View>
+                <View style={styles.breakdownPriceCol}>
+                  <Text style={styles.breakdownItemPrice}>
+                    {showMoney && offer ? `₹${rupeesFromPaise(offer.billPaise)}` : "…"}
+                  </Text>
+                  <Text style={styles.breakdownPriceSub}>
+                    {showMoney && offer ? `(₹${rupeesLabel(offer.perVisitRupees)}/visit)` : "(loading…)"}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </View>
+        ) : (
         <View style={styles.breakdownSection}>
           <Text style={styles.sectionTitle}>How your membership breaks down</Text>
 
           <View style={styles.breakdownCard}>
+            {showMoney && offer && offer.totalVisits > 0 ? (
+              <View style={{ flexDirection: "row", gap: 1, height: 14, marginBottom: 14, borderRadius: 4, overflow: "hidden" }}>
+                {Array.from({ length: offer.totalVisits }, (_, i) => (
+                  <View
+                    key={i}
+                    style={{
+                      flex: 1,
+                      backgroundColor: i < offer.mandatoryVisits ? "#35782B" : "#90BA2A",
+                      opacity: i < offer.mandatoryVisits ? 1 : 0.65,
+                    }}
+                  />
+                ))}
+              </View>
+            ) : null}
+
             {/* Mandatory Visits Row */}
             <View style={styles.breakdownRow}>
               <View style={styles.iconBox}>
@@ -595,7 +710,11 @@ export default function OrderSummaryScreen() {
               <View style={styles.breakdownDetails}>
                 <Text style={styles.breakdownItemTitle}>Mandatory Visits</Text>
                 <Text style={styles.breakdownItemSub}>
-                  {showMoney && offer ? `${offer.mandatoryVisits} visits (per month)` : "…"}
+                  {showMoney && offer
+                    ? offer.durationMonths > 1
+                      ? `${offer.mandatoryVisits} visits (${offer.durationMonths} months · 10/mo, primary gym only)`
+                      : `${offer.mandatoryVisits} visits (primary gym only)`
+                    : "…"}
                 </Text>
               </View>
               <View style={styles.breakdownPriceCol}>
@@ -610,20 +729,22 @@ export default function OrderSummaryScreen() {
 
             <View style={styles.divider} />
 
-            {/* Wallet Credits Row */}
+            {/* Flexible Credits Row */}
             <View style={styles.breakdownRow}>
               <View style={styles.iconBox}>
                 <Ionicons name="wallet-outline" size={20} color="#166534" />
               </View>
               <View style={styles.breakdownDetails}>
-                <Text style={styles.breakdownItemTitle}>Wallet Credits</Text>
+                <Text style={styles.breakdownItemTitle}>Flexible Credits</Text>
                 <Text style={styles.breakdownItemSub}>
-                  {showMoney && offer ? `${offer.creditsToGrant} credits (added to your wallet)` : "Calculating credits…"}
+                  {showMoney && offer
+                    ? `${offer.creditsToGrant} credits (${offer.flexibleVisits} flexible visits · use anywhere)`
+                    : "Calculating credits…"}
                 </Text>
               </View>
               <View style={styles.breakdownPriceCol}>
                 <Text style={styles.breakdownItemPrice}>
-                  {showMoney && offer ? `₹${(offer.creditsToGrant * CREDIT_FITNESS_VALUE).toLocaleString("en-IN")}` : "…"}
+                  {showMoney && offer ? `₹${rupeesFromPaise(offer.flexiblePaise)}` : "…"}
                 </Text>
                 <Text style={styles.breakdownPriceSub}>(₹{CREDIT_FITNESS_VALUE} per credit)</Text>
               </View>
@@ -641,6 +762,46 @@ export default function OrderSummaryScreen() {
           </View>
         </View>
         )}
+
+        {showMoney && offer && !offer.inGracePeriod && offer.availableWalletCredits > 0 ? (
+          <Pressable
+            onPress={() => setUseCreditsOptIn((prev) => !prev)}
+            style={{
+              backgroundColor: useCreditsOptIn ? "#ECFDF5" : "#FFFFFF",
+              borderWidth: 1,
+              borderColor: useCreditsOptIn ? "#1F7A3F" : "#E5E7EB",
+              borderRadius: 16,
+              padding: 14,
+              marginBottom: 14,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: "#111827" }}>
+                Use ZonoFit Credits
+              </Text>
+              <Text style={{ fontSize: 12, color: "#4B5563", marginTop: 2 }}>
+                {offer.availableWalletCredits} credits available (₹{CREDIT_CASH_VALUE}/credit, 20% transfer cut)
+              </Text>
+            </View>
+            <View
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 7,
+                borderWidth: 2,
+                borderColor: useCreditsOptIn ? "#1F7A3F" : "#9CA3AF",
+                backgroundColor: useCreditsOptIn ? "#1F7A3F" : "#FFFFFF",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {useCreditsOptIn ? <Ionicons name="checkmark" size={14} color="#FFFFFF" /> : null}
+            </View>
+          </Pressable>
+        ) : null}
 
         <View style={styles.creatorCard}>
           <Text style={styles.sectionTitle}>Offer code</Text>
@@ -861,10 +1022,18 @@ export default function OrderSummaryScreen() {
       <GymPlansModal
         visible={showPlansModal}
         gymName={liveGym?.name || params.gymName || "Selected Gym"}
-        monthlyPrice={Number(params.price) > 0 ? Number(params.price) : 1500}
+        monthlyPrice={
+          liveGym?.monthlyPrice && liveGym.monthlyPrice > 0
+            ? liveGym.monthlyPrice
+            : Number(params.price) > 0
+              ? Number(params.price)
+              : 0
+        }
         onClose={() => setShowPlansModal(false)}
         onSelectPlan={(plan) => {
           setShowPlansModal(false);
+          setCodeError(null);
+          setActivePlanType(plan.tier);
           router.setParams({ planType: plan.tier } as any);
         }}
       />

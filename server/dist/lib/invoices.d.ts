@@ -52,6 +52,14 @@ export type MembershipPaymentMeta = {
     primaryGymId?: string;
     gymName?: string;
     gymBranch?: string;
+    planType?: string;
+    planName?: string;
+    durationMonths?: number;
+    validityDays?: number;
+    totalVisits?: number;
+    mandatoryVisits?: number;
+    flexiblePaise?: number;
+    perVisitPaise?: number;
     billPaise?: number;
     discountPaise?: number;
     waiverPaise?: number;

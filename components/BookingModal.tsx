@@ -261,7 +261,7 @@ export default function BookingModal({
   const isCashVenue = gym.type === "turf" || gym.type === "sports";
   const creditCost = gym.cost || 8;
   const cashCost = creditCost * 8;
-  const isMandatoryVisit = visitsRemaining > 0;
+  const isMandatoryVisit = isPrimaryGym && visitsRemaining > 0;
   const visitTotal = Math.max(mandatoryVisitsTotal, visitsRemaining, 1);
   const visitsLeft = Math.max(0, Math.min(visitsRemaining, visitTotal));
   const hasInsufficientCredits = isCashVenue ? cashBalance < cashCost : !isMandatoryVisit && availableCredits < creditCost;
@@ -464,6 +464,13 @@ export default function BookingModal({
                 ) : null}
               </>
             )}
+
+            <View style={styles.free}>
+              <Ionicons name="information-circle-outline" size={20} color={AMBER} />
+              <Text style={styles.freeText}>
+                Sundays & festival timings may vary per gym schedule — please check before booking.
+              </Text>
+            </View>
 
             <View style={styles.free}>
               <Ionicons name="shield-checkmark-outline" size={20} color={AMBER} />

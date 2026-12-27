@@ -10,6 +10,7 @@ import { decrementConvertibleCash, decrementCredits } from "../lib/wallet";
 import { createPluralOrder, isPluralConfigured } from "../services/plural";
 import { getSystemSettings } from "../services/settings";
 import { parsePendingRenewal, rolloverPendingRenewalIfDue } from "../services/membershipActivate";
+import { inferPlanTierFromMembership, isTrialPlanTier, PLAN_SPEC } from "../lib/pricingEngine";
 import { mandatoryVisitTotal } from "../lib/visitMath";
 
 const router = Router();
@@ -70,21 +71,30 @@ router.get(
       ? Math.ceil((membership.endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
       : 0;
 
-    const cycleNumber = membership?.cycleNumber || 1;
+    const inferredTier = membership ? inferPlanTierFromMembership(membership) : null;
+    const spec = inferredTier ? PLAN_SPEC[inferredTier] : null;
+    const isTrialPass = inferredTier ? isTrialPlanTier(inferredTier) : false;
+    const cycleNumber = membership && !isTrialPass && typeof membership.cycleNumber === "number"
+      ? membership.cycleNumber
+      : 0;
     const maxCycles = 12;
     const cyclesRemaining = Math.max(0, maxCycles - cycleNumber);
-    const mandatoryVisits = mandatoryVisitTotal(membership?.mandatoryVisits || 0, cycleNumber);
-    const primaryGymVisits = typeof membership?.primaryGymVisits === "number"
-      ? membership.primaryGymVisits
-      : mandatoryVisits;
-    const mandatoryVisitsRemaining = Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
-    const completedVisits = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
+    const mandatoryVisits = membership && spec
+      ? mandatoryVisitTotal(membership.mandatoryVisits || spec.mandatoryVisits, cycleNumber)
+      : 0;
+    const primaryGymVisits = membership
+      ? (typeof membership.primaryGymVisits === "number" ? membership.primaryGymVisits : mandatoryVisits)
+      : 0;
+    const clampedVisits = Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
+    const mandatoryVisitsRemaining = membership && !isExpired ? clampedVisits : 0;
+    const completedVisits = membership ? Math.max(0, mandatoryVisits - clampedVisits) : 0;
 
     const pendingRenewal = parsePendingRenewal((membership as any)?.pendingRenewalJson);
 
-    // Can repurchase/renew if expired OR within 3 days of expiry (and no renewal already queued)
-    const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber < maxCycles;
-    const canBuyAdditionalCredits = !!membership && !isExpired;
+    // Can repurchase/renew if expired, trial pass, OR within 3 days of expiry (and no renewal already queued)
+    const canRepurchase =
+      !!membership && !pendingRenewal && (isExpired || isTrialPass || daysRemaining <= 3) && cycleNumber < maxCycles;
+    const canBuyAdditionalCredits = !!membership && !isExpired && !isTrialPass;
 
     res.json({
       balance: wallet.balance,
@@ -97,13 +107,17 @@ router.get(
         isValid: isCashValid,
         expiryDate: wallet.cashExpiryDate,
       },
-      membership: membership
+      membership: membership && inferredTier && spec
         ? {
             status: isExpired ? "EXPIRED" : membership.status,
             isExpired,
-            isExpiringSoon: !isExpired && daysRemaining <= 3,
+            isExpiringSoon: !isExpired && !isTrialPass && daysRemaining <= 3,
+            planType: inferredTier,
+            isTrialPass,
+            durationMonths: spec.durationMonths,
+            validityDays: spec.validityDays,
             tier: membership.plan ? membership.plan.tier : "STANDARD",
-            planName: membership.plan ? membership.plan.name : "Plan",
+            planName: isTrialPass ? spec.planName : (membership.plan ? membership.plan.name : spec.planName),
             primaryGymId: membership.primaryGymId,
             gymName: membership.primaryGym?.name || null,
             gymMonthlyPrice: membership.primaryGym?.monthlyPrice ?? null,

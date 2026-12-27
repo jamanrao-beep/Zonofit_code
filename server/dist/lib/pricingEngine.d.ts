@@ -60,4 +60,47 @@ export declare function computePlans(M: number, config?: PricingConfig): {
     floorPerVisit: number;
     plans: ComputedPlan[];
 };
+/** Normalizes any client/alias plan string into one of the 5 canonical tiers. */
+export declare function normalizePlanTier(raw?: string | null): PlanTierKey;
+export declare function isTrialPlanTier(tier: PlanTierKey): boolean;
+export interface PlanSpecMeta {
+    tier: PlanTierKey;
+    planName: string;
+    totalVisits: number;
+    mandatoryVisits: number;
+    flexibleVisits: number;
+    durationMonths: number;
+    validityDays: number;
+    upfrontPayoutVisits: number;
+    isTrialPass: boolean;
+}
+/** Exact visit & duration table matching the ZonoFit calculator receipt HTML. */
+export declare const PLAN_SPEC: Record<PlanTierKey, PlanSpecMeta>;
+export interface ReceiptBreakdown extends PlanSpecMeta {
+    amountPaise: number;
+    perVisitPaise: number;
+    perVisitCost: number;
+    mandatoryAllocationPaise: number;
+    mandatoryAllocation: number;
+    flexiblePaise: number;
+    flexibleRupees: number;
+    creditsToGrant: number;
+}
+/**
+ * Exact calculator receipt split in integer paise:
+ *   perVisitPaise = Math.round(amountPaise / totalVisits)
+ *   flexiblePaise = perVisitPaise * (totalVisits - mandatoryVisits)
+ *   mandatoryAllocationPaise = amountPaise - flexiblePaise
+ *   creditsToGrant = Math.floor(flexiblePaise / 1000)  (₹10/credit, never over-issues)
+ */
+export declare function computeReceiptBreakdown(rawTier: string | null | undefined, amountPaise: number): ReceiptBreakdown;
+/** IST calendar-date inclusive validity end, matching the ZonoFit receipt HTML exactly. */
+export declare function computeInclusiveEndDate(start: Date, durationMonths: number, validityDays: number): Date;
+/** Derives canonical PlanTierKey from stored membership rows without requiring new DB columns. */
+export declare function inferPlanTierFromMembership(membership: {
+    mandatoryVisits?: number | null;
+    startDate?: Date | string | null;
+    endDate?: Date | string | null;
+    cycleNumber?: number | null;
+}): PlanTierKey;
 //# sourceMappingURL=pricingEngine.d.ts.map

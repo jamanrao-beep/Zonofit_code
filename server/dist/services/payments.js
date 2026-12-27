@@ -87,6 +87,7 @@ async function fulfillPaymentOrder(input) {
             const activated = await (0, membershipActivate_1.activatePaidMembership)(tx, order.userId, {
                 planId: meta.planId,
                 gymPlanId: meta.gymPlanId,
+                planType: meta.planType,
                 primaryGymId: meta.primaryGymId,
                 gymName: meta.gymName,
                 paymentReferenceId: order.gatewayOrderId,
@@ -142,7 +143,9 @@ async function fulfillPaymentOrder(input) {
                     commissionPaise: ledger.commissionPaise,
                 });
             }
-            await (0, notifications_1.sendPushNotification)(order.userId, "Membership activated", `Your membership at ${activated.gym.name || meta.gymName || "your primary gym"} is now active! ${activated.initialVisits} primary visits and ${activated.remainingCreditsToAdd} credits are ready in your wallet.`).catch(() => { });
+            await (0, notifications_1.sendPushNotification)(order.userId, activated.breakdown.isTrialPass ? `${activated.breakdown.planName} activated` : "Membership activated", activated.breakdown.isTrialPass
+                ? `Your ${activated.breakdown.planName} at ${activated.gym.name || meta.gymName || "your gym"} is active! ${activated.initialVisits} visit(s) ready.`
+                : `Your ${activated.breakdown.planName} at ${activated.gym.name || meta.gymName || "your primary gym"} is now active! ${activated.initialVisits} primary visits and ${activated.remainingCreditsToAdd} credits are ready in your wallet.`).catch(() => { });
         }
         else if (order.purpose === "CANCELLATION_FEE") {
             if (!meta.bookingId) {

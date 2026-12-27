@@ -47,7 +47,22 @@ export default function JourneyScreen() {
     }
   }, [isSignedIn, token]);
 
-  const cycleMonth = Math.max(membershipInfo?.cycleNumber || 1, currentMonth || 1);
+  const hasActiveMembership = Boolean(
+    membershipInfo &&
+      !membershipInfo.isExpired &&
+      (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
+  );
+  const planTypeRaw = String(membershipInfo?.planType || "").toUpperCase();
+  const isTrialPass = Boolean(
+    membershipInfo?.isTrialPass ||
+      planTypeRaw === "DAY" ||
+      planTypeRaw === "WEEKLY" ||
+      planTypeRaw === "DAY_PASS" ||
+      planTypeRaw === "WEEKLY_PASS"
+  );
+  const cycleMonth = hasActiveMembership && !isTrialPass
+    ? (typeof membershipInfo?.cycleNumber === "number" ? membershipInfo.cycleNumber : 0)
+    : 0;
   const cycleTotalMonths = membershipInfo?.maxCycles ?? totalMonths ?? 12;
 
   useEffect(() => {
@@ -60,18 +75,20 @@ export default function JourneyScreen() {
     }
   }, [cycleMonth]);
 
-  const visitsGoal = membershipInfo?.mandatoryVisits ?? (cycleMonth <= 4 ? 10 : 15);
+  const visitsGoal = hasActiveMembership ? (membershipInfo?.mandatoryVisits ?? 0) : 0;
   const userVisitsRemaining = useUserStore((s) => s.visitsRemaining);
-  const remainingVisitsCount = typeof userVisitsRemaining === "number" && userVisitsRemaining <= visitsGoal
-    ? Math.max(0, userVisitsRemaining)
-    : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
-        ? Math.max(0, membershipInfo.mandatoryVisitsRemaining)
-        : Math.max(0, visitsGoal - (membershipInfo?.completedVisits ?? 0)));
+  const remainingVisitsCount = !hasActiveMembership
+    ? 0
+    : typeof userVisitsRemaining === "number" && userVisitsRemaining <= visitsGoal
+      ? Math.max(0, userVisitsRemaining)
+      : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
+          ? Math.max(0, membershipInfo.mandatoryVisitsRemaining)
+          : Math.max(0, visitsGoal - (membershipInfo?.completedVisits ?? 0)));
 
-  const visitsCompleted = typeof membershipInfo?.completedVisits === "number"
-    ? Math.max(0, membershipInfo.completedVisits)
+  const visitsCompleted = hasActiveMembership
+    ? Math.max(0, visitsGoal - remainingVisitsCount)
     : 0;
-  const visitsRemaining = Math.max(0, visitsGoal - visitsCompleted);
+  const visitsRemaining = hasActiveMembership ? remainingVisitsCount : 0;
 
   const monthName = new Date().toLocaleString('default', { month: 'long' });
 

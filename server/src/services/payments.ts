@@ -11,6 +11,16 @@ import { sendPushNotification } from "./notifications";
 export interface PaymentMeta {
   planId?: string | null;
   gymPlanId?: string | null;
+  planType?: string | null;
+  planName?: string | null;
+  durationMonths?: number;
+  validityDays?: number;
+  totalVisits?: number;
+  mandatoryVisits?: number;
+  flexiblePaise?: number;
+  perVisitPaise?: number;
+  startDate?: string;
+  endDate?: string;
   primaryGymId?: string;
   gymName?: string | null;
   bookingId?: string;
@@ -118,6 +128,7 @@ export async function fulfillPaymentOrder(input: {
       const activated = await activatePaidMembership(tx, order.userId, {
         planId: meta.planId,
         gymPlanId: meta.gymPlanId,
+        planType: meta.planType,
         primaryGymId: meta.primaryGymId,
         gymName: meta.gymName,
         paymentReferenceId: order.gatewayOrderId,
@@ -173,8 +184,10 @@ export async function fulfillPaymentOrder(input: {
       }
       await sendPushNotification(
         order.userId,
-        "Membership activated",
-        `Your membership at ${activated.gym.name || meta.gymName || "your primary gym"} is now active! ${activated.initialVisits} primary visits and ${activated.remainingCreditsToAdd} credits are ready in your wallet.`
+        activated.breakdown.isTrialPass ? `${activated.breakdown.planName} activated` : "Membership activated",
+        activated.breakdown.isTrialPass
+          ? `Your ${activated.breakdown.planName} at ${activated.gym.name || meta.gymName || "your gym"} is active! ${activated.initialVisits} visit(s) ready.`
+          : `Your ${activated.breakdown.planName} at ${activated.gym.name || meta.gymName || "your primary gym"} is now active! ${activated.initialVisits} primary visits and ${activated.remainingCreditsToAdd} credits are ready in your wallet.`
       ).catch(() => {});
     } else if (order.purpose === "CANCELLATION_FEE") {
       if (!meta.bookingId) {

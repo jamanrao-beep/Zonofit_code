@@ -1,6 +1,16 @@
 export interface PaymentMeta {
     planId?: string | null;
     gymPlanId?: string | null;
+    planType?: string | null;
+    planName?: string | null;
+    durationMonths?: number;
+    validityDays?: number;
+    totalVisits?: number;
+    mandatoryVisits?: number;
+    flexiblePaise?: number;
+    perVisitPaise?: number;
+    startDate?: string;
+    endDate?: string;
     primaryGymId?: string;
     gymName?: string | null;
     bookingId?: string;

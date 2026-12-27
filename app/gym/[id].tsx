@@ -172,8 +172,23 @@ export default function GymDetailScreen() {
     setAboutOpen(false);
   }, [live?.id]);
 
-  const isPrimaryGym = Boolean(primaryGymId && primaryGymId === id);
-  const isMandatoryVisit = visitsRemaining > 0;
+  const hasActiveMembership = Boolean(
+    membershipInfo &&
+      !membershipInfo.isExpired &&
+      (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
+  );
+  const isTrialPass = Boolean(membershipInfo?.isTrialPass || membershipInfo?.planType === "DAY" || membershipInfo?.planType === "WEEKLY");
+  const isPrimaryGym = Boolean(hasActiveMembership && !isTrialPass && membershipInfo?.primaryGymId === id);
+  const isPassGym = Boolean(hasActiveMembership && isTrialPass && membershipInfo?.primaryGymId === id);
+  const isActiveGymAccess = isPrimaryGym || isPassGym;
+  const activeVisitsLeft = hasActiveMembership ? Math.max(0, visitsRemaining) : 0;
+  const isMandatoryVisit = isActiveGymAccess && activeVisitsLeft > 0;
+  const gymMonthlyPrice =
+    typeof live?.monthlyPrice === "number" && live.monthlyPrice > 0
+      ? live.monthlyPrice
+      : Number(params.price) > 0
+        ? Number(params.price)
+        : 0;
 
   const handleOpenBooking = () => {
     if (!loaded || !live) {
@@ -360,15 +375,25 @@ export default function GymDetailScreen() {
                   <Text style={{ fontSize: 11, fontWeight: '700', color: '#16A34A', marginLeft: 4 }}>Partner gym</Text>
                 </View>
               )}
+              {!continueSetup && isPassGym && (
+                <View style={{ alignSelf: 'flex-start', backgroundColor: '#1F7A3E', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 6 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#FFF' }}>
+                    {membershipInfo?.planType === "WEEKLY" ? "WEEKLY PASS GYM" : "DAY PASS GYM"}
+                  </Text>
+                </View>
+              )}
               {!continueSetup && live && !isPrimaryGym && (
                 <Pressable
                   onPress={() => {
-                    useUserStore.getState().setPrimaryGym(live.id, live.name);
-                    Alert.alert("Primary Gym Set", `${live.name} has been set as your Primary Gym.`);
+                    if (gymMonthlyPrice <= 0) {
+                      Alert.alert("Price unavailable", "This gym has not configured a membership price yet.");
+                      return;
+                    }
+                    setShowPlansModal(true);
                   }}
                   style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 }}
                 >
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#1F7A3E' }}>Set as Primary</Text>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#1F7A3E' }}>View Plans</Text>
                 </Pressable>
               )}
             </View>
@@ -537,6 +562,10 @@ export default function GymDetailScreen() {
               Alert.alert("Gym unavailable", loaded ? "This gym could not be loaded." : "Gym details are still loading.");
               return;
             }
+            if (gymMonthlyPrice <= 0) {
+              Alert.alert("Price unavailable", "This gym has not configured a membership price yet.");
+              return;
+            }
             setShowPlansModal(true);
           }}
         >
@@ -557,7 +586,9 @@ export default function GymDetailScreen() {
             <Ionicons name={isMandatoryVisit ? "shield-checkmark" : "ticket-outline"} size={24} color="white" />
             <View style={{ marginLeft: 12, flex: 1 }}>
               <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
-                {isMandatoryVisit ? `${visitsRemaining} Mandatory Visits Left` : 'Credit Visit'}
+                {isMandatoryVisit
+                  ? `${activeVisitsLeft} ${isPassGym ? (membershipInfo?.planType === "WEEKLY" ? "Weekly Pass" : "Day Pass") : "Mandatory"} Visit${activeVisitsLeft === 1 ? "" : "s"} Left`
+                  : 'Credit Visit'}
               </Text>
               <Text style={{ color: 'white', fontSize: 12, opacity: 0.9 }}>
                 {!loaded ? "Checking price..." : !live ? "Could not load this gym" : isMandatoryVisit ? "Included (0 Credits)" : `${visitCredits} Credits`}
@@ -583,9 +614,9 @@ export default function GymDetailScreen() {
           image: photos[0],
           cost: visitCredits,
         } : null}
-        isPrimaryGym={isPrimaryGym}
-        visitsRemaining={visitsRemaining}
-        mandatoryVisitsTotal={membershipInfo?.mandatoryVisits || 10}
+        isPrimaryGym={isActiveGymAccess}
+        visitsRemaining={isActiveGymAccess ? activeVisitsLeft : 0}
+        mandatoryVisitsTotal={hasActiveMembership ? (membershipInfo?.mandatoryVisits ?? 0) : 0}
         availableCredits={credits}
         cashBalance={cashBalance}
       />
@@ -668,7 +699,7 @@ export default function GymDetailScreen() {
           dateStr={confirmedBookingData.dateIso}
           isMandatoryVisit={confirmedBookingData.isMandatoryVisit}
           mandatoryVisitsLeft={confirmedBookingData.mandatoryVisitsLeft}
-          totalMandatoryVisits={membershipInfo?.mandatoryVisits || 10}
+          totalMandatoryVisits={hasActiveMembership ? (membershipInfo?.mandatoryVisits ?? 0) : 0}
           creditsDeducted={confirmedBookingData.creditsDeducted}
           remainingCredits={confirmedBookingData.remainingCredits}
           onViewPass={() => {
@@ -684,12 +715,12 @@ export default function GymDetailScreen() {
         />
       )}
 
-      {live && (
+      {live && gymMonthlyPrice > 0 && (
         <GymPlansModal
           visible={showPlansModal}
           gymName={live.name}
           gymArea={live.city || live.landmark || undefined}
-          monthlyPrice={typeof live.monthlyPrice === "number" && live.monthlyPrice > 0 ? live.monthlyPrice : 1500}
+          monthlyPrice={gymMonthlyPrice}
           onClose={() => setShowPlansModal(false)}
           onSelectPlan={(plan) => {
             setShowPlansModal(false);
@@ -700,7 +731,7 @@ export default function GymDetailScreen() {
                 gymName: live.name,
                 city: live.city || params.city || "",
                 address: place || live.city || "",
-                price: String(typeof live.monthlyPrice === "number" && live.monthlyPrice > 0 ? live.monthlyPrice : 1500),
+                price: String(gymMonthlyPrice),
                 planType: plan.tier,
               },
             } as any);

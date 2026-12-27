@@ -148,31 +148,53 @@ function buildMembershipInvoice(order, gym, meta, overrides) {
     const discountNote = pointOfSupplyDiscountPaise > 0
         ? ` · Discount ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(pointOfSupplyDiscountPaise)}${offerTag ? ` (${offerTag})` : ""}`
         : "";
-    const itemTitle = isRenewal
-        ? `ZonoFit Monthly Membership (Renewal) — ${gymTitleSuffix}`
-        : `ZonoFit Monthly Membership — ${gymTitleSuffix}`;
+    const planType = String(meta.planType || "MONTHLY").toUpperCase();
+    const isTrialInvoice = planType === "DAY" || planType === "WEEKLY" || planType === "DAY_PASS" || planType === "WEEKLY_PASS";
+    const resolvedPlanName = meta.planName?.trim() ||
+        (planType === "DAY" || planType === "DAY_PASS"
+            ? "Day Pass"
+            : planType === "WEEKLY" || planType === "WEEKLY_PASS"
+                ? "Weekly Pass"
+                : planType === "THREE_MONTH"
+                    ? "3-Month Membership"
+                    : planType === "SIX_MONTH"
+                        ? "6-Month Membership"
+                        : "Monthly Membership");
+    const validityDays = Number(meta.validityDays) > 0 ? Math.trunc(Number(meta.validityDays)) : (planType === "DAY" ? 1 : planType === "WEEKLY" ? 7 : 30);
+    const validRangeLabel = validityDays <= 1 ? startStr : `${startStr} to ${endStr}`;
+    const itemTitle = isRenewal && !isTrialInvoice
+        ? `ZonoFit ${resolvedPlanName} (Renewal) — ${gymTitleSuffix}`
+        : `ZonoFit ${resolvedPlanName} — ${gymTitleSuffix}`;
     const itemSubtitle = creditAdjPaise > 0
         ? `Price ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(priceInclPaise)} less previous credit ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(creditAdjPaise)} = ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(cashPaidPaise)} paid now. GST only on the amount paid now.`
         : pointOfSupplyDiscountPaise > 0
             ? `Price ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(rawBillPaise)} less discount ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(pointOfSupplyDiscountPaise)}${offerTag ? ` (${offerTag})` : ""} = ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(cashPaidPaise)} paid now. GST (5%) on discounted amount.`
-            : `Membership sold by ZonoFit · 30 days from ${startStr}${discountNote}`;
+            : `${resolvedPlanName} sold by ZonoFit · ${validityDays === 1 ? `Valid ${startStr}` : `${validityDays} days (${validRangeLabel})`}${discountNote}`;
     const paymentRef = overrides?.paymentReferenceId || meta.paymentReferenceId || order.gatewayOrderId || order.id;
-    const creditsGranted = typeof overrides?.creditsGranted === "number"
-        ? overrides.creditsGranted
-        : Number.isFinite(Number(meta.creditsToGrant)) && Number(meta.creditsToGrant) > 0
-            ? Math.trunc(Number(meta.creditsToGrant))
-            : Math.max(0, Math.trunc(order.creditsToAdd || 0));
+    const creditsGranted = isTrialInvoice
+        ? 0
+        : typeof overrides?.creditsGranted === "number"
+            ? overrides.creditsGranted
+            : Number.isFinite(Number(meta.creditsToGrant)) && Number(meta.creditsToGrant) > 0
+                ? Math.trunc(Number(meta.creditsToGrant))
+                : Math.max(0, Math.trunc(order.creditsToAdd || 0));
     const creditsValuePaise = creditsGranted * constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_DISPLAY * 100;
+    const totalVisitsMeta = Number(meta.totalVisits) > 0 ? Math.trunc(Number(meta.totalVisits)) : (planType === "DAY" ? 1 : planType === "WEEKLY" ? 3 : 25);
+    const mandVisitsMeta = Number(meta.mandatoryVisits) > 0 ? Math.trunc(Number(meta.mandatoryVisits)) : (isTrialInvoice ? totalVisitsMeta : 10);
+    const flexPaiseMeta = Number(meta.flexiblePaise) > 0 ? Math.trunc(Number(meta.flexiblePaise)) : creditsValuePaise;
     let bottomBanner;
     let renewalCreditBox;
-    if (creditAdjPaise > 0) {
+    if (isTrialInvoice) {
+        bottomBanner = `${totalVisitsMeta} visit${totalVisitsMeta > 1 ? "s" : ""} at ${gymTitleSuffix} · valid ${validRangeLabel} (no credits included)`;
+    }
+    else if (creditAdjPaise > 0) {
         const redeemCredits = Number(meta.redeemCredits) ||
             Math.round(creditAdjPaise / (constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION * 100));
         const leftoverAtExpiryPaise = Number(meta.leftoverAtExpiryPaise) ||
             redeemCredits * constants_1.CREDIT_CONSTANTS.INR_PER_CREDIT_DISPLAY * 100;
         const expiryDeductionPaise = Number(meta.expiryDeductionPaise) || Math.max(0, leftoverAtExpiryPaise - creditAdjPaise);
         const prevInvoiceNo = overrides?.previousInvoiceNumber || meta.previousInvoiceNumber || "Previous membership";
-        bottomBanner = `Membership value: ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(priceInclPaise)} (${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(creditAdjPaise)} previous credit + ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(cashPaidPaise)} paid now) · ${startStr} to ${endStr}`;
+        bottomBanner = `Membership value: ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(priceInclPaise)} (${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(creditAdjPaise)} previous credit + ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(cashPaidPaise)} paid now) · ${validRangeLabel}`;
         renewalCreditBox = {
             heading: "PREVIOUS MEMBERSHIP CREDIT — FOR INFORMATION ONLY (NOT PART OF THE TAX VALUE)",
             previousInvoiceLabel: `Previous invoice ${prevInvoiceNo} · leftover at expiry`,
@@ -183,7 +205,10 @@ function buildMembershipInvoice(order, gym, meta, overrides) {
         };
     }
     else {
-        bottomBanner = `Credits issued: ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(creditsValuePaise)} (${creditsGranted} credits) · usable only at ${gymTitleSuffix} · ${startStr} to ${endStr}`;
+        const flexNote = flexPaiseMeta !== creditsValuePaise && flexPaiseMeta > 0
+            ? ` (flexible pool ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(flexPaiseMeta)})`
+            : "";
+        bottomBanner = `Credits issued: ${(0, invoicePdf_1.formatInr2DecimalsFromPaise)(creditsValuePaise)} (${creditsGranted} credits)${flexNote} · ${mandVisitsMeta} mandatory visits at ${gymTitleSuffix} · ${validRangeLabel}`;
     }
     return {
         id: order.id,

@@ -97,18 +97,18 @@ export const useUserStore = create<UserState>()(
   dob: null,
   address: null,
   avatarUrl: null,
-  visitsRemaining: 10,
+  visitsRemaining: 0,
   membershipStatus: "No Active Membership",
   gymApprovalStatus: null,
   gymApprovedAt: null,
   perVisitRupees: 0,
-  planName: "Monthly Membership",
+  planName: "No Active Plan",
   primaryGymId: "",
   primaryGymName: "",
   primaryGymMonthlyPrice: null,
   primaryGymCreditCost: null,
   membershipExpiry: "N/A",
-  currentMonth: 1,
+  currentMonth: 0,
   totalMonths: 12,
   identityStage: "New Member",
   progressPercentage: 0,
@@ -144,18 +144,18 @@ export const useUserStore = create<UserState>()(
     dob: null,
     address: null,
     avatarUrl: null,
-    visitsRemaining: 10,
+    visitsRemaining: 0,
     membershipStatus: "No Active Membership",
     gymApprovalStatus: null,
     gymApprovedAt: null,
     perVisitRupees: 0,
-    planName: "Monthly Membership",
+    planName: "No Active Plan",
     primaryGymId: "",
     primaryGymName: "",
     primaryGymMonthlyPrice: null,
     primaryGymCreditCost: null,
     membershipExpiry: "N/A",
-    currentMonth: 1,
+    currentMonth: 0,
     totalMonths: 12,
     identityStage: "New Member",
     progressPercentage: 0,
@@ -194,22 +194,40 @@ export const useUserStore = create<UserState>()(
 
       set((state) => {
         if (epoch !== profileEpoch) return state;
-        const resolvedName = (fetchedGymName && fetchedGymName !== "FitZone Pro")
-          ? fetchedGymName
-          : (state.primaryGymName && state.primaryGymName !== "FitZone Pro" && state.primaryGymName !== "Being Fitness"
-              ? state.primaryGymName
-              : "");
-        const resolvedId = (fetchedGymId && fetchedGymId !== "83431d3a-313a-450c-b78e-62732160b6ef")
-          ? fetchedGymId
-          : (state.primaryGymId && state.primaryGymId !== "gym-being-fit" ? state.primaryGymId : "");
+        const planType = String(membership?.planType || "").toUpperCase();
+        const isTrialPass = Boolean(
+          membership?.isTrialPass ||
+          planType === "DAY" ||
+          planType === "WEEKLY" ||
+          planType === "DAY_PASS" ||
+          planType === "WEEKLY_PASS"
+        );
+        const isMembershipExpired = Boolean(
+          membership &&
+          (membership.isExpired ||
+            membership.status === "EXPIRED" ||
+            (membership.endDate && new Date(membership.endDate).getTime() < Date.now()))
+        );
+        const hasActivePaidPrimary = Boolean(membership && !isMembershipExpired && !isTrialPass && membership.status === "ACTIVE");
 
-        const now = Date.now();
-        const startTimestamp = membership?.startDate 
-          ? new Date(membership.startDate).getTime() 
-          : (data.createdAt ? new Date(data.createdAt).getTime() : now);
-        const daysSinceJoin = Math.max(0, Math.floor((now - startTimestamp) / (24 * 60 * 60 * 1000)));
-        const calculatedCycle = Math.min(12, Math.max(1, Math.floor(daysSinceJoin / 30) + 1));
-        const activeCycle = Math.max(membership?.cycleNumber || 1, calculatedCycle);
+        // Primary gym ONLY belongs to an active Monthly / 3-Month / 6-Month membership.
+        // Never leak a previewed gym or trial-pass gym into Primary Gym.
+        const resolvedName = hasActivePaidPrimary && fetchedGymName && fetchedGymName !== "FitZone Pro"
+          ? fetchedGymName
+          : "";
+        const resolvedId = hasActivePaidPrimary && fetchedGymId && fetchedGymId !== "83431d3a-313a-450c-b78e-62732160b6ef"
+          ? fetchedGymId
+          : "";
+
+        const activeCycle =
+          !membership || isTrialPass
+            ? 0
+            : (typeof membership.cycleNumber === "number" ? Math.max(0, membership.cycleNumber) : 0);
+
+        const nextVisitsRemaining =
+          membership && !isMembershipExpired && typeof membership.primaryGymVisits === "number"
+            ? Math.max(0, membership.primaryGymVisits)
+            : 0;
 
         const next = {
           name: data.name || "Member",
@@ -218,29 +236,33 @@ export const useUserStore = create<UserState>()(
           dob: data.dob || null,
           address: data.address || null,
           avatarUrl: finalAvatarUrl,
-          visitsRemaining: typeof membership?.primaryGymVisits === "number"
-            ? membership.primaryGymVisits
-            : (typeof plan?.visitsPerMonth === "number" ? plan.visitsPerMonth : (membership ? 10 : state.visitsRemaining)),
-          membershipStatus: membership ? membership.status : "No Active Membership",
-          gymApprovalStatus: membership ? (membership.gymApprovalStatus || "APPROVED") : null,
+          visitsRemaining: nextVisitsRemaining,
+          membershipStatus: membership
+            ? (isMembershipExpired ? "EXPIRED" : membership.status)
+            : "No Active Membership",
+          gymApprovalStatus: membership && !isMembershipExpired
+            ? (membership.gymApprovalStatus || "APPROVED")
+            : null,
           gymApprovedAt: membership?.gymApprovedAt || null,
-          perVisitRupees: typeof membership?.perVisitRupees === "number" ? membership.perVisitRupees : 0,
-          planName: plan?.name || (membership ? "Monthly Membership" : state.planName),
+          perVisitRupees: membership && typeof membership.perVisitRupees === "number" ? membership.perVisitRupees : 0,
+          planName: membership
+            ? (membership.planName || plan?.name || "Monthly Membership")
+            : "No Active Plan",
           primaryGymId: resolvedId,
           primaryGymName: resolvedName,
-          primaryGymMonthlyPrice: typeof membership?.monthlyPrice === "number" && membership.monthlyPrice >= 0
+          primaryGymMonthlyPrice: hasActivePaidPrimary && typeof membership?.monthlyPrice === "number" && membership.monthlyPrice >= 0
             ? membership.monthlyPrice
-            : state.primaryGymMonthlyPrice,
-          primaryGymCreditCost: typeof membership?.creditCost === "number" && membership.creditCost >= 0
+            : null,
+          primaryGymCreditCost: hasActivePaidPrimary && typeof membership?.creditCost === "number" && membership.creditCost >= 0
             ? membership.creditCost
-            : state.primaryGymCreditCost,
+            : null,
           membershipExpiry: membership ? new Date(membership.endDate).toLocaleDateString() : "N/A",
           currentMonth: activeCycle,
           totalMonths: membership?.maxCycles ?? 12,
-          streak: Math.max(state.streak, data.progress?.streak ?? 0),
-          totalWorkouts: Math.max(state.totalWorkouts, data.progress?.totalWorkouts ?? 0),
-          trainingHours: Math.max(state.trainingHours, data.progress?.trainingHours ?? 0),
-          identityStage: data.progress?.identityStage || state.identityStage || "Starter",
+          streak: Math.max(0, data.progress?.streak ?? 0),
+          totalWorkouts: Math.max(0, data.progress?.totalWorkouts ?? 0),
+          trainingHours: Math.max(0, data.progress?.trainingHours ?? 0),
+          identityStage: data.progress?.identityStage || "Starter",
           memberSince: membership?.startDate 
             ? new Date(membership.startDate).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) 
             : (data.createdAt ? new Date(data.createdAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : "Recently"),

@@ -257,10 +257,6 @@ export default function CreditsScreen() {
     };
   }, []);
 
-  const isUserActive = !isGuest && (membershipStatus === "ACTIVE" || membershipStatus === "Active" || visitsRemaining > 0);
-  const hasMembership = membershipInfo
-    ? membershipInfo.status !== "NONE" && membershipInfo.status !== "INACTIVE"
-    : isUserActive;
   const isExpired = membershipInfo
     ? membershipInfo.isExpired || membershipInfo.status === "EXPIRED"
     : false;
@@ -269,6 +265,31 @@ export default function CreditsScreen() {
       !membershipInfo.isExpired &&
       (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
   );
+  const hasMembership = Boolean(
+    membershipInfo &&
+      membershipInfo.status !== "NONE" &&
+      membershipInfo.status !== "INACTIVE"
+  );
+  const planTypeRaw = String(membershipInfo?.planType || "").toUpperCase();
+  const isTrialPass = Boolean(
+    membershipInfo?.isTrialPass ||
+      planTypeRaw === "DAY" ||
+      planTypeRaw === "WEEKLY" ||
+      planTypeRaw === "DAY_PASS" ||
+      planTypeRaw === "WEEKLY_PASS"
+  );
+  const totalDurationDays =
+    membershipInfo?.validityDays && membershipInfo.validityDays > 0
+      ? membershipInfo.validityDays
+      : planTypeRaw === "DAY"
+        ? 1
+        : planTypeRaw === "WEEKLY"
+          ? 7
+          : planTypeRaw === "THREE_MONTH"
+            ? 90
+            : planTypeRaw === "SIX_MONTH"
+              ? 180
+              : 30;
 
   const displayCredits = credits;
   const easedCredits = useEase(displayCredits, 1100);
@@ -276,24 +297,23 @@ export default function CreditsScreen() {
   const shownCredits = Math.round(easedCredits);
   const shownValue = Math.round(easedValue);
 
-  const daysRemaining = membershipInfo?.daysRemaining ?? (isMembershipActive ? 30 : 0);
-  const isExpiringSoon = isMembershipActive && daysRemaining <= 3 && daysRemaining > 0;
+  const daysRemaining = isMembershipActive ? (membershipInfo?.daysRemaining ?? 0) : 0;
+  const isExpiringSoon = isMembershipActive && !isTrialPass && daysRemaining <= 3 && daysRemaining > 0;
   const showRenewalBanner = isExpired || isExpiringSoon;
 
-  const gymName = (
-    membershipInfo?.gymName &&
-    membershipInfo.gymName !== "None" &&
-    membershipInfo.gymName !== "Select a Gym" &&
-    membershipInfo.gymName !== "Primary Gym" &&
-    membershipInfo.gymName !== "ZonoFit Partner Gym" &&
-    membershipInfo.gymName !== "FitZone Pro"
-  )
-    ? membershipInfo.gymName
-    : userPrimaryGymName || (hasMembership ? "Your gym" : "No gym selected");
+  const gymName = !hasMembership || isTrialPass
+    ? "No gym selected"
+    : (
+        membershipInfo?.gymName &&
+        membershipInfo.gymName !== "None" &&
+        membershipInfo.gymName !== "Select a Gym" &&
+        membershipInfo.gymName !== "Primary Gym" &&
+        membershipInfo.gymName !== "ZonoFit Partner Gym" &&
+        membershipInfo.gymName !== "FitZone Pro"
+      )
+      ? membershipInfo.gymName
+      : userPrimaryGymName || "No gym selected";
 
-  const isTrialPass =
-    (membershipInfo as any)?.planType === "DAY_PASS" ||
-    (membershipInfo as any)?.planType === "WEEKLY_PASS";
   const cycleNumber = isMembershipActive && !isTrialPass ? (membershipInfo?.cycleNumber ?? 0) : 0;
   const maxCycles = membershipInfo?.maxCycles ?? 12;
   const cyclesRemaining = isMembershipActive && !isTrialPass
@@ -306,13 +326,13 @@ export default function CreditsScreen() {
       ? Math.max(0, visitsRemaining)
       : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
           ? Math.min(mandatoryVisits, Math.max(0, membershipInfo.mandatoryVisitsRemaining))
-          : Math.max(0, mandatoryVisits - (bookingStatus === "Booked" && (bookedCost === 0 || bookedCost === undefined) ? 1 : 0)));
+          : 0);
 
-  const completedVisits = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
-  const filledCycles = hasMembership ? Math.min(maxCycles, Math.max(0, cycleNumber)) : 0;
+  const completedVisits = isMembershipActive ? Math.max(0, mandatoryVisits - mandatoryVisitsRemaining) : 0;
+  const filledCycles = isMembershipActive && !isTrialPass ? Math.min(maxCycles, Math.max(0, cycleNumber)) : 0;
   const visitProgress = mandatoryVisits > 0 ? completedVisits / mandatoryVisits : 0;
   const easedVisit = useEase(isMembershipActive ? visitProgress : 0, 1100);
-  const durationRatio = isMembershipActive ? Math.min(1, Math.max(0, daysRemaining / 30)) : 0;
+  const durationRatio = isMembershipActive ? Math.min(1, Math.max(0, daysRemaining / totalDurationDays)) : 0;
   const easedDuration = useEase(durationRatio, 1100);
 
   const inrBalance = inrWallet && inrWallet.isValid && inrWallet.balanceINR > 0
@@ -637,12 +657,20 @@ export default function CreditsScreen() {
                 <View style={[styles.rowCenter, { flex: 1, paddingRight: 8 }]}>
                   <Ionicons name="pulse" size={18} color={GREEN_MID} />
                   <Text style={styles.memberLabel} numberOfLines={1}>
-                    {hasMembership ? `Membership ${cycleNumber} of ${maxCycles}` : "Membership"}
+                    {hasMembership && !isTrialPass
+                      ? `Membership ${cycleNumber} of ${maxCycles}`
+                      : isTrialPass
+                        ? (membershipInfo?.planName || "Trial Pass")
+                        : "Membership"}
                   </Text>
                   <InfoMark onPress={() => openInfo("member")} />
                 </View>
                 <Text style={styles.memberMeta}>
-                  {hasMembership ? `${cycleNumber} used · ${cyclesRemaining} left` : "Not started"}
+                  {hasMembership && !isTrialPass
+                    ? `${cycleNumber} used · ${cyclesRemaining} left`
+                    : isTrialPass
+                      ? "Month 0 / 12"
+                      : "Not started"}
                 </Text>
               </View>
               <View style={styles.segments}>
@@ -659,10 +687,14 @@ export default function CreditsScreen() {
                   <InfoMark onPress={() => openInfo("dur")} />
                 </View>
                 <Text style={styles.tileValue}>
-                  {isMembershipActive ? `${daysRemaining} Days` : isExpired ? "Cycle ended" : "No plan"}
+                  {isMembershipActive ? `${daysRemaining} ${daysRemaining === 1 ? "Day" : "Days"}` : isExpired ? "Cycle ended" : "0 Days"}
                 </Text>
                 <Text style={styles.tileHint}>
-                  {isMembershipActive ? "Remaining in cycle" : isExpired ? "Needs renewal" : "Join a membership"}
+                  {isMembershipActive
+                    ? (isTrialPass ? "Pass validity left" : "Remaining in cycle")
+                    : isExpired
+                      ? "Needs renewal"
+                      : "Join a membership"}
                 </Text>
                 <View style={styles.track}>
                   <View style={[styles.trackFill, { width: `${Math.round(easedDuration * 100)}%` }]} />

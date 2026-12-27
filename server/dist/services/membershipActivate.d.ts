@@ -1,8 +1,10 @@
 import { Prisma } from "@prisma/client";
+import { type PlanTierKey } from "../lib/pricingEngine";
 type Tx = Prisma.TransactionClient;
 export interface MembershipActivationInput {
     planId?: string | null;
     gymPlanId?: string | null;
+    planType?: string | null;
     primaryGymId: string;
     gymName?: string | null;
     paymentReferenceId?: string | null;
@@ -11,6 +13,11 @@ export interface MembershipActivationInput {
 }
 export interface PendingRenewal {
     cycleNumber: number;
+    planType?: PlanTierKey;
+    planName?: string;
+    durationMonths?: number;
+    validityDays?: number;
+    upfrontPayoutVisits?: number;
     planId: string | null;
     gymPlanId: string | null;
     primaryGymId: string;
@@ -30,15 +37,15 @@ export declare function parsePendingRenewal(raw?: string | null): PendingRenewal
  */
 export declare function rolloverPendingRenewalInTx(tx: Tx, userId: string): Promise<boolean>;
 export declare function rolloverPendingRenewalIfDue(userId: string): Promise<boolean>;
-export declare function cycleMembershipAllocation(membershipPrice: number, _cycleNumber?: number): {
+export declare function cycleMembershipAllocation(membershipPrice: number, _cycleNumber?: number, planType?: string | null): {
     initialVisits: number;
     perVisitCost: number;
     mandatoryAllocation: number;
     remainingCreditsToAdd: number;
 };
 /**
- * Grants or schedules a paid membership cycle. Caller must already have confirmed payment.
- * Price and credit grant come from the database plan, never from the client.
+ * Grants or schedules a paid pass or membership cycle. Caller must already have confirmed payment.
+ * Price and credit grant come from the database plan & pricing engine, never from the client.
  */
 export declare function activatePaidMembership(tx: Tx, userId: string, input: MembershipActivationInput): Promise<{
     membership: {
@@ -176,6 +183,7 @@ export declare function activatePaidMembership(tx: Tx, userId: string, input: Me
     };
     remainingCreditsToAdd: number;
     initialVisits: number;
+    breakdown: import("../lib/pricingEngine").ReceiptBreakdown;
     gym: {
         name: string;
         id: string;
@@ -264,9 +272,10 @@ export declare function activatePaidMembership(tx: Tx, userId: string, input: Me
         zonoFitSupplies: import("../lib/taxDocuments").TaxPreview;
     };
 }>;
-/** Price and gym for a membership checkout. Does not grant access. */
+/** Price and gym for a pass or membership checkout. Does not grant access. */
 export declare function quotePaidMembership(userId: string, input: MembershipActivationInput): Promise<{
     pricePaise: number;
+    breakdown: import("../lib/pricingEngine").ReceiptBreakdown;
     gym: {
         name: string;
         id: string;
@@ -338,6 +347,33 @@ export declare function quotePaidMembership(userId: string, input: MembershipAct
     };
     planId: string | null;
     gymPlanId: string | null;
+    existingMembership: {
+        id: string;
+        createdAt: Date;
+        updatedAt: Date;
+        userId: string;
+        status: import(".prisma/client").$Enums.MembershipStatus;
+        planId: string | null;
+        gymPlanId: string | null;
+        startDate: Date;
+        endDate: Date;
+        autoRenew: boolean;
+        source: string;
+        internalNotes: string | null;
+        primaryGymId: string | null;
+        primaryGymVisits: number;
+        cycleNumber: number;
+        mandatoryVisits: number;
+        completedVisits: number;
+        pendingRenewalJson: string | null;
+        gymApprovalStatus: string;
+        gymApprovedAt: Date | null;
+    } | null;
+    isExistingTrial: boolean;
+    isExpired: boolean;
+    inGracePeriod: boolean;
+    startDate: Date;
+    endDate: Date;
     nextCycleNumber: number;
     tax: {
         supplierMode: "UNCONFIRMED";

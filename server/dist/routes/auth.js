@@ -402,6 +402,17 @@ router.post("/google", auth_1.optionalAuth, async (req, res) => {
         const name = google.name || email.split("@")[0] || "Google User";
         const googlePicture = typeof google.picture === "string" && google.picture.startsWith("https://") ? google.picture : null;
         const existingUser = await prisma_1.default.user.findUnique({ where: { email } });
+        if (req.body?.verifyOnly === true) {
+            if (existingUser) {
+                res.status(409).json({
+                    error: "AccountExists",
+                    message: "An account with this email already exists. Please sign in.",
+                });
+                return;
+            }
+            res.json({ verified: true, email, name, picture: googlePicture });
+            return;
+        }
         if (!existingUser && req.dbUserId) {
             const signedIn = await prisma_1.default.user.findUnique({ where: { id: req.dbUserId } });
             if (signedIn && signedIn.email.endsWith("@zonofit.com")) {

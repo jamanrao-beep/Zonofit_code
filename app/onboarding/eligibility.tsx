@@ -24,6 +24,7 @@ import { useAddressStore } from "@/store/useAddressStore";
 import { ZonoNoticeMark } from "@/components/ZonoNoticeMark";
 import { apiFetch } from "@/lib/api";
 import { getOnboardingDraft, saveOnboardingDraft } from "@/lib/onboardingDraft";
+import { isTrialPlanTier, normalizePlanTier, planDisplayTitle } from "@/lib/pricingEngine";
 
 export type OptionId = "new" | "other_gym" | "other_platform" | "returning";
 
@@ -60,7 +61,10 @@ export default function EligibilityScreen() {
     city?: string;
     address?: string;
     price?: string;
+    planType?: string;
   }>();
+  const planTier = normalizePlanTier(params.planType);
+  const isTrialPass = isTrialPlanTier(planTier);
 
   const selectedAddress = useAddressStore((state) => {
     if (state.selectedAddressId) {
@@ -213,6 +217,7 @@ export default function EligibilityScreen() {
         city,
         address: gymPlace,
         price,
+        planType: planTier,
         eligibility: selected.id,
         previousGym: previousGymName.trim(),
         previousPlatform: previousPlatformName.trim(),
@@ -257,7 +262,9 @@ export default function EligibilityScreen() {
               <Text style={styles.gymPlace} numberOfLines={1}>{gymPlace}</Text>
             </View>
             <View style={styles.tag}>
-              <Text style={styles.tagText}>Primary gym</Text>
+              <Text style={styles.tagText}>
+                {isTrialPass ? planDisplayTitle(planTier) : "Selected gym"}
+              </Text>
             </View>
           </View>
 

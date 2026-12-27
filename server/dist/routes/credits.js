@@ -12,6 +12,7 @@ const wallet_1 = require("../lib/wallet");
 const plural_1 = require("../services/plural");
 const settings_1 = require("../services/settings");
 const membershipActivate_1 = require("../services/membershipActivate");
+const pricingEngine_1 = require("../lib/pricingEngine");
 const visitMath_1 = require("../lib/visitMath");
 const router = (0, express_1.Router)();
 // ─── GET /api/credits/balance ─────────────────────────────────────────────────
@@ -62,19 +63,27 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
     const daysRemaining = membership && !isExpired
         ? Math.ceil((membership.endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
         : 0;
-    const cycleNumber = membership?.cycleNumber || 1;
+    const inferredTier = membership ? (0, pricingEngine_1.inferPlanTierFromMembership)(membership) : null;
+    const spec = inferredTier ? pricingEngine_1.PLAN_SPEC[inferredTier] : null;
+    const isTrialPass = inferredTier ? (0, pricingEngine_1.isTrialPlanTier)(inferredTier) : false;
+    const cycleNumber = membership && !isTrialPass && typeof membership.cycleNumber === "number"
+        ? membership.cycleNumber
+        : 0;
     const maxCycles = 12;
     const cyclesRemaining = Math.max(0, maxCycles - cycleNumber);
-    const mandatoryVisits = (0, visitMath_1.mandatoryVisitTotal)(membership?.mandatoryVisits || 0, cycleNumber);
-    const primaryGymVisits = typeof membership?.primaryGymVisits === "number"
-        ? membership.primaryGymVisits
-        : mandatoryVisits;
-    const mandatoryVisitsRemaining = Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
-    const completedVisits = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
+    const mandatoryVisits = membership && spec
+        ? (0, visitMath_1.mandatoryVisitTotal)(membership.mandatoryVisits || spec.mandatoryVisits, cycleNumber)
+        : 0;
+    const primaryGymVisits = membership
+        ? (typeof membership.primaryGymVisits === "number" ? membership.primaryGymVisits : mandatoryVisits)
+        : 0;
+    const clampedVisits = Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
+    const mandatoryVisitsRemaining = membership && !isExpired ? clampedVisits : 0;
+    const completedVisits = membership ? Math.max(0, mandatoryVisits - clampedVisits) : 0;
     const pendingRenewal = (0, membershipActivate_1.parsePendingRenewal)(membership?.pendingRenewalJson);
-    // Can repurchase/renew if expired OR within 3 days of expiry (and no renewal already queued)
-    const canRepurchase = !!membership && !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber < maxCycles;
-    const canBuyAdditionalCredits = !!membership && !isExpired;
+    // Can repurchase/renew if expired, trial pass, OR within 3 days of expiry (and no renewal already queued)
+    const canRepurchase = !!membership && !pendingRenewal && (isExpired || isTrialPass || daysRemaining <= 3) && cycleNumber < maxCycles;
+    const canBuyAdditionalCredits = !!membership && !isExpired && !isTrialPass;
     res.json({
         balance: wallet.balance,
         displayValueINR: (0, constants_1.creditsToDisplayINR)(wallet.balance),
@@ -86,13 +95,17 @@ router.get("/balance", auth_1.requireAuth, async (req, res) => {
             isValid: isCashValid,
             expiryDate: wallet.cashExpiryDate,
         },
-        membership: membership
+        membership: membership && inferredTier && spec
             ? {
                 status: isExpired ? "EXPIRED" : membership.status,
                 isExpired,
-                isExpiringSoon: !isExpired && daysRemaining <= 3,
+                isExpiringSoon: !isExpired && !isTrialPass && daysRemaining <= 3,
+                planType: inferredTier,
+                isTrialPass,
+                durationMonths: spec.durationMonths,
+                validityDays: spec.validityDays,
                 tier: membership.plan ? membership.plan.tier : "STANDARD",
-                planName: membership.plan ? membership.plan.name : "Plan",
+                planName: isTrialPass ? spec.planName : (membership.plan ? membership.plan.name : spec.planName),
                 primaryGymId: membership.primaryGymId,
                 gymName: membership.primaryGym?.name || null,
                 gymMonthlyPrice: membership.primaryGym?.monthlyPrice ?? null,

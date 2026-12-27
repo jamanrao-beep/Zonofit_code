@@ -4,12 +4,22 @@ import { membershipTaxBranches } from "../lib/taxDocuments";
 import { createError } from "../middleware/errorHandler";
 import { visitPayoutInr } from "../lib/gymCommercial";
 import { CREDIT_CONSTANTS } from "../lib/constants";
+import {
+  computeInclusiveEndDate,
+  computePlans,
+  computeReceiptBreakdown,
+  inferPlanTierFromMembership,
+  isTrialPlanTier,
+  normalizePlanTier,
+  type PlanTierKey,
+} from "../lib/pricingEngine";
 
 type Tx = Prisma.TransactionClient;
 
 export interface MembershipActivationInput {
   planId?: string | null;
   gymPlanId?: string | null;
+  planType?: string | null;
   primaryGymId: string;
   gymName?: string | null;
   paymentReferenceId?: string | null;
@@ -19,6 +29,11 @@ export interface MembershipActivationInput {
 
 export interface PendingRenewal {
   cycleNumber: number;
+  planType?: PlanTierKey;
+  planName?: string;
+  durationMonths?: number;
+  validityDays?: number;
+  upfrontPayoutVisits?: number;
   planId: string | null;
   gymPlanId: string | null;
   primaryGymId: string;
@@ -41,7 +56,12 @@ export function parsePendingRenewal(raw?: string | null): PendingRenewal | null 
       return null;
     }
     return {
-      cycleNumber: Number(parsed.cycleNumber) || 2,
+      cycleNumber: Number(parsed.cycleNumber) || 1,
+      planType: parsed.planType ? normalizePlanTier(parsed.planType) : undefined,
+      planName: parsed.planName ? String(parsed.planName) : undefined,
+      durationMonths: typeof parsed.durationMonths === "number" ? parsed.durationMonths : undefined,
+      validityDays: typeof parsed.validityDays === "number" ? parsed.validityDays : undefined,
+      upfrontPayoutVisits: typeof parsed.upfrontPayoutVisits === "number" ? parsed.upfrontPayoutVisits : undefined,
       planId: parsed.planId ?? null,
       gymPlanId: parsed.gymPlanId ?? null,
       primaryGymId: String(parsed.primaryGymId),
@@ -119,17 +139,18 @@ export async function rolloverPendingRenewalInTx(tx: Tx, userId: string): Promis
   }
 
   const userRow = await tx.user.findUnique({ where: { id: userId }, select: { name: true } });
+  const payoutVisits = pending.upfrontPayoutVisits ?? Math.min(10, pending.mandatoryVisits);
   if (pending.upfrontPayoutPaise > 0) {
     await (tx as any).gymPayout.create({
       data: {
         gymId: pending.primaryGymId,
         payoutType: "UPFRONT_10_VISITS",
-        visitCount: pending.mandatoryVisits,
+        visitCount: payoutVisits,
         amountPaise: pending.upfrontPayoutPaise,
         status: "PENDING",
         periodStart: scheduledStart,
         periodEnd: new Date(scheduledStart.getTime() + 72 * 60 * 60 * 1000),
-        description: `Upfront ${pending.mandatoryVisits}-visit lump sum for ${userRow?.name || "Member"}'s membership (Cycle ${pending.cycleNumber}) at ${pending.gymName}`,
+        description: `Upfront ${payoutVisits}-visit lump sum for ${userRow?.name || "Member"}'s ${pending.planName || "membership"} (Cycle ${pending.cycleNumber}) at ${pending.gymName}`,
       },
     });
   }
@@ -168,31 +189,145 @@ async function resolveGym(tx: Tx, primaryGymId: string, gymName?: string | null)
   return gym;
 }
 
-export function cycleMembershipAllocation(membershipPrice: number, _cycleNumber = 1) {
-  const initialVisits = 10;
-  const perVisitCost = Math.round((membershipPrice / 25) * 100) / 100;
-  const mandatoryAllocation = Math.round(perVisitCost * initialVisits * 100) / 100;
-  const remainingCreditsToAdd = Math.max(0, Math.round((membershipPrice - mandatoryAllocation) / 10));
-  return { initialVisits, perVisitCost, mandatoryAllocation, remainingCreditsToAdd };
+export function cycleMembershipAllocation(
+  membershipPrice: number,
+  _cycleNumber = 1,
+  planType: string | null = "MONTHLY"
+) {
+  const breakdown = computeReceiptBreakdown(planType, Math.round(Math.max(0, membershipPrice) * 100));
+  return {
+    initialVisits: breakdown.mandatoryVisits,
+    perVisitCost: breakdown.perVisitCost,
+    mandatoryAllocation: breakdown.mandatoryAllocation,
+    remainingCreditsToAdd: breakdown.creditsToGrant,
+  };
 }
 
 /**
- * Grants or schedules a paid membership cycle. Caller must already have confirmed payment.
- * Price and credit grant come from the database plan, never from the client.
+ * Resolves authoritative server price & exact calculator receipt breakdown
+ * from the database gym/plan and requested planType.
  */
-export async function activatePaidMembership(tx: Tx, userId: string, input: MembershipActivationInput) {
-  await rolloverPendingRenewalInTx(tx, userId);
+async function resolvePlanPricing(
+  tx: Tx,
+  gym: { id: string; monthlyPrice?: number | null },
+  input: Pick<MembershipActivationInput, "planId" | "gymPlanId" | "planType">
+) {
+  const requestedTier = normalizePlanTier(input.planType);
+  let planId: string | null = null;
+  let gymPlanId: string | null = null;
+  let pricePaise = 0;
 
-  const existing = await tx.membership.findUnique({ where: { userId } });
-  const now = new Date();
-  const currentCycle = existing?.cycleNumber || 0;
+  if (input.gymPlanId) {
+    const gymPlan = UUID_RE.test(input.gymPlanId)
+      ? await tx.gymPlan.findFirst({ where: { id: input.gymPlanId, isActive: true, gymId: gym.id } })
+      : null;
+    if (!gymPlan) throw createError("Gym plan not found.", 404, "PlanNotFound");
+    gymPlanId = gymPlan.id;
+    pricePaise = gymPlan.priceInPaise;
+  } else if (input.planId) {
+    const plan = UUID_RE.test(input.planId)
+      ? await tx.membershipPlan.findFirst({ where: { id: input.planId, isActive: true } })
+      : await tx.membershipPlan.findFirst({ where: { isActive: true, name: input.planId } });
+    if (!plan) throw createError("Membership plan not found.", 404, "PlanNotFound");
+    planId = plan.id;
+    pricePaise = plan.priceInPaise;
+  } else if (gym.monthlyPrice && gym.monthlyPrice > 0) {
+    const computed = computePlans(gym.monthlyPrice);
+    const matched = computed.plans.find((p) => p.tier === requestedTier);
+    if (!matched) {
+      throw createError("Selected plan is not available for this gym.", 400, "PlanNotFound");
+    }
+    pricePaise = matched.userPricePaise;
+    if (requestedTier === "MONTHLY") {
+      const gymPlan = await tx.gymPlan.findFirst({
+        where: { gymId: gym.id, isActive: true },
+        orderBy: { priceInPaise: "asc" },
+      });
+      if (gymPlan) gymPlanId = gymPlan.id;
+    }
+  } else if (requestedTier === "MONTHLY") {
+    const gymPlan = await tx.gymPlan.findFirst({
+      where: { gymId: gym.id, isActive: true },
+      orderBy: { priceInPaise: "asc" },
+    });
+    if (gymPlan && gymPlan.priceInPaise > 0) {
+      gymPlanId = gymPlan.id;
+      pricePaise = gymPlan.priceInPaise;
+    }
+  }
 
-  if (currentCycle >= 12) {
-    throw createError("The 12 cycle membership limit has been reached.", 400, "CycleLimitReached");
+  if (pricePaise < 100) {
+    throw createError("This gym does not have a payable membership price yet.", 400, "PriceNotConfigured");
+  }
+
+  const breakdown = computeReceiptBreakdown(requestedTier, pricePaise);
+  return {
+    planId,
+    gymPlanId,
+    pricePaise,
+    breakdown,
+  };
+}
+
+function checkCanPurchase(
+  existing: {
+    status: string;
+    endDate: Date;
+    startDate: Date;
+    cycleNumber: number;
+    mandatoryVisits: number;
+    primaryGymVisits: number;
+    pendingRenewalJson: string | null;
+  } | null,
+  requestedTier: PlanTierKey,
+  now: Date
+) {
+  const existingTier = existing ? inferPlanTierFromMembership(existing) : null;
+  const isExistingTrial = existingTier ? isTrialPlanTier(existingTier) : false;
+  const isRequestedTrial = isTrialPlanTier(requestedTier);
+  const currentCycle = existing && !isExistingTrial ? Math.max(0, existing.cycleNumber || 0) : 0;
+  const requestedMonths =
+    requestedTier === "SIX_MONTH"
+      ? 6
+      : requestedTier === "THREE_MONTH"
+        ? 3
+        : requestedTier === "MONTHLY"
+          ? 1
+          : 0;
+
+  if (!isRequestedTrial) {
+    if (currentCycle >= 12) {
+      throw createError("The 12-month cumulative membership limit has been reached.", 400, "CycleLimitReached");
+    }
+    if (currentCycle + requestedMonths > 12) {
+      throw createError(
+        `You have ${12 - currentCycle} month(s) left in your 12-month journey. Choose a shorter plan.`,
+        400,
+        "CycleLimitReached"
+      );
+    }
   }
 
   const isCurrentActive = Boolean(existing && existing.status === "ACTIVE" && existing.endDate > now);
   if (isCurrentActive && existing) {
+    if (isExistingTrial) {
+      // Trial pass holders can always upgrade immediately to a full membership,
+      // or buy another pass once all visits on their current pass are used.
+      if (isRequestedTrial && existing.primaryGymVisits > 0) {
+        throw createError(
+          "Finish the visits on your current pass first, or upgrade to a Monthly / 3-Month / 6-Month membership.",
+          400,
+          "RenewalTooEarly"
+        );
+      }
+      return {
+        currentCycle,
+        isCurrentActive: false, // Replace the trial pass immediately, do not queue behind it.
+        isExistingTrial: true,
+        existingTier,
+      };
+    }
+
     const daysLeft = Math.ceil((existing.endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     if (daysLeft > 3) {
       throw createError("An active membership can be renewed only in the last 3 days.", 400, "RenewalTooEarly");
@@ -202,60 +337,32 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
     }
   }
 
+  return {
+    currentCycle,
+    isCurrentActive,
+    isExistingTrial,
+    existingTier,
+  };
+}
+
+/**
+ * Grants or schedules a paid pass or membership cycle. Caller must already have confirmed payment.
+ * Price and credit grant come from the database plan & pricing engine, never from the client.
+ */
+export async function activatePaidMembership(tx: Tx, userId: string, input: MembershipActivationInput) {
+  await rolloverPendingRenewalInTx(tx, userId);
+
+  const existing = await tx.membership.findUnique({ where: { userId } });
+  const now = new Date();
   const gym = await resolveGym(tx, input.primaryGymId, input.gymName);
-  const nextCycleNumber = currentCycle + 1;
-  const baseDate = isCurrentActive && existing ? existing.endDate : now;
+  const { planId, gymPlanId, pricePaise, breakdown } = await resolvePlanPricing(tx, gym, input);
+  const { currentCycle, isCurrentActive, isExistingTrial } = checkCanPurchase(existing, breakdown.tier, now);
 
-  let planId: string | null = null;
-  let gymPlanId: string | null = null;
-  let pricePaise = 0;
-  let durationDays = 30;
-
-  if (input.gymPlanId) {
-    const gymPlan = UUID_RE.test(input.gymPlanId)
-      ? await tx.gymPlan.findFirst({ where: { id: input.gymPlanId, isActive: true, gymId: gym.id } })
-      : null;
-    if (!gymPlan) throw createError("Gym plan not found.", 404, "PlanNotFound");
-    gymPlanId = gymPlan.id;
-    pricePaise = gymPlan.priceInPaise;
-    durationDays = gymPlan.billingCycle === "YEARLY" ? 365 : 30;
-  } else if (input.planId) {
-    const plan = UUID_RE.test(input.planId)
-      ? await tx.membershipPlan.findFirst({ where: { id: input.planId, isActive: true } })
-      : await tx.membershipPlan.findFirst({
-          where: { isActive: true, name: input.planId },
-        });
-    if (!plan) throw createError("Membership plan not found.", 404, "PlanNotFound");
-    planId = plan.id;
-    pricePaise = plan.priceInPaise;
-    durationDays = plan.durationDays || 30;
-  } else {
-    const gymPlan = await tx.gymPlan.findFirst({
-      where: { gymId: gym.id, isActive: true },
-      orderBy: { priceInPaise: "asc" },
-    });
-    if (gymPlan) {
-      gymPlanId = gymPlan.id;
-      durationDays = gymPlan.billingCycle === "YEARLY" ? 365 : 30;
-    }
-    if (gym.monthlyPrice && gym.monthlyPrice > 0) {
-      pricePaise = gym.monthlyPrice * 100;
-    } else if (gymPlan && gymPlan.priceInPaise > 0) {
-      pricePaise = gymPlan.priceInPaise;
-    }
-  }
-
-  if (pricePaise < 100) {
-    throw createError("This gym does not have a payable membership price yet.", 400, "PriceNotConfigured");
-  }
-
-  const membershipPrice = pricePaise / 100;
-  const planMonths = Math.max(1, Math.round(durationDays / 30));
-  if (currentCycle + planMonths > 12) {
-    throw createError("The 12-month cumulative membership limit has been reached.", 400, "CycleLimitReached");
-  }
-  const { initialVisits, remainingCreditsToAdd } = cycleMembershipAllocation(membershipPrice, nextCycleNumber);
-  const endDate = new Date(baseDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
+  const nextCycleNumber = breakdown.isTrialPass ? 0 : currentCycle + breakdown.durationMonths;
+  const baseDate = isCurrentActive && existing ? new Date(existing.endDate.getTime() + 1000) : now;
+  const endDate = computeInclusiveEndDate(baseDate, breakdown.durationMonths, breakdown.validityDays);
+  const initialVisits = breakdown.mandatoryVisits;
+  const remainingCreditsToAdd = breakdown.creditsToGrant;
 
   let wallet = await tx.creditWallet.findUnique({ where: { userId } });
   if (!wallet) throw createError("Wallet not found.", 404, "WalletNotFound");
@@ -277,20 +384,28 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
         type: "CONVERSION",
         amount: -actualRedeem,
         balanceAfter: wallet.balance,
-        description: `Leftover ${actualRedeem} credits (₹${leftoverRupees}) — 20% expiry deduction (₹${expiryDeductionRupees}), ₹${carriedForwardRupees} carried forward & adjusted toward Cycle ${nextCycleNumber} renewal at ${gym.name}.`,
+        description: `Leftover ${actualRedeem} credits (₹${leftoverRupees}) — 20% expiry deduction (₹${expiryDeductionRupees}), ₹${carriedForwardRupees} carried forward & adjusted toward ${breakdown.planName} at ${gym.name}.`,
         ...(input.paymentReferenceId ? { referenceId: input.paymentReferenceId } : {}),
       },
     });
   }
 
+  // Decision 4: never pay gym upfront for upcoming months on 3M/6M.
+  // DAY pays 1 visit, WEEKLY pays 3 visits, MONTHLY/3M/6M pay Month 1 (10 visits).
   const singleVisitPayout = visitPayoutInr(gym);
-  const upfrontPayoutPaise = singleVisitPayout > 0 ? Math.max(100, Math.round(initialVisits * singleVisitPayout * 100)) : 0;
+  const upfrontPayoutVisits = breakdown.upfrontPayoutVisits;
+  const upfrontPayoutPaise =
+    singleVisitPayout > 0 ? Math.max(100, Math.round(upfrontPayoutVisits * singleVisitPayout * 100)) : 0;
 
-  // If the current cycle is still active, preserve its remaining Visits Left and Completed Visits
-  // and schedule the new cycle to activate automatically when existing.endDate expires.
+  // If the current non-trial cycle is still active (within last 3 days), queue renewal behind it.
   if (isCurrentActive && existing) {
     const queued: PendingRenewal = {
       cycleNumber: nextCycleNumber,
+      planType: breakdown.tier,
+      planName: breakdown.planName,
+      durationMonths: breakdown.durationMonths,
+      validityDays: breakdown.validityDays,
+      upfrontPayoutVisits,
       planId,
       gymPlanId,
       primaryGymId: gym.id,
@@ -314,6 +429,7 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
       wallet,
       remainingCreditsToAdd,
       initialVisits,
+      breakdown,
       gym,
       nextCycleNumber,
       inrWalletDeductedPaise: actualRedeem * CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION * 100,
@@ -328,9 +444,21 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
     };
   }
 
-  const needsGymApproval = !existing || nextCycleNumber === 1 || existing.primaryGymId !== gym.id;
-  const nextGymApprovalStatus = needsGymApproval ? "PENDING" : ((existing as any).gymApprovalStatus || "APPROVED");
-  const nextGymApprovedAt = needsGymApproval ? null : ((existing as any).gymApprovedAt ?? null);
+  // Client rule: Day Pass & Weekly Pass skip gym verification and open booking immediately.
+  // Monthly, 3-Month, and 6-Month require gym approval when new or switching primary gym.
+  const needsGymApproval =
+    !breakdown.isTrialPass &&
+    (!existing || isExistingTrial || nextCycleNumber <= breakdown.durationMonths || existing.primaryGymId !== gym.id);
+  const nextGymApprovalStatus = needsGymApproval
+    ? "PENDING"
+    : breakdown.isTrialPass
+      ? "APPROVED"
+      : ((existing as any)?.gymApprovalStatus || "APPROVED");
+  const nextGymApprovedAt = needsGymApproval
+    ? null
+    : breakdown.isTrialPass
+      ? now
+      : ((existing as any)?.gymApprovedAt ?? now);
 
   const membership = await tx.membership.upsert({
     where: { userId },
@@ -347,8 +475,8 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
       mandatoryVisits: initialVisits,
       completedVisits: 0,
       pendingRenewalJson: null,
-      gymApprovalStatus: "PENDING",
-      gymApprovedAt: null,
+      gymApprovalStatus: nextGymApprovalStatus,
+      gymApprovedAt: nextGymApprovedAt,
     },
     update: {
       planId,
@@ -368,22 +496,27 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
     include: { plan: true, gymPlan: true, primaryGym: true },
   });
 
-  const updatedWallet = await tx.creditWallet.update({
-    where: { userId },
-    data: { balance: { increment: remainingCreditsToAdd } },
-  });
+  const updatedWallet =
+    remainingCreditsToAdd > 0
+      ? await tx.creditWallet.update({
+          where: { userId },
+          data: { balance: { increment: remainingCreditsToAdd } },
+        })
+      : wallet;
 
-  await tx.creditTransaction.create({
-    data: {
-      userId,
-      walletId: wallet.id,
-      type: "MEMBERSHIP_GRANT",
-      amount: remainingCreditsToAdd,
-      balanceAfter: updatedWallet.balance,
-      description: `Membership ${nextCycleNumber} of 12 activated — ${initialVisits} visits at ${gym.name}, ${remainingCreditsToAdd} credits added.`,
-      ...(input.paymentReferenceId ? { referenceId: input.paymentReferenceId } : {}),
-    },
-  });
+  if (remainingCreditsToAdd > 0) {
+    await tx.creditTransaction.create({
+      data: {
+        userId,
+        walletId: wallet.id,
+        type: "MEMBERSHIP_GRANT",
+        amount: remainingCreditsToAdd,
+        balanceAfter: updatedWallet.balance,
+        description: `${breakdown.planName} (Month ${nextCycleNumber} of 12) activated — ${initialVisits} visits at ${gym.name}, ${remainingCreditsToAdd} credits added.`,
+        ...(input.paymentReferenceId ? { referenceId: input.paymentReferenceId } : {}),
+      },
+    });
+  }
 
   const userRow = await tx.user.findUnique({ where: { id: userId }, select: { name: true, phone: true } });
 
@@ -391,13 +524,13 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
     await (tx as any).gymPayout.create({
       data: {
         gymId: gym.id,
-        payoutType: "UPFRONT_10_VISITS",
-        visitCount: initialVisits,
+        payoutType: breakdown.isTrialPass ? "TRIAL_PASS" : "UPFRONT_10_VISITS",
+        visitCount: upfrontPayoutVisits,
         amountPaise: upfrontPayoutPaise,
         status: "PENDING",
         periodStart: now,
         periodEnd: new Date(now.getTime() + 72 * 60 * 60 * 1000),
-        description: `Upfront ${initialVisits}-visit lump sum for ${userRow?.name || "Member"}'s membership (Cycle ${nextCycleNumber}) at ${gym.name}`,
+        description: `Upfront ${upfrontPayoutVisits}-visit lump sum for ${userRow?.name || "Member"}'s ${breakdown.planName} at ${gym.name}`,
       },
     });
   }
@@ -407,6 +540,7 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
     wallet: updatedWallet,
     remainingCreditsToAdd,
     initialVisits,
+    breakdown,
     gym,
     nextCycleNumber,
     inrWalletDeductedPaise: actualRedeem * CREDIT_CONSTANTS.INR_PER_CREDIT_CONVERSION * 100,
@@ -421,70 +555,40 @@ export async function activatePaidMembership(tx: Tx, userId: string, input: Memb
   };
 }
 
-/** Price and gym for a membership checkout. Does not grant access. */
+/** Price and gym for a pass or membership checkout. Does not grant access. */
 export async function quotePaidMembership(userId: string, input: MembershipActivationInput) {
   await rolloverPendingRenewalIfDue(userId);
   return prisma.$transaction(async (tx) => {
     const existing = await tx.membership.findUnique({ where: { userId } });
     const now = new Date();
-    const currentCycle = existing?.cycleNumber || 0;
-    if (currentCycle >= 12) {
-      throw createError("The 12 cycle membership limit has been reached.", 400, "CycleLimitReached");
-    }
-    if (existing && existing.status === "ACTIVE" && existing.endDate > now) {
-      const daysLeft = Math.ceil((existing.endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-      if (daysLeft > 3) {
-        throw createError("An active membership can be renewed only in the last 3 days.", 400, "RenewalTooEarly");
-      }
-      if (existing.pendingRenewalJson) {
-        throw createError("Your next membership cycle is already scheduled.", 400, "RenewalAlreadyScheduled");
-      }
-    }
-
     const gym = await resolveGym(tx, input.primaryGymId, input.gymName);
-    let planId: string | null = null;
-    let gymPlanId: string | null = null;
-    let pricePaise = 0;
+    const { planId, gymPlanId, pricePaise, breakdown } = await resolvePlanPricing(tx, gym, input);
+    const { currentCycle, isCurrentActive, isExistingTrial } = checkCanPurchase(existing, breakdown.tier, now);
 
-    if (input.gymPlanId) {
-      const gymPlan = UUID_RE.test(input.gymPlanId)
-        ? await tx.gymPlan.findFirst({ where: { id: input.gymPlanId, isActive: true, gymId: gym.id } })
-        : null;
-      if (!gymPlan) throw createError("Gym plan not found.", 404, "PlanNotFound");
-      gymPlanId = gymPlan.id;
-      pricePaise = gymPlan.priceInPaise;
-    } else if (input.planId) {
-      const plan = UUID_RE.test(input.planId)
-        ? await tx.membershipPlan.findFirst({ where: { id: input.planId, isActive: true } })
-        : await tx.membershipPlan.findFirst({ where: { isActive: true, name: input.planId } });
-      if (!plan) throw createError("Membership plan not found.", 404, "PlanNotFound");
-      planId = plan.id;
-      pricePaise = plan.priceInPaise;
-    } else {
-      const gymPlan = await tx.gymPlan.findFirst({
-        where: { gymId: gym.id, isActive: true },
-        orderBy: { priceInPaise: "asc" },
-      });
-      if (gymPlan) {
-        gymPlanId = gymPlan.id;
-      }
-      if (gym.monthlyPrice && gym.monthlyPrice > 0) {
-        pricePaise = gym.monthlyPrice * 100;
-      } else if (gymPlan && gymPlan.priceInPaise > 0) {
-        pricePaise = gymPlan.priceInPaise;
-      }
-    }
-
-    if (pricePaise < 100) {
-      throw createError("This gym does not have a payable membership price yet.", 400, "PriceNotConfigured");
-    }
+    const startDate = isCurrentActive && existing ? new Date(existing.endDate.getTime() + 1000) : now;
+    const endDate = computeInclusiveEndDate(startDate, breakdown.durationMonths, breakdown.validityDays);
+    const nextCycleNumber = breakdown.isTrialPass ? 0 : currentCycle + breakdown.durationMonths;
+    const isExpired = Boolean(existing && (existing.status === "EXPIRED" || existing.endDate < now));
+    const daysSinceExpiry = existing && isExpired
+      ? Math.max(0, Math.floor((now.getTime() - existing.endDate.getTime()) / (24 * 60 * 60 * 1000)))
+      : null;
+    const inGracePeriod = Boolean(
+      existing && !isExistingTrial && isExpired && daysSinceExpiry !== null && daysSinceExpiry <= CREDIT_CONSTANTS.CREDITS_EXPIRE_DAYS_AFTER_MEMBERSHIP
+    );
 
     return {
       pricePaise,
+      breakdown,
       gym,
       planId,
       gymPlanId,
-      nextCycleNumber: currentCycle + 1,
+      existingMembership: existing,
+      isExistingTrial,
+      isExpired,
+      inGracePeriod,
+      startDate,
+      endDate,
+      nextCycleNumber,
       tax: membershipTaxBranches({
         grossPaise: pricePaise,
         gymGstRegistered: gym.isGstRegistered === true,

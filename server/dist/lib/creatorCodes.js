@@ -176,14 +176,29 @@ async function findCreatorRow(raw) {
         return null;
     const preferred = aliases[0];
     const alternate = aliases[1] ?? aliases[0];
-    const rows = await prisma_1.default.$queryRaw `
-    SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt, allowedPlanTypes
-    FROM creator_codes
-    WHERE code = ${preferred} OR code = ${alternate}
-    ORDER BY CASE WHEN code = ${preferred} THEN 0 ELSE 1 END
-    LIMIT 1
-  `;
-    return rows[0] ?? null;
+    try {
+        const rows = await prisma_1.default.$queryRaw `
+      SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt, allowedPlanTypes
+      FROM creator_codes
+      WHERE code = ${preferred} OR code = ${alternate}
+      ORDER BY CASE WHEN code = ${preferred} THEN 0 ELSE 1 END
+      LIMIT 1
+    `;
+        return rows[0] ?? null;
+    }
+    catch (err) {
+        if (String(err?.message || "").includes("allowedPlanTypes")) {
+            const rows = await prisma_1.default.$queryRaw `
+        SELECT id, code, creatorName, city, discountPercent, commissionPercent, isActive, expiresAt
+        FROM creator_codes
+        WHERE code = ${preferred} OR code = ${alternate}
+        ORDER BY CASE WHEN code = ${preferred} THEN 0 ELSE 1 END
+        LIMIT 1
+      `;
+            return rows[0] ?? null;
+        }
+        throw err;
+    }
 }
 function snapshotFromRow(row, billPaise) {
     const discountPercent = asCount(row.discountPercent);
@@ -287,14 +302,18 @@ async function priceMembershipWithCreator(input) {
             }
         }
     }
-    const isMultiMonth = input.planType === "THREE_MONTH" || input.planType === "SIX_MONTH";
+    const normalizedPlan = (input.planType || "MONTHLY").trim().toUpperCase();
+    const isMonthlyPlan = normalizedPlan === "MONTHLY";
+    const isMultiMonth = normalizedPlan === "THREE_MONTH" || normalizedPlan === "SIX_MONTH";
     const savedLaunch = isMultiMonth ? null : await (0, launchReferral_1.launchReferralForUser)(input.userId);
     const launchDiscountPaise = (0, launchReferral_1.launchDiscountForUse)(savedLaunch, input.billPaise);
     const launch = savedLaunch && launchDiscountPaise > 0
         ? { code: savedLaunch.code, percent: savedLaunch.percent, discountPaise: launchDiscountPaise }
         : null;
     const afterCodes = Math.max(0, input.billPaise - launchDiscountPaise - (creator?.discountPaise ?? 0));
-    const offer = await (0, referralRewards_1.quotedFreeMonth)(input.userId, afterCodes);
+    const offer = isMonthlyPlan
+        ? await (0, referralRewards_1.quotedFreeMonth)(input.userId, afterCodes)
+        : { chargePaise: afterCodes, waiverPaise: 0, freeMonthId: null };
     if (offer.chargePaise > 0 && offer.chargePaise < MIN_CHARGE_PAISE) {
         throw (0, errorHandler_1.createError)("This code makes the payment smaller than ₹1. Remove it and pay the full membership.", 400, "CreatorCodeTooSmall");
     }

@@ -89,17 +89,7 @@ export default function ChooseGymScreen() {
   }, [gymsList, search]);
 
   const handleSelectGym = (gym: PreviewGym) => {
-    const price = typeof gym.membershipPrice === "number" ? String(gym.membershipPrice) : "";
-    void useGuestStore.getState().selectGym(gym.id, gym.name).then(() =>
-      saveOnboardingDraft({
-        step: "preview",
-        gymId: gym.id,
-        gymName: gym.name,
-        city: gym.city,
-        address: gym.address,
-        price,
-      }),
-    );
+    // Previewing a gym must NOT mark it as the user's Primary Gym or overwrite saved selection.
     useAuthStore.getState().setIsViewingOnboardingGym(true);
     ackPush(router, {
       pathname: `/gym/${gym.id}`,

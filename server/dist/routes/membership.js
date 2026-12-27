@@ -12,6 +12,8 @@ const creatorCodes_1 = require("../lib/creatorCodes");
 const launchReferral_1 = require("../lib/launchReferral");
 const referralRewards_1 = require("../lib/referralRewards");
 const membershipActivate_1 = require("../services/membershipActivate");
+const pricingEngine_1 = require("../lib/pricingEngine");
+const visitMath_1 = require("../lib/visitMath");
 const constants_1 = require("../lib/constants");
 const payments_1 = require("../services/payments");
 const plural_1 = require("../services/plural");
@@ -63,35 +65,65 @@ async function quoteMembershipCheckout(userId, input) {
         userId,
         billPaise: quoted.pricePaise,
         creatorCode: input.creatorCode,
+        planType: quoted.breakdown.tier,
     });
-    const existingMembership = await prisma_1.default.membership.findUnique({
-        where: { userId },
-        select: { id: true },
-    });
-    const walletForDiscount = existingMembership && priced.chargePaise > 100
+    const canQueryWallet = Boolean(quoted.existingMembership && priced.chargePaise > 100);
+    const walletForDiscount = canQueryWallet
         ? await prisma_1.default.creditWallet.findUnique({
             where: { userId },
             select: { balance: true },
         })
         : null;
-    const creditDiscount = existingMembership && priced.chargePaise > 100
+    // 15-day post-expiry grace window auto-applies leftover credits (₹8/credit, 20% transfer cut)
+    // on full memberships so the old balance resets cleanly instead of stacking.
+    // Outside the grace window, credits only apply if the user explicitly opts in via useCredits: true.
+    const shouldApplyCredits = canQueryWallet &&
+        ((quoted.inGracePeriod && !quoted.breakdown.isTrialPass) || input.useCredits === true);
+    const creditDiscount = shouldApplyCredits
         ? (0, constants_1.calculateRepurchaseCreditDiscountPaise)(priced.chargePaise, walletForDiscount?.balance || 0)
         : {
             redeemCredits: 0,
             creditDiscountPaise: 0,
             netPayablePaise: priced.chargePaise,
-            remainingCredits: 0,
+            remainingCredits: walletForDiscount?.balance || 0,
         };
-    const grant = (0, membershipActivate_1.cycleMembershipAllocation)(quoted.pricePaise / 100, quoted.nextCycleNumber);
-    return { quoted, priced, creditDiscount, grant };
+    return {
+        quoted,
+        priced,
+        creditDiscount,
+        availableWalletCredits: walletForDiscount?.balance || 0,
+        useCreditsApplied: shouldApplyCredits && creditDiscount.redeemCredits > 0,
+        grant: {
+            initialVisits: quoted.breakdown.mandatoryVisits,
+            perVisitCost: quoted.breakdown.perVisitCost,
+            mandatoryAllocation: quoted.breakdown.mandatoryAllocation,
+            remainingCreditsToAdd: quoted.breakdown.creditsToGrant,
+        },
+    };
 }
-function checkoutPayload(priced, creditDiscount, grant) {
+function checkoutPayload(checkout) {
+    const { quoted, priced, creditDiscount, availableWalletCredits, useCreditsApplied } = checkout;
+    const b = quoted.breakdown;
     return {
         ...offerPayload(priced),
-        mandatoryVisits: grant.initialVisits,
-        perVisitRupees: grant.perVisitCost,
-        visitAllocationPaise: Math.round(grant.mandatoryAllocation * 100),
-        creditsToGrant: grant.remainingCreditsToAdd,
+        planType: b.tier,
+        planName: b.planName,
+        durationMonths: b.durationMonths,
+        validityDays: b.validityDays,
+        isTrialPass: b.isTrialPass,
+        cycleNumber: quoted.nextCycleNumber,
+        startDate: quoted.startDate.toISOString(),
+        endDate: quoted.endDate.toISOString(),
+        totalVisits: b.totalVisits,
+        mandatoryVisits: b.mandatoryVisits,
+        flexibleVisits: b.flexibleVisits,
+        perVisitRupees: b.perVisitCost,
+        visitAllocationPaise: b.mandatoryAllocationPaise,
+        flexiblePaise: b.flexiblePaise,
+        creditsToGrant: b.creditsToGrant,
+        availableWalletCredits,
+        inGracePeriod: quoted.inGracePeriod,
+        useCreditsApplied,
         redeemCredits: creditDiscount.redeemCredits,
         creditDiscountPaise: creditDiscount.creditDiscountPaise,
         remainingCredits: creditDiscount.remainingCredits,
@@ -137,25 +169,36 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
     const daysRemaining = isExpired
         ? 0
         : Math.ceil((membership.endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    const cycleNumber = membership.cycleNumber || 1;
+    const inferredTier = (0, pricingEngine_1.inferPlanTierFromMembership)(membership);
+    const spec = pricingEngine_1.PLAN_SPEC[inferredTier];
+    const isTrialPass = (0, pricingEngine_1.isTrialPlanTier)(inferredTier);
+    const cycleNumber = isTrialPass ? 0 : (typeof membership.cycleNumber === "number" ? membership.cycleNumber : 0);
     const maxCycles = 12;
     const cyclesRemaining = Math.max(0, maxCycles - cycleNumber);
-    const mandatoryVisits = membership.mandatoryVisits || (cycleNumber <= 4 ? 10 : 15);
+    const mandatoryVisits = (0, visitMath_1.mandatoryVisitTotal)(membership.mandatoryVisits || spec.mandatoryVisits, cycleNumber);
     const primaryGymVisits = typeof membership.primaryGymVisits === "number"
         ? membership.primaryGymVisits
         : mandatoryVisits;
-    const mandatoryVisitsRemaining = Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
-    const completedVisits = Math.max(0, mandatoryVisits - mandatoryVisitsRemaining);
+    const mandatoryVisitsRemaining = isExpired ? 0 : Math.min(mandatoryVisits, Math.max(0, primaryGymVisits));
+    const completedVisits = Math.max(0, mandatoryVisits - Math.min(mandatoryVisits, Math.max(0, primaryGymVisits)));
     const pendingRenewal = (0, membershipActivate_1.parsePendingRenewal)(membership.pendingRenewalJson);
     // PRD Rules:
-    // 1. Repurchase allowed when membership is expired OR within 3 days of expiry AND cycleNumber < 12 (and no renewal queued)
-    // 2. Buy additional credits allowed ONLY when membership is active
-    const canRepurchase = !pendingRenewal && (isExpired || daysRemaining <= 3) && cycleNumber < maxCycles;
-    const isExpiringSoon = !isExpired && daysRemaining <= 3;
-    const canBuyAdditionalCredits = !isExpired;
+    // 1. Repurchase/upgrade allowed for trial passes (anytime for full plans, or when visits=0),
+    //    or for full memberships when expired / within 3 days of expiry AND cycleNumber < 12.
+    // 2. Buy additional credits allowed ONLY when a non-trial membership is active.
+    const canRepurchase = !pendingRenewal &&
+        (isExpired || isTrialPass || daysRemaining <= 3) &&
+        cycleNumber < maxCycles;
+    const isExpiringSoon = !isExpired && !isTrialPass && daysRemaining <= 3;
+    const canBuyAdditionalCredits = !isExpired && !isTrialPass;
     res.json({
         membership: {
             ...membership,
+            planType: inferredTier,
+            planName: isTrialPass ? spec.planName : (membership.plan?.name || spec.planName),
+            durationMonths: spec.durationMonths,
+            validityDays: spec.validityDays,
+            isTrialPass,
             gymName: membership.primaryGym?.name || "ZonoFit Partner Gym",
             plan: membership.plan ? {
                 ...membership.plan,
@@ -185,6 +228,8 @@ router.post("/creator-code", auth_1.requireAuth, [
     (0, express_validator_1.body)("gymName").optional().isString(),
     (0, express_validator_1.body)("planId").optional().isString(),
     (0, express_validator_1.body)("gymPlanId").optional().isString(),
+    (0, express_validator_1.body)("planType").optional({ values: "falsy" }).isString().isLength({ max: 24 }),
+    (0, express_validator_1.body)("useCredits").optional().isBoolean(),
     (0, express_validator_1.body)("creatorCode").isString().isLength({ min: 1, max: 32 }).withMessage("Enter a creator code."),
 ], async (req, res) => {
     const errors = (0, express_validator_1.validationResult)(req);
@@ -192,16 +237,18 @@ router.post("/creator-code", auth_1.requireAuth, [
         res.status(400).json({ error: "ValidationError", details: errors.array() });
         return;
     }
-    const { primaryGymId, gymName, planId, gymPlanId, creatorCode } = req.body;
+    const { primaryGymId, gymName, planId, gymPlanId, planType, useCredits, creatorCode } = req.body;
     try {
         const checkout = await quoteMembershipCheckout(req.dbUserId, {
             primaryGymId,
             gymName,
             planId,
             gymPlanId,
+            planType,
+            useCredits,
             creatorCode,
         });
-        res.status(200).json(checkoutPayload(checkout.priced, checkout.creditDiscount, checkout.grant));
+        res.status(200).json(checkoutPayload(checkout));
     }
     catch (err) {
         const status = err.statusCode || err.status || 500;
@@ -218,6 +265,8 @@ router.post("/quote", auth_1.requireAuth, [
     (0, express_validator_1.body)("gymName").optional().isString(),
     (0, express_validator_1.body)("planId").optional().isString(),
     (0, express_validator_1.body)("gymPlanId").optional().isString(),
+    (0, express_validator_1.body)("planType").optional({ values: "falsy" }).isString().isLength({ max: 24 }),
+    (0, express_validator_1.body)("useCredits").optional().isBoolean(),
     (0, express_validator_1.body)("creatorCode").optional({ values: "falsy" }).isString().isLength({ max: 32 }),
 ], async (req, res) => {
     const errors = (0, express_validator_1.validationResult)(req);
@@ -225,16 +274,18 @@ router.post("/quote", auth_1.requireAuth, [
         res.status(400).json({ error: "ValidationError", details: errors.array() });
         return;
     }
-    const { primaryGymId, gymName, planId, gymPlanId, creatorCode } = req.body;
+    const { primaryGymId, gymName, planId, gymPlanId, planType, useCredits, creatorCode } = req.body;
     try {
         const checkout = await quoteMembershipCheckout(req.dbUserId, {
             primaryGymId,
             gymName,
             planId,
             gymPlanId,
+            planType,
+            useCredits,
             creatorCode,
         });
-        res.status(200).json(checkoutPayload(checkout.priced, checkout.creditDiscount, checkout.grant));
+        res.status(200).json(checkoutPayload(checkout));
     }
     catch (err) {
         const status = err.statusCode || err.status || 500;
@@ -254,6 +305,8 @@ router.post("/create-order", auth_1.requireAuth, [
     (0, express_validator_1.body)("gymName").optional().isString(),
     (0, express_validator_1.body)("planId").optional().isString(),
     (0, express_validator_1.body)("gymPlanId").optional().isString(),
+    (0, express_validator_1.body)("planType").optional({ values: "falsy" }).isString().isLength({ max: 24 }),
+    (0, express_validator_1.body)("useCredits").optional().isBoolean(),
     (0, express_validator_1.body)("address").optional().isString(),
     (0, express_validator_1.body)("city").optional().isString(),
     (0, express_validator_1.body)("state").optional().isString(),
@@ -265,13 +318,15 @@ router.post("/create-order", auth_1.requireAuth, [
         res.status(400).json({ error: "ValidationError", details: errors.array() });
         return;
     }
-    const { primaryGymId, gymName, planId, gymPlanId, address, city, state, pincode, creatorCode } = req.body;
+    const { primaryGymId, gymName, planId, gymPlanId, planType, useCredits, address, city, state, pincode, creatorCode } = req.body;
     try {
         const checkout = await quoteMembershipCheckout(req.dbUserId, {
             primaryGymId,
             gymName,
             planId,
             gymPlanId,
+            planType,
+            useCredits,
             creatorCode,
         });
         const quote = checkout.quoted;
@@ -304,16 +359,26 @@ router.post("/create-order", auth_1.requireAuth, [
             gymName: gymName || quote.gym.name,
             planId: quote.planId,
             gymPlanId: quote.gymPlanId,
+            planType: quote.breakdown.tier,
+            redeemCredits: creditDiscount.redeemCredits,
+            creditDiscountPaise: creditDiscount.creditDiscountPaise,
         };
         if (chargePaise === 0) {
             const activationResult = await activateAndMaybeRedeem(req.dbUserId, activationInput, offer.waiverPaise > 0 ? offer.freeMonthId : null, (priced.launch?.discountPaise ?? 0) > 0);
-            await (0, notifications_1.sendPushNotification)(req.dbUserId, "Membership activated", `Your membership at ${activationResult.gym.name} is active! ${activationResult.initialVisits} primary visits and ${activationResult.remainingCreditsToAdd} credits added to your wallet.`).catch(() => { });
+            await (0, notifications_1.sendPushNotification)(req.dbUserId, activationResult.breakdown.isTrialPass ? `${activationResult.breakdown.planName} activated` : "Membership activated", activationResult.breakdown.isTrialPass
+                ? `Your ${activationResult.breakdown.planName} at ${activationResult.gym.name} is active! ${activationResult.initialVisits} visit(s) ready.`
+                : `Your ${activationResult.breakdown.planName} at ${activationResult.gym.name} is active! ${activationResult.initialVisits} primary visits and ${activationResult.remainingCreditsToAdd} credits added to your wallet.`).catch(() => { });
             res.status(200).json({
                 directAccepted: true,
                 success: true,
                 message: "Your free referral month is active.",
                 membership: hideSupplierGstin({
                     ...activationResult.membership,
+                    planType: activationResult.breakdown.tier,
+                    planName: activationResult.breakdown.planName,
+                    durationMonths: activationResult.breakdown.durationMonths,
+                    validityDays: activationResult.breakdown.validityDays,
+                    isTrialPass: activationResult.breakdown.isTrialPass,
                     gymName: activationResult.gym.name,
                     plan: activationResult.membership.plan
                         ? {
@@ -388,12 +453,22 @@ router.post("/create-order", auth_1.requireAuth, [
                     gateway: "PLURAL",
                     planId: quote.planId,
                     gymPlanId: quote.gymPlanId,
+                    planType: quote.breakdown.tier,
+                    planName: quote.breakdown.planName,
+                    durationMonths: quote.breakdown.durationMonths,
+                    validityDays: quote.breakdown.validityDays,
+                    totalVisits: quote.breakdown.totalVisits,
+                    mandatoryVisits: quote.breakdown.mandatoryVisits,
+                    flexiblePaise: quote.breakdown.flexiblePaise,
+                    perVisitPaise: quote.breakdown.perVisitPaise,
+                    startDate: quote.startDate.toISOString(),
+                    endDate: quote.endDate.toISOString(),
                     primaryGymId: quote.gym.id,
                     gymName: gymName || quote.gym.name,
                     billPaise: quote.pricePaise,
                     cycleNumber: quote.nextCycleNumber,
-                    isRenewal: quote.nextCycleNumber > 1 || creditDiscount.redeemCredits > 0,
-                    creditsToGrant: checkout.grant.remainingCreditsToAdd,
+                    isRenewal: !quote.breakdown.isTrialPass && (quote.nextCycleNumber > quote.breakdown.durationMonths || creditDiscount.redeemCredits > 0),
+                    creditsToGrant: quote.breakdown.creditsToGrant,
                     redeemCredits: creditDiscount.redeemCredits,
                     creditDiscountPaise: creditDiscount.creditDiscountPaise,
                     leftoverAtExpiryPaise,
@@ -519,14 +594,22 @@ router.post("/activate", auth_1.requireAuth, async (req, res) => {
             return;
         }
         const pendingRenewal = (0, membershipActivate_1.parsePendingRenewal)(membership.pendingRenewalJson);
+        const inferredTier = (0, pricingEngine_1.inferPlanTierFromMembership)(membership);
+        const spec = pricingEngine_1.PLAN_SPEC[inferredTier];
+        const isTrialPass = (0, pricingEngine_1.isTrialPlanTier)(inferredTier);
         res.status(200).json({
             membership: hideSupplierGstin({
                 ...membership,
+                planType: inferredTier,
+                planName: isTrialPass ? spec.planName : (membership.plan?.name || spec.planName),
+                durationMonths: spec.durationMonths,
+                validityDays: spec.validityDays,
+                isTrialPass,
                 gymName: membership.primaryGym?.name || gymName,
                 plan: membership.plan
                     ? { ...membership.plan, priceINR: membership.plan.priceInPaise / 100 }
                     : null,
-                cycleNumber: membership.cycleNumber,
+                cycleNumber: isTrialPass ? 0 : membership.cycleNumber,
                 maxCycles: 12,
                 pendingRenewal,
             }),

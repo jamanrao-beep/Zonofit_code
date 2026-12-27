@@ -119,9 +119,25 @@ export default function HomeScreen() {
     remainingCredits: number;
   } | null>(null);
 
-  const hasActiveMem = !isGuest && membershipStatus === "ACTIVE";
+  const hasActiveMem =
+    !isGuest &&
+    Boolean(
+      membershipInfo &&
+        !membershipInfo.isExpired &&
+        (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
+    );
+  const planTypeRaw = String((membershipInfo as any)?.planType || "").toUpperCase();
+  const isTrialPass = Boolean(
+    hasActiveMem &&
+      (membershipInfo?.isTrialPass ||
+        planTypeRaw === "DAY" ||
+        planTypeRaw === "WEEKLY" ||
+        planTypeRaw === "DAY_PASS" ||
+        planTypeRaw === "WEEKLY_PASS")
+  );
+  const hasActivePrimaryMembership = hasActiveMem && !isTrialPass;
   const resolvedApprovalStatus = !isGuest ? (membershipInfo?.gymApprovalStatus || gymApprovalStatus || null) : null;
-  const isGymPending = hasActiveMem && resolvedApprovalStatus === "PENDING";
+  const isGymPending = hasActivePrimaryMembership && resolvedApprovalStatus === "PENDING";
   const resolvedApprovedAt = membershipInfo?.gymApprovedAt || gymApprovedAt;
   const approvedAtMs = resolvedApprovedAt ? new Date(resolvedApprovedAt).getTime() : 0;
   const hasBookedFirstVisit = totalWorkouts > 0 || bookingStatus !== "Not Booked";
@@ -160,28 +176,33 @@ export default function HomeScreen() {
     return () => loop.stop();
   }, [isGymPending, isNewlyApproved, pulseAnim]);
 
-  const resolvedGymName = (
-    membershipInfo?.gymName && 
-    membershipInfo.gymName !== "None" && 
-    membershipInfo.gymName !== "Select a Gym" && 
+  const hasActiveMembership = hasActiveMem;
+  const resolvedGymName = hasActivePrimaryMembership && membershipInfo?.gymName &&
+    membershipInfo.gymName !== "None" &&
+    membershipInfo.gymName !== "Select a Gym" &&
     membershipInfo.gymName !== "Primary Gym" &&
     membershipInfo.gymName !== "ZonoFit Partner Gym" &&
     membershipInfo.gymName !== "FitZone Pro"
-  ) ? membershipInfo.gymName 
-    : (userPrimaryGymName || selectedGymName || user?.primaryGym || "Your Primary Gym");
+      ? membershipInfo.gymName
+      : isTrialPass
+        ? "No gym selected"
+        : hasActivePrimaryMembership && userPrimaryGymName
+          ? userPrimaryGymName
+          : "No gym selected";
 
-  const hasActiveMembership = Boolean(membershipInfo && membershipInfo.status === "ACTIVE");
-  const planType = (membershipInfo as any)?.planType;
-  const isTrialPass = planType === "DAY_PASS" || planType === "WEEKLY_PASS";
-  const cycleNum = hasActiveMembership && !isTrialPass ? (membershipInfo?.cycleNumber || currentMonth || 0) : 0;
-  const mandatoryVisits = hasActiveMembership ? (membershipInfo?.mandatoryVisits || 10) : 0;
-  const visitsLeft = typeof visitsRemaining === "number" && visitsRemaining <= mandatoryVisits
-    ? Math.max(0, visitsRemaining)
-    : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
-        ? Math.min(mandatoryVisits, Math.max(0, membershipInfo.mandatoryVisitsRemaining))
-        : Math.max(0, mandatoryVisits - (bookingStatus === "Booked" && (bookedCost === 0 || bookedCost === undefined) ? 1 : 0)));
+  const cycleNum = hasActivePrimaryMembership
+    ? (typeof membershipInfo?.cycleNumber === "number" ? membershipInfo.cycleNumber : 0)
+    : 0;
+  const mandatoryVisits = hasActiveMembership ? (membershipInfo?.mandatoryVisits ?? 0) : 0;
+  const visitsLeft = !hasActiveMembership
+    ? 0
+    : typeof visitsRemaining === "number" && visitsRemaining <= mandatoryVisits
+      ? Math.max(0, visitsRemaining)
+      : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
+          ? Math.min(mandatoryVisits, Math.max(0, membershipInfo.mandatoryVisitsRemaining))
+          : 0);
 
-  const completedVisits = Math.max(0, mandatoryVisits - visitsLeft);
+  const completedVisits = hasActiveMembership ? Math.max(0, mandatoryVisits - visitsLeft) : 0;
 
   const effectiveCredits = credits;
   const guestHours = getHoursRemaining();
@@ -268,6 +289,16 @@ export default function HomeScreen() {
 
     if (isGymPending) {
       setShowReviewTimingSheet(true);
+      return;
+    }
+
+    if (!hasActiveMembership) {
+      openGymPick();
+      return;
+    }
+
+    if (isTrialPass && membershipInfo?.primaryGymId) {
+      ackPush(router, `/gym/${membershipInfo.primaryGymId}`);
       return;
     }
 
@@ -558,7 +589,15 @@ export default function HomeScreen() {
               <Text style={homeStyles.eye}>
                 Primary gym{" "}
                 <Text style={homeStyles.sam}>
-                  {isGuest ? "SAMPLE" : (isGymPending ? "PENDING" : (membershipStatus || "ACTIVE"))}
+                  {isGuest
+                    ? "SAMPLE"
+                    : !hasActiveMembership
+                      ? "NO PLAN"
+                      : isTrialPass
+                        ? (planTypeRaw === "WEEKLY" || planTypeRaw === "WEEKLY_PASS" ? "WEEKLY PASS" : "DAY PASS")
+                        : isGymPending
+                          ? "PENDING"
+                          : "ACTIVE"}
                 </Text>
               </Text>
             </View>
@@ -640,7 +679,7 @@ export default function HomeScreen() {
               style={[homeStyles.wbtn, isGymPending && homeStyles.wbtnWait]}
               disabled={opening === "gym" || (!isGuest && !isGymPending && bookingStatus === "Booked" && opening === "pass")}
               onPress={
-                !isGuest && !isOnboarded
+                !isGuest && !hasActiveMembership
                   ? openGymPick
                   : isGuest 
                   ? openGymPick 
@@ -658,7 +697,7 @@ export default function HomeScreen() {
                 </View>
               ) : (
                 <Text style={homeStyles.wbtnText}>
-                  {!isGuest && !isOnboarded
+                  {!isGuest && !hasActiveMembership
                     ? "Choose your primary gym"
                     : isGuest
                     ? (opening === "gym"
@@ -668,7 +707,9 @@ export default function HomeScreen() {
                           : "Choose your primary gym")
                     : (bookingStatus === "Booked"
                         ? (opening === "pass" ? "Opening..." : "View Today's Pass")
-                        : "Book Today's Visit")}
+                        : isTrialPass
+                          ? `Book ${planTypeRaw === "WEEKLY" || planTypeRaw === "WEEKLY_PASS" ? "Weekly Pass" : "Day Pass"} Visit`
+                          : "Book Today's Visit")}
                 </Text>
               )}
             </Pressable>

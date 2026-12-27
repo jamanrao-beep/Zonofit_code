@@ -57,6 +57,8 @@ interface AuthState {
       state?: string;
       pincode?: string;
       creatorCode?: string;
+      planType?: string;
+      useCredits?: boolean;
     }
   ) => Promise<{
     orderId?: string;
@@ -64,6 +66,9 @@ interface AuthState {
     scheduledStartDate?: string;
     nextVisits?: number;
     newCreditBalance?: number;
+    planType?: string;
+    planName?: string;
+    isTrialPass?: boolean;
   }>;
   googleSignIn: (idToken: string, referralCode?: string) => Promise<{ success: boolean; isOnboarded: boolean }>;
   signInWithEmail: (input: {
@@ -186,10 +191,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               ? freshData.name
               : (!isDefaultName(cachedUser.username) ? cachedUser.username : (freshData.name || cachedUser.username));
 
-            const resolvedPrimaryGym = freshData.primaryGymId || 
-              freshData.membership?.primaryGymId || 
-              freshData.membership?.gymId || 
-            cachedUser.primaryGym;
+            const mem = freshData.membership;
+            const memPlanType = String(mem?.planType || "").toUpperCase();
+            const isMemTrial = Boolean(
+              mem?.isTrialPass ||
+              memPlanType === "DAY" ||
+              memPlanType === "WEEKLY" ||
+              memPlanType === "DAY_PASS" ||
+              memPlanType === "WEEKLY_PASS"
+            );
+            const isMemExpired = Boolean(
+              mem && (mem.isExpired || mem.status === "EXPIRED" || (mem.endDate && new Date(mem.endDate).getTime() < Date.now()))
+            );
+            const resolvedPrimaryGym = mem && !isMemTrial && !isMemExpired
+              ? (mem.primaryGymId || mem.gymId || undefined)
+              : undefined;
 
           const freshUser: User = {
             ...cachedUser,
@@ -198,7 +214,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             phone: freshData.phone || cachedUser.phone,
             city: freshData.city || cachedUser.city,
             primaryGym: resolvedPrimaryGym,
-            plan: freshData.membership?.plan || freshData.membership?.planName || cachedUser.plan,
+            plan: mem?.planName || mem?.plan || undefined,
           };
 
           const userIsOnboarded = hasFinishedSetup(freshUser);
@@ -450,12 +466,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const gymLookup = FALLBACK_NETWORK_GYMS.find((g) => g.id === gymId);
       const gymName = options?.gymName || useGuestStore.getState().selectedGymName || useUserStore.getState().primaryGymName || gymLookup?.name;
 
+      const resolvedPlanType = (options?.planType || plan || "MONTHLY").toUpperCase();
       const order = await apiFetch("/api/membership/create-order", {
         method: "POST",
         token,
         body: JSON.stringify({
           primaryGymId: gymId,
           gymName,
+          planType: resolvedPlanType,
+          ...(typeof options?.useCredits === "boolean" ? { useCredits: options.useCredits } : {}),
           ...(plan && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(plan) ? { planId: plan } : {}),
           ...(options?.address ? { address: options.address } : {}),
           ...(options?.city ? { city: options.city } : {}),
@@ -470,7 +489,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       if (!order?.directAccepted) {
         await handlePaymentCheckout(order, {
-          description: `ZonoFit membership at ${order?.gymName || gymName || "your gym"}`,
+          description: `ZonoFit ${options?.planType === "DAY" ? "Day Pass" : options?.planType === "WEEKLY" ? "Weekly Pass" : "membership"} at ${order?.gymName || gymName || "your gym"}`,
           token,
         });
 
@@ -493,31 +512,41 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         throw new Error("Membership was not activated.");
       }
 
+      const memPlanType = String(membership?.planType || resolvedPlanType).toUpperCase();
+      const isTrialPass = Boolean(
+        membership?.isTrialPass || memPlanType === "DAY" || memPlanType === "WEEKLY"
+      );
+
       const updatedUser: User = {
         ...user,
         ...(city?.trim() ? { city: city.trim() } : {}),
-        primaryGym: membership?.primaryGymId || order?.gymId || gymId,
-        plan: membership?.plan?.name || plan,
+        primaryGym: isTrialPass ? undefined : (membership?.primaryGymId || order?.gymId || gymId),
+        plan: membership?.planName || membership?.plan?.name || plan,
       };
 
       await SecureStore.setItemAsync(TOKEN_KEY, token);
       await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(updatedUser));
-      await SecureStore.setItemAsync(ONBOARDED_KEY, "true");
+      if (!isTrialPass) {
+        await SecureStore.setItemAsync(ONBOARDED_KEY, "true");
+      } else {
+        await SecureStore.deleteItemAsync(ONBOARDED_KEY).catch(() => {});
+      }
 
       set({
         user: updatedUser,
         token,
         loading: false,
         isSignedIn: true,
-        isOnboarded: true,
+        isOnboarded: !isTrialPass,
       });
 
       useUserStore.setState({
         name: updatedUser.username,
-        primaryGymId: updatedUser.primaryGym,
-        primaryGymName: membership?.primaryGym?.name || order?.gymName || gymName,
-        planName: membership?.plan?.name || plan || "Monthly",
+        primaryGymId: isTrialPass ? "" : (updatedUser.primaryGym || ""),
+        primaryGymName: isTrialPass ? "" : (membership?.primaryGym?.name || order?.gymName || gymName || ""),
+        planName: membership?.planName || membership?.plan?.name || plan || "Monthly Membership",
         membershipStatus: membership.status,
+        currentMonth: isTrialPass ? 0 : (typeof membership.cycleNumber === "number" ? membership.cycleNumber : 1),
         ...(typeof membership.primaryGymVisits === "number" ? { visitsRemaining: membership.primaryGymVisits } : {}),
       });
       if (typeof newCreditBalance === "number") {
@@ -545,6 +574,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
               ? membership.primaryGymVisits
               : undefined,
         newCreditBalance: typeof newCreditBalance === "number" ? newCreditBalance : undefined,
+        planType: memPlanType,
+        planName: membership?.planName || undefined,
+        isTrialPass,
       };
     } catch (err: any) {
       const message = err?.description || err?.message || "Membership payment was not completed.";
@@ -729,6 +761,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const { useCreditsStore } = require("./useCreditsStore");
       useCreditsStore.getState().reset?.();
+    } catch {}
+    try {
+      const { useBookingStore } = require("./useBookingStore");
+      useBookingStore.getState().reset?.();
+    } catch {}
+    try {
+      useGuestStore.setState({ selectedGymId: null, selectedGymName: null });
     } catch {}
     initPromise = null;
     set({

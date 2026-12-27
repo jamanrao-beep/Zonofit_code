@@ -41,7 +41,8 @@ export function GymPlansModal({
               <Text style={styles.eyebrow}>PLANS AT THIS GYM</Text>
               <Text style={styles.title}>{gymName}</Text>
               <Text style={styles.sub}>
-                {gymArea ? `${gymArea} · ` : ""}GST included · 10 mandatory visits/mo
+                {gymArea ? `${gymArea} · ` : ""}
+                {tab === "trial" ? "GST included · This gym only" : "GST included · 10 mandatory visits/mo"}
               </Text>
             </View>
             <Pressable style={styles.closeBtn} onPress={onClose}>
@@ -85,11 +86,17 @@ export function GymPlansModal({
                     {plan.name}
                   </Text>
                   <Text style={[styles.cardPrice, isPopular && styles.textLight]}>
-                    ₹{Math.round(plan.userPrice).toLocaleString("en-IN")}
+                    ₹{plan.userPrice.toLocaleString("en-IN", {
+                      minimumFractionDigits: plan.userPricePaise % 100 === 0 ? 0 : 2,
+                      maximumFractionDigits: 2,
+                    })}
                   </Text>
                   <Text style={[styles.cardSub, isPopular && styles.subLight]}>
-                    {plan.visits} {plan.visits === 1 ? "visit" : "visits"}
-                    {plan.mandatory > 0 ? ` · ${plan.mandatory} fixed` : ""}
+                    {plan.tier === "DAY"
+                      ? "1 visit · single-day access"
+                      : plan.tier === "WEEKLY"
+                        ? "3 visits · valid for 7 days"
+                        : `${plan.visits} visits · ${plan.mandatory} fixed + ${plan.creditsToGrant} credits`}
                   </Text>
                   <Pressable
                     style={[

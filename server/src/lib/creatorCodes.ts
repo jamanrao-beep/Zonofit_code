@@ -339,15 +339,19 @@ export async function priceMembershipWithCreator(input: {
     }
   }
 
+  const normalizedPlan = (input.planType || "MONTHLY").trim().toUpperCase();
+  const isMonthlyPlan = normalizedPlan === "MONTHLY";
   const isMultiMonth =
-    input.planType === "THREE_MONTH" || input.planType === "SIX_MONTH";
+    normalizedPlan === "THREE_MONTH" || normalizedPlan === "SIX_MONTH";
   const savedLaunch = isMultiMonth ? null : await launchReferralForUser(input.userId);
   const launchDiscountPaise = launchDiscountForUse(savedLaunch, input.billPaise);
   const launch: LaunchBillDiscount | null = savedLaunch && launchDiscountPaise > 0
     ? { code: savedLaunch.code, percent: savedLaunch.percent, discountPaise: launchDiscountPaise }
     : null;
   const afterCodes = Math.max(0, input.billPaise - launchDiscountPaise - (creator?.discountPaise ?? 0));
-  const offer = await quotedFreeMonth(input.userId, afterCodes);
+  const offer = isMonthlyPlan
+    ? await quotedFreeMonth(input.userId, afterCodes)
+    : { chargePaise: afterCodes, waiverPaise: 0, freeMonthId: null };
   if (offer.chargePaise > 0 && offer.chargePaise < MIN_CHARGE_PAISE) {
     throw createError(
       "This code makes the payment smaller than ₹1. Remove it and pay the full membership.",

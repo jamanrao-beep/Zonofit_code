@@ -330,7 +330,11 @@ export default function ProfileScreen() {
             <View style={profileStyles.userBadgeRow}>
               <View style={profileStyles.planPill}>
                 <Text style={profileStyles.planPillText}>
-                  {isGuest ? "Guest Pass" : (planName || "Monthly Membership")}
+                  {isGuest
+                    ? "Guest Pass"
+                    : membershipInfo && !membershipInfo.isExpired && membershipInfo.status === "ACTIVE"
+                      ? (membershipInfo.planName || planName || "Active Plan")
+                      : "No Active Plan"}
                 </Text>
               </View>
               <View style={profileStyles.sincePill}>
@@ -342,13 +346,18 @@ export default function ProfileScreen() {
 
             {/* Quick stats row */}
             {(() => {
-              const mandatoryVisits = membershipInfo?.mandatoryVisits ?? 10;
-              const visitsLeft = typeof visitsRemaining === "number" && visitsRemaining <= mandatoryVisits
-                ? Math.max(0, visitsRemaining)
-                : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
-                    ? Math.min(mandatoryVisits, Math.max(0, membershipInfo.mandatoryVisitsRemaining))
-                    : mandatoryVisits);
-              const cycleCompletedVisits = Math.max(0, mandatoryVisits - visitsLeft);
+              const isMemActive = Boolean(
+                membershipInfo && !membershipInfo.isExpired && membershipInfo.status === "ACTIVE"
+              );
+              const mandatoryVisits = isMemActive ? (membershipInfo?.mandatoryVisits ?? 0) : 0;
+              const visitsLeft = !isMemActive
+                ? 0
+                : typeof visitsRemaining === "number" && visitsRemaining <= mandatoryVisits
+                  ? Math.max(0, visitsRemaining)
+                  : (typeof membershipInfo?.mandatoryVisitsRemaining === "number"
+                      ? Math.min(mandatoryVisits, Math.max(0, membershipInfo.mandatoryVisitsRemaining))
+                      : 0);
+              const cycleCompletedVisits = isMemActive ? Math.max(0, mandatoryVisits - visitsLeft) : 0;
               const totalVisitsCount = Math.max(totalWorkouts || 0, cycleCompletedVisits);
               return (
                 <View style={profileStyles.userStatsRow}>

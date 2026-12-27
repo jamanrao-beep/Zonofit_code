@@ -15,6 +15,8 @@ const referral_1 = require("../lib/referral");
 const referralRewards_1 = require("../lib/referralRewards");
 const otpStore_1 = require("../lib/otpStore");
 const membershipActivate_1 = require("../services/membershipActivate");
+const pricingEngine_1 = require("../lib/pricingEngine");
+const visitMath_1 = require("../lib/visitMath");
 const deleteAccount_1 = require("../lib/deleteAccount");
 function parseDob(value) {
     if (!value || typeof value !== "string")
@@ -190,46 +192,49 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
             identityStage: user.identityStage,
         },
         membership: user.membership
-            ? {
-                status: user.membership.status,
-                tier: user.membership.plan?.tier || "STANDARD",
-                planName: user.membership.plan?.name || "Standard",
-                startDate: user.membership.startDate,
-                endDate: user.membership.endDate,
-                monthlyCredits: user.membership.plan?.monthlyCredits || 0,
-                primaryGymId: user.membership.primaryGymId,
-                gymName: user.membership.primaryGym?.name || null,
-                monthlyPrice: user.membership.primaryGym?.monthlyPrice ?? null,
-                gymCity: user.membership.primaryGym?.city ?? null,
-                gymAddress: user.membership.primaryGym?.address ?? null,
-                gymLandmark: user.membership.primaryGym?.landmark ?? null,
-                creditCost: typeof user.membership.primaryGym?.creditCost === "number"
-                    ? user.membership.primaryGym.creditCost
-                    : null,
-                primaryGymVisits: (() => {
-                    const cap = user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15);
-                    const raw = typeof user.membership.primaryGymVisits === "number" ? user.membership.primaryGymVisits : cap;
-                    return Math.min(cap, Math.max(0, raw));
-                })(),
-                cycleNumber: user.membership.cycleNumber || 1,
-                maxCycles: user.membership.maxCycles || 12,
-                mandatoryVisits: user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15),
-                completedVisits: (() => {
-                    const cap = user.membership.mandatoryVisits || ((user.membership.cycleNumber || 1) <= 4 ? 10 : 15);
-                    const raw = typeof user.membership.primaryGymVisits === "number" ? user.membership.primaryGymVisits : cap;
-                    const clampedLeft = Math.min(cap, Math.max(0, raw));
-                    return Math.max(0, cap - clampedLeft);
-                })(),
-                pendingRenewal: (0, membershipActivate_1.parsePendingRenewal)(user.membership.pendingRenewalJson),
-                gymApprovalStatus: user.membership.gymApprovalStatus || "APPROVED",
-                gymApprovedAt: user.membership.gymApprovedAt || null,
-                perVisitRupees: (() => {
-                    const cycle = user.membership.cycleNumber || 1;
-                    const monthlyPrice = user.membership.primaryGym?.monthlyPrice ??
-                        (user.membership.plan ? user.membership.plan.priceInPaise / 100 : 0);
-                    return monthlyPrice > 0 ? (0, membershipActivate_1.cycleMembershipAllocation)(monthlyPrice, cycle).perVisitCost : 0;
-                })(),
-            }
+            ? (() => {
+                const inferredTier = (0, pricingEngine_1.inferPlanTierFromMembership)(user.membership);
+                const spec = pricingEngine_1.PLAN_SPEC[inferredTier];
+                const isTrialPass = (0, pricingEngine_1.isTrialPlanTier)(inferredTier);
+                const isExpired = user.membership.endDate < new Date() || user.membership.status === "EXPIRED";
+                const cycleNum = isTrialPass ? 0 : (typeof user.membership.cycleNumber === "number" ? user.membership.cycleNumber : 0);
+                const cap = (0, visitMath_1.mandatoryVisitTotal)(user.membership.mandatoryVisits || spec.mandatoryVisits, cycleNum);
+                const rawLeft = typeof user.membership.primaryGymVisits === "number" ? user.membership.primaryGymVisits : cap;
+                const clampedLeft = Math.min(cap, Math.max(0, rawLeft));
+                const monthlyPrice = user.membership.primaryGym?.monthlyPrice ??
+                    (user.membership.plan ? user.membership.plan.priceInPaise / 100 : 0);
+                return {
+                    status: isExpired ? "EXPIRED" : user.membership.status,
+                    isExpired,
+                    planType: inferredTier,
+                    isTrialPass,
+                    durationMonths: spec.durationMonths,
+                    validityDays: spec.validityDays,
+                    tier: user.membership.plan?.tier || "STANDARD",
+                    planName: isTrialPass ? spec.planName : (user.membership.plan?.name || spec.planName),
+                    startDate: user.membership.startDate,
+                    endDate: user.membership.endDate,
+                    monthlyCredits: user.membership.plan?.monthlyCredits || 0,
+                    primaryGymId: user.membership.primaryGymId,
+                    gymName: user.membership.primaryGym?.name || null,
+                    monthlyPrice: user.membership.primaryGym?.monthlyPrice ?? null,
+                    gymCity: user.membership.primaryGym?.city ?? null,
+                    gymAddress: user.membership.primaryGym?.address ?? null,
+                    gymLandmark: user.membership.primaryGym?.landmark ?? null,
+                    creditCost: typeof user.membership.primaryGym?.creditCost === "number"
+                        ? user.membership.primaryGym.creditCost
+                        : null,
+                    primaryGymVisits: isExpired ? 0 : clampedLeft,
+                    cycleNumber: cycleNum,
+                    maxCycles: user.membership.maxCycles || 12,
+                    mandatoryVisits: cap,
+                    completedVisits: Math.max(0, cap - clampedLeft),
+                    pendingRenewal: (0, membershipActivate_1.parsePendingRenewal)(user.membership.pendingRenewalJson),
+                    gymApprovalStatus: user.membership.gymApprovalStatus || "APPROVED",
+                    gymApprovedAt: user.membership.gymApprovedAt || null,
+                    perVisitRupees: monthlyPrice > 0 ? (0, membershipActivate_1.cycleMembershipAllocation)(monthlyPrice, cycleNum, inferredTier).perVisitCost : 0,
+                };
+            })()
             : null,
         stats: {
             totalWorkouts,

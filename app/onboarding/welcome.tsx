@@ -21,13 +21,17 @@ export default function WelcomeScreen() {
     scheduledStartDate?: string;
     nextVisits?: string;
     redeemedCredits?: string;
+    planType?: string;
+    planName?: string;
   }>();
   const { selectedGymName } = useGuestStore();
   const { credits } = useCreditsStore();
   const { primaryGymName, planName } = useUserStore();
 
-  const gymName = params.gymName || selectedGymName || primaryGymName || "Your Primary Gym";
-  const displayPlan = planName && planName !== "None" ? planName : "Monthly Plan";
+  const paramPlanType = String(params.planType || "").toUpperCase();
+  const isTrialPass = paramPlanType === "DAY" || paramPlanType === "WEEKLY" || paramPlanType === "DAY_PASS" || paramPlanType === "WEEKLY_PASS";
+  const gymName = params.gymName || selectedGymName || primaryGymName || "Your Gym";
+  const displayPlan = params.planName || (planName && planName !== "None" ? planName : "Monthly Plan");
 
   const isScheduledRenewal = Boolean(params.scheduledStartDate);
   const scheduledDateLabel = (() => {
@@ -79,12 +83,14 @@ export default function WelcomeScreen() {
           </View>
           
           <Text style={styles.title}>
-            {isScheduledRenewal ? "Renewal Scheduled!" : "Welcome to ZonoFit!"}
+            {isScheduledRenewal ? "Renewal Scheduled!" : isTrialPass ? `${displayPlan} Active!` : "Welcome to ZonoFit!"}
           </Text>
           <Text style={styles.subtitle}>
             {isScheduledRenewal
               ? `Your current visits stay active until expiry. Next ${nextVisitsCount ? `${nextVisitsCount} visits` : "visits"} start on ${scheduledDateLabel || "your renewal date"}.`
-              : "Your membership is now active."}
+              : isTrialPass
+                ? `Your ${displayPlan} at ${gymName} is active. Booking is open right away.`
+                : "Your membership is now active."}
           </Text>
           
           <View style={styles.card}>
@@ -94,7 +100,7 @@ export default function WelcomeScreen() {
               </View>
               <View style={styles.cardTextContainer}>
                 <Text style={styles.cardTitle}>
-                  {isScheduledRenewal ? "Next Cycle Queued" : "Primary Gym Ready"}
+                  {isScheduledRenewal ? "Next Cycle Queued" : isTrialPass ? "Pass Gym Ready" : "Primary Gym Ready"}
                 </Text>
                 <Text style={styles.cardDetail}>
                   {isScheduledRenewal
@@ -112,7 +118,7 @@ export default function WelcomeScreen() {
               </View>
               <View style={styles.cardTextContainer}>
                 <Text style={styles.cardTitle}>
-                  {isScheduledRenewal ? "Visits Reset on Expiry" : "Membership Active"}
+                  {isScheduledRenewal ? "Visits Reset on Expiry" : isTrialPass ? "Pass Active" : "Membership Active"}
                 </Text>
                 <Text style={styles.cardDetail}>
                   {isScheduledRenewal
