@@ -92,6 +92,7 @@ export default function CreateAccountScreen() {
   const [day, setDay] = useState("");
   const [month, setMonth] = useState("");
   const [year, setYear] = useState("");
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
 
   const [googleBusy, setGoogleBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -163,6 +164,7 @@ export default function CreateAccountScreen() {
     [phoneVerified, emailVerified, nameOk, birth],
   );
   const stepsLeft = steps.filter((ready) => !ready).length;
+  const canCreateAccount = stepsLeft === 0 && agreedToTerms;
 
   const dobHint =
     birth === "invalid"
@@ -354,7 +356,7 @@ export default function CreateAccountScreen() {
   };
 
   const createAccount = async () => {
-    if (stepsLeft > 0 || submitting || leaving.current) return;
+    if (!canCreateAccount || submitting || leaving.current) return;
     setSubmitting(true);
     try {
       await updateProfile({
@@ -689,6 +691,64 @@ export default function CreateAccountScreen() {
               </View>
               <Text style={[styles.hint, (birth === "invalid" || birth === "young") && styles.hintBad]}>{dobHint}</Text>
             </View>
+
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: agreedToTerms }}
+              onPress={() => setAgreedToTerms((prev) => !prev)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                marginTop: 4,
+                marginBottom: 8,
+                paddingVertical: 4,
+              }}
+            >
+              <View
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: 6,
+                  borderWidth: 1.5,
+                  borderColor: agreedToTerms ? "#1F7A3E" : "#8A978E",
+                  backgroundColor: agreedToTerms ? "#1F7A3E" : "#FFFFFF",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {agreedToTerms ? <Ionicons name="checkmark" size={13} color="#FFFFFF" /> : null}
+              </View>
+              <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 18, color: "#4B5563" }}>
+                I agree to the{" "}
+                <Text
+                  style={styles.legalLink}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    ackPush(router, {
+                      pathname: "/content",
+                      params: { type: "terms_and_conditions", title: "Terms & Conditions" },
+                    });
+                  }}
+                >
+                  Terms
+                </Text>
+                {" "}and{" "}
+                <Text
+                  style={styles.legalLink}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    ackPush(router, {
+                      pathname: "/content",
+                      params: { type: "privacy_policy", title: "Privacy Policy" },
+                    });
+                  }}
+                >
+                  Privacy Policy
+                </Text>
+                .
+              </Text>
+            </Pressable>
           </ScrollView>
         )}
 
@@ -702,41 +762,24 @@ export default function CreateAccountScreen() {
             <Pressable
               style={({ pressed }) => [
                 styles.cta,
-                (stepsLeft > 0 || submitting) && styles.ctaDisabled,
-                pressed && stepsLeft === 0 && styles.pressed,
+                (!canCreateAccount || submitting) && styles.ctaDisabled,
+                pressed && canCreateAccount && styles.pressed,
               ]}
               onPress={createAccount}
-              disabled={stepsLeft > 0 || submitting}
+              disabled={!canCreateAccount || submitting}
             >
               {submitting ? (
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.ctaText}>
-                  {stepsLeft > 0 ? `${stepsLeft} ${stepsLeft === 1 ? "step" : "steps"} left` : "Create account"}
+                  {stepsLeft > 0
+                    ? `${stepsLeft} ${stepsLeft === 1 ? "step" : "steps"} left`
+                    : !agreedToTerms
+                      ? "Agree to Terms to continue"
+                      : "Create account"}
                 </Text>
               )}
             </Pressable>
-            <Text style={styles.legal}>
-              By continuing you agree to our{" "}
-              <Text
-                style={styles.legalLink}
-                onPress={() =>
-                  ackPush(router, { pathname: "/content", params: { type: "terms_and_conditions", title: "Terms & Conditions" } })
-                }
-              >
-                Terms
-              </Text>
-              {" "}and{" "}
-              <Text
-                style={styles.legalLink}
-                onPress={() =>
-                  ackPush(router, { pathname: "/content", params: { type: "privacy_policy", title: "Privacy Policy" } })
-                }
-              >
-                Privacy Policy
-              </Text>
-              .
-            </Text>
             <Pressable onPress={browseAsGuest} disabled={guestBusy}>
               <Text style={styles.guest}>Explore as guest</Text>
             </Pressable>
