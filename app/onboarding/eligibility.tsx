@@ -109,8 +109,9 @@ export default function EligibilityScreen() {
       city: params.city,
       address: params.address,
       price: params.price,
+      planType: planTier,
     }).catch(() => {});
-  }, [currentGymId, params.gymName, params.city, params.address, params.price, selectedGymName, primaryGymName]));
+  }, [currentGymId, params.gymName, params.city, params.address, params.price, selectedGymName, primaryGymName, planTier]));
 
   useEffect(() => {
     if (!currentGymId) return;
@@ -150,22 +151,24 @@ export default function EligibilityScreen() {
     ackBack(router, "/onboarding/choose-gym");
   };
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (done) return true;
-      if (rulesOpen) {
-        setRulesOpen(false);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (done) return true;
+        if (rulesOpen) {
+          setRulesOpen(false);
+          return true;
+        }
+        if (sheetOpen) {
+          closeSheet();
+          return true;
+        }
+        ackBack(router, "/onboarding/choose-gym");
         return true;
-      }
-      if (sheetOpen) {
-        closeSheet();
-        return true;
-      }
-      ackBack(router, "/onboarding/choose-gym");
-      return true;
-    });
-    return () => sub.remove();
-  }, [done, rulesOpen, sheetOpen]);
+      });
+      return () => sub.remove();
+    }, [done, rulesOpen, sheetOpen, router])
+  );
 
   const callGym = () => {
     const href = phoneHref(livePhone);

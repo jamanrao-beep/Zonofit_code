@@ -132,7 +132,7 @@ export default function TopUpCreditsScreen() {
                 </View>
               </View>
               <Text className="text-xs text-[#2E7D32] mt-0.5">
-                Cycle {membershipInfo?.cycleNumber || 1} of {membershipInfo?.maxCycles || 12} · {membershipInfo?.daysRemaining || "Active"} days remaining
+                Cycle {membershipInfo?.cycleNumber ?? 0} of {membershipInfo?.maxCycles || 12} · {typeof membershipInfo?.daysRemaining === "number" ? `${membershipInfo.daysRemaining} days remaining` : "Active"}
               </Text>
             </View>
           </View>

@@ -7,6 +7,7 @@ import {
   ScrollView, 
   StatusBar, 
   Alert, 
+  BackHandler,
   Image,
   ActivityIndicator,
   TextInput,
@@ -30,7 +31,7 @@ import { useUserStore } from "@/store/useUserStore";
 import DeliveryAddressModal from "@/components/DeliveryAddressModal";
 import { CREDIT_CASH_VALUE, CREDIT_FITNESS_VALUE } from "@/constants/credits";
 import { apiFetch } from "@/lib/api";
-import { ackBack, ackRoute } from "@/lib/tapAck";
+import { ackBack } from "@/lib/tapAck";
 import { getOnboardingDraft, saveOnboardingDraft } from "@/lib/onboardingDraft";
 import { afterPaint } from "@/lib/afterPaint";
 import { usePatientHint } from "@/lib/usePatientHint";
@@ -244,8 +245,9 @@ export default function OrderSummaryScreen() {
   }, [token]);
 
   // Determine if the user is purchasing for the first time or repurchasing a full membership.
+  const enteredFromRepurchase = params.mode === "repurchase";
   const existingIsTrial = Boolean(membershipInfo?.isTrialPass || membershipInfo?.planType === "DAY" || membershipInfo?.planType === "WEEKLY");
-  const isExplicitRepurchase = params.mode === "repurchase" && !existingIsTrial;
+  const isExplicitRepurchase = enteredFromRepurchase && !existingIsTrial;
   const isExplicitPurchase = params.mode === "purchase" || params.isFirstTime === "true";
   const isRepurchaseMode =
     !isSelectedTrial &&
@@ -258,6 +260,57 @@ export default function OrderSummaryScreen() {
     ? (params.gymId || membershipInfo?.primaryGymId || primaryGymId || selectedGymId || "")
     : (params.gymId || selectedGymId || draftGymId || primaryGymId || membershipInfo?.primaryGymId || "");
 
+  const handleLeaveOrderSummary = useCallback(() => {
+    if (showPlansModal) {
+      setShowPlansModal(false);
+      return;
+    }
+    if (isAddressModalOpen) {
+      setIsAddressModalOpen(false);
+      return;
+    }
+    if (isProcessing) return;
+    if (enteredFromRepurchase || !isFirstTime || !currentGymId) {
+      ackBack(router, enteredFromRepurchase || !isFirstTime ? "/(tabs)" : "/onboarding/choose-gym");
+      return;
+    }
+    const backParams = {
+      gymId: currentGymId,
+      gymName: params.gymName || selectedGymName || primaryGymName || "",
+      city: params.city || "",
+      address: params.address || "",
+      price: params.price || "",
+      planType: activePlanType,
+    };
+    saveOnboardingDraft({ step: "experience", ...backParams }).catch(() => {});
+    ackBack(router, { pathname: "/onboarding/eligibility", params: backParams } as any);
+  }, [
+    showPlansModal,
+    isAddressModalOpen,
+    isProcessing,
+    enteredFromRepurchase,
+    isFirstTime,
+    currentGymId,
+    router,
+    params.gymName,
+    params.city,
+    params.address,
+    params.price,
+    selectedGymName,
+    primaryGymName,
+    activePlanType,
+  ]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        handleLeaveOrderSummary();
+        return true;
+      });
+      return () => sub.remove();
+    }, [handleLeaveOrderSummary])
+  );
+
   useFocusEffect(useCallback(() => {
     if (!isFirstTime || !currentGymId) return;
     saveOnboardingDraft({
@@ -267,8 +320,9 @@ export default function OrderSummaryScreen() {
       city: params.city,
       address: params.address,
       price: params.price,
+      planType: activePlanType,
     }).catch(() => {});
-  }, [isFirstTime, currentGymId, params.gymName, params.city, params.address, params.price, selectedGymName, primaryGymName]));
+  }, [isFirstTime, currentGymId, params.gymName, params.city, params.address, params.price, selectedGymName, primaryGymName, activePlanType]));
   useEffect(() => {
     if (!currentGymId) {
       setLiveGym(null);
@@ -517,24 +571,7 @@ export default function OrderSummaryScreen() {
       {/* Header with Dynamic Title based on First-Time Purchase vs Repurchase */}
       <View style={styles.header}>
         <Pressable 
-          onPress={() => {
-            if (!isFirstTime || !currentGymId) {
-              ackBack(router, isFirstTime ? "/onboarding/choose-gym" : "/(tabs)");
-              return;
-            }
-            const backParams = {
-              gymId: currentGymId,
-              gymName: params.gymName || selectedGymName || primaryGymName || "",
-              city: params.city || "",
-              address: params.address || "",
-              price: params.price || "",
-              planType: activePlanType,
-            };
-            saveOnboardingDraft({ step: "experience", ...backParams }).catch(() => {});
-            ackRoute("Going back…", () => {
-              router.replace({ pathname: "/onboarding/eligibility", params: backParams } as any);
-            });
-          }} 
+          onPress={handleLeaveOrderSummary}
           style={styles.backButton}
           hitSlop={10}
         >
@@ -636,7 +673,19 @@ export default function OrderSummaryScreen() {
                   : "Your gym. Your progress. Same great experience."}
           </Text>
           <Pressable
-            onPress={() => setShowPlansModal(true)}
+            onPress={() => {
+              const basePrice =
+                liveGym?.monthlyPrice && liveGym.monthlyPrice > 0
+                  ? liveGym.monthlyPrice
+                  : Number(params.price) > 0
+                    ? Number(params.price)
+                    : 0;
+              if (basePrice <= 0) {
+                Alert.alert("Price unavailable", "This gym's base price is still loading. Please try again in a moment.");
+                return;
+              }
+              setShowPlansModal(true);
+            }}
             style={{
               marginTop: 10,
               alignSelf: "flex-start",
@@ -935,11 +984,13 @@ export default function OrderSummaryScreen() {
           <Text style={styles.infoCalloutText}>
             {!showMoney || !offer
               ? quoteError || "The membership price, visits, and credits load from your gym before you can pay."
-              : isFirstTime
-                ? `Mandatory visits and wallet credits are separate benefits. ${offer.mandatoryVisits} mandatory visits and ${offer.creditsToGrant} wallet credits are added when this membership starts.`
-                : offer.creditDiscountPaise > 0
-                  ? `${offer.redeemCredits} wallet credits are converted at ₹${CREDIT_CASH_VALUE}/credit (-₹${rupeesFromPaise(offer.creditDiscountPaise)}). If your current plan is still active, your next ${offer.mandatoryVisits} visits begin when it expires.`
-                  : `Your next ${offer.mandatoryVisits} mandatory visits and ${offer.creditsToGrant} wallet credits begin when your current membership period ends.`}
+              : offer.isTrialPass
+                ? `This ${offer.planName} includes ${offer.totalVisits} visit${offer.totalVisits === 1 ? "" : "s"} at ${displayGymName} with 0 wallet credits. Valid for ${offer.validityDays} day${offer.validityDays === 1 ? "" : "s"} and does not count toward your 12-month journey.`
+                : isFirstTime
+                  ? `Mandatory visits and wallet credits are separate benefits. ${offer.mandatoryVisits} mandatory visits and ${offer.creditsToGrant} wallet credits are added when this membership starts.`
+                  : offer.creditDiscountPaise > 0
+                    ? `${offer.redeemCredits} wallet credits are converted at ₹${CREDIT_CASH_VALUE}/credit (-₹${rupeesFromPaise(offer.creditDiscountPaise)}). If your current plan is still active, your next ${offer.mandatoryVisits} visits begin when it expires.`
+                    : `Your next ${offer.mandatoryVisits} mandatory visits and ${offer.creditsToGrant} wallet credits begin when your current membership period ends.`}
           </Text>
         </View>
 
@@ -1033,6 +1084,8 @@ export default function OrderSummaryScreen() {
         onSelectPlan={(plan) => {
           setShowPlansModal(false);
           setCodeError(null);
+          setQuoteError(null);
+          setRepricing(true);
           setActivePlanType(plan.tier);
           router.setParams({ planType: plan.tier } as any);
         }}

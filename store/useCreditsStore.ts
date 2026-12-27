@@ -204,35 +204,34 @@ export const useCreditsStore = create<CreditsState>()(
     try {
       const data = await apiFetch("/api/credits/balance", { token });
       const currentMembership = get().membershipInfo;
-      const { useUserStore } = require("./useUserStore");
-      const userStore = useUserStore.getState();
-      const isLocallyActive = userStore.membershipStatus === "ACTIVE" || userStore.visitsRemaining > 0;
-
-      const activeCycleNumber = Math.max(data.membership?.cycleNumber || 1, userStore.currentMonth || 1);
-      const resolvedMembership = data.membership ? {
-        ...data.membership,
-        cycleNumber: activeCycleNumber,
-        cyclesRemaining: Math.max(0, (data.membership.maxCycles || 12) - activeCycleNumber),
-      } : (isLocallyActive ? {
-        status: "ACTIVE",
-        isExpired: false,
-        isExpiringSoon: false,
-        tier: "STANDARD",
-        planName: userStore.planName || "Monthly",
-        gymName: userStore.primaryGymName || undefined,
-        endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-        daysRemaining: 30,
-        cycleNumber: activeCycleNumber,
-        maxCycles: 12,
-        cyclesRemaining: Math.max(0, 12 - activeCycleNumber),
-        mandatoryVisits: userStore.visitsRemaining || (activeCycleNumber <= 4 ? 10 : 15),
-        completedVisits: 0,
-        mandatoryVisitsRemaining: userStore.visitsRemaining || (activeCycleNumber <= 4 ? 10 : 15),
-        canRepurchase: false,
-        canBuyAdditionalCredits: true,
-        gymApprovalStatus: userStore.gymApprovalStatus || "APPROVED",
-        gymApprovedAt: userStore.gymApprovedAt || null,
-      } : currentMembership);
+      let resolvedMembership: MembershipLifecycleInfo | null = currentMembership;
+      if (data.membership === null) {
+        resolvedMembership = null;
+      } else if (data.membership) {
+        const memPlanType = String(data.membership.planType || "").toUpperCase();
+        const isTrial = Boolean(
+          data.membership.isTrialPass ||
+          memPlanType === "DAY" ||
+          memPlanType === "WEEKLY" ||
+          memPlanType === "DAY_PASS" ||
+          memPlanType === "WEEKLY_PASS"
+        );
+        const rawCycle =
+          typeof data.membership.cycleNumber === "number"
+            ? Math.max(0, data.membership.cycleNumber)
+            : 0;
+        const activeCycleNumber = isTrial ? 0 : rawCycle;
+        const maxCycles =
+          typeof data.membership.maxCycles === "number" && data.membership.maxCycles > 0
+            ? data.membership.maxCycles
+            : 12;
+        resolvedMembership = {
+          ...data.membership,
+          cycleNumber: activeCycleNumber,
+          maxCycles,
+          cyclesRemaining: isTrial ? maxCycles : Math.max(0, maxCycles - activeCycleNumber),
+        };
+      }
 
       if (epoch !== walletEpoch) return;
       const resolvedCredits = typeof data.balance === "number" ? data.balance : get().credits;

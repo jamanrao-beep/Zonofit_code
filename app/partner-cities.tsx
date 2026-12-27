@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ackBack, ackPush } from "@/lib/tapAck";
 import {
   View,
@@ -18,7 +18,7 @@ import {
   ImageSourcePropType,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Location from "expo-location";
 import { apiFetch } from "@/lib/api";
@@ -254,16 +254,18 @@ export default function PartnerCitiesScreen() {
     });
   }, [sheet, scrim, sheetY]);
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (sheet) {
-        setSheet(null);
-        return true;
-      }
-      return false;
-    });
-    return () => sub.remove();
-  }, [sheet]);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (sheet) {
+          setSheet(null);
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, [sheet])
+  );
 
   useEffect(() => {
     return () => {

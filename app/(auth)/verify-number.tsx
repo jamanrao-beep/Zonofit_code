@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -12,7 +12,7 @@ import {
   BackHandler,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ZonoNoticeMark } from "@/components/ZonoNoticeMark";
 import { requestGoogleIdToken } from "@/lib/googleAuth";
@@ -76,20 +76,28 @@ export default function VerifyNumberScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (step === "code") {
-        changeNumber();
-        return true;
-      }
-      if (step === "done") {
-        finish();
-        return true;
-      }
-      return false;
-    });
-    return () => sub.remove();
-  });
+  useFocusEffect(
+    useCallback(() => {
+      leaving.current = false;
+    }, [])
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (step === "code") {
+          changeNumber();
+          return true;
+        }
+        if (step === "done") {
+          finish();
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, [step])
+  );
 
   const openSignedIn = (isOnboarded: boolean) => {
     setDoneTitle("You're signed in");

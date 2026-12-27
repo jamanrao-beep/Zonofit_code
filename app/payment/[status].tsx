@@ -26,11 +26,12 @@ export default function PaymentResultScreen() {
     // If the in-app checkout flow is still waiting on this order, hand control back
     // to it instead of stacking PaymentResultScreen on top of the checkout/welcome screen.
     if (orderId && readCheckoutOrderId() === orderId) {
-      finishInAppCheckout();
       if (router.canGoBack()) {
         router.back();
+        setTimeout(() => finishInAppCheckout({ dismissScreen: true }), 0);
         return;
       }
+      finishInAppCheckout();
     }
 
     let mounted = true;
@@ -66,16 +67,23 @@ export default function PaymentResultScreen() {
         ]);
 
         if (verifyRes?.purpose === "MEMBERSHIP") {
-          const memInfo = useCreditsStore.getState().membershipInfo as any;
+          const creditsState = useCreditsStore.getState();
+          const memInfo = creditsState.membershipInfo;
+          const visitsCount =
+            memInfo?.pendingRenewal?.mandatoryVisits ?? memInfo?.mandatoryVisits ?? 0;
           router.replace({
             pathname: "/onboarding/welcome",
             params: {
               gymName: verifyRes?.gymName || memInfo?.gymName || "",
               orderId,
+              credits: String(creditsState.credits),
+              visits: visitsCount > 0 ? String(visitsCount) : "",
               scheduledStartDate: memInfo?.pendingRenewal?.startDate || "",
               nextVisits: memInfo?.pendingRenewal?.mandatoryVisits
                 ? String(memInfo.pendingRenewal.mandatoryVisits)
                 : "",
+              planType: memInfo?.planType || "",
+              planName: memInfo?.planName || "",
             },
           } as any);
           return;

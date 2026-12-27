@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -18,7 +18,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ackBack, ackPush } from "@/lib/tapAck";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Canvas, Circle, Group, Path } from "@shopify/react-native-skia";
 import * as Location from "expo-location";
@@ -206,16 +206,18 @@ export default function SelectCityScreen() {
     });
   }, [sheet, scrim, sheetY]);
 
-  useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (sheet) {
-        setSheet(null);
-        return true;
-      }
-      return false;
-    });
-    return () => sub.remove();
-  }, [sheet]);
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (sheet) {
+          setSheet(null);
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, [sheet])
+  );
 
   useEffect(() => {
     return () => {

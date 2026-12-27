@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ZonoNoticeMark } from "@/components/ZonoNoticeMark";
 import { requestGoogleIdToken } from "@/lib/googleAuth";
@@ -105,6 +105,13 @@ export default function CreateAccountScreen() {
   const dayRef = useRef<TextInput>(null);
   const prefilled = useRef(false);
   const leaving = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      leaving.current = false;
+      setDone(null);
+    }, [])
+  );
 
   useEffect(() => {
     if (params.mode === "signin") {

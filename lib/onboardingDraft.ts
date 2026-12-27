@@ -1,6 +1,5 @@
 import * as SecureStore from "expo-secure-store";
 import { useAuthStore } from "@/store/useAuthStore";
-import { useGuestStore } from "@/store/useGuestStore";
 
 const DRAFT_KEY = "zonofit_onboarding_draft";
 
@@ -14,6 +13,7 @@ export type OnboardingDraft = {
   city?: string;
   address?: string;
   price?: string;
+  planType?: string;
 };
 
 type ReplaceRouter = {
@@ -49,12 +49,6 @@ export async function loadOnboardingDraft() {
       return null;
     }
     memory = parsed;
-    if (parsed.gymId && !useGuestStore.getState().selectedGymId) {
-      useGuestStore.setState({
-        selectedGymId: parsed.gymId,
-        selectedGymName: parsed.gymName || null,
-      });
-    }
     return parsed;
   } catch {
     memory = null;
@@ -71,15 +65,6 @@ export async function saveOnboardingDraft(patch: Partial<OnboardingDraft> & { st
   };
   memory = next;
   await SecureStore.setItemAsync(DRAFT_KEY, JSON.stringify(next));
-  if (next.gymId) {
-    const guest = useGuestStore.getState();
-    if (guest.selectedGymId !== next.gymId || (next.gymName && guest.selectedGymName !== next.gymName)) {
-      useGuestStore.setState({
-        selectedGymId: next.gymId,
-        selectedGymName: next.gymName || guest.selectedGymName,
-      });
-    }
-  }
 }
 
 export async function rememberSelectedGym(
@@ -120,6 +105,7 @@ function draftParams(draft: OnboardingDraft, extra?: Record<string, string>) {
     ...(draft.city ? { city: draft.city } : {}),
     ...(draft.address ? { address: draft.address } : {}),
     ...(draft.price ? { price: draft.price } : {}),
+    ...(draft.planType ? { planType: draft.planType } : {}),
   };
 }
 

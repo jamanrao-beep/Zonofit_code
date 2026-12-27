@@ -25,6 +25,7 @@ import {
   readCheckoutDetails,
   readCheckoutOrderId,
   readCheckoutUrl,
+  registerCheckoutCloser,
 } from "@/lib/inAppCheckout";
 import { apiFetch } from "@/lib/api";
 import { upiAppUrls, upiPayQuery, type UpiAppId } from "@/lib/upiApps";
@@ -252,10 +253,15 @@ export default function PaymentCheckoutScreen() {
   }, [checkingNow, close, orderId]);
 
   useEffect(() => {
-    return navigation.addListener("beforeRemove", () => {
+    registerCheckoutCloser(close);
+    const unsub = navigation.addListener("beforeRemove", () => {
       finishInAppCheckout();
     });
-  }, [navigation]);
+    return () => {
+      registerCheckoutCloser(null);
+      unsub();
+    };
+  }, [close, navigation]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
@@ -499,7 +505,13 @@ export default function PaymentCheckoutScreen() {
           </View>
           <Text style={styles.emptyTitle}>Checkout session closed</Text>
           <Text style={styles.emptyText}>This payment link has expired or was already completed.</Text>
-          <Pressable onPress={() => router.back()} style={styles.emptyButton}>
+          <Pressable
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace("/(tabs)");
+            }}
+            style={styles.emptyButton}
+          >
             <Text style={styles.emptyButtonText}>Go Back</Text>
           </Pressable>
         </View>

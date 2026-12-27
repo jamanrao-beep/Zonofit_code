@@ -59,9 +59,15 @@ export default function ShopHomeScreen() {
     }, [load, token, isGuest, fetchWallet])
   );
 
-  const primaryGym = primaryGymName || membershipGymName || user?.primaryGym || selectedGymName || "";
-  const cycleNumber = membershipInfo?.cycleNumber || 1;
-  const includedVisits = (cycleNumber > 4 || membershipInfo?.mandatoryVisits === 15) ? 15 : 10;
+  const primaryGym = isGuest
+    ? (selectedGymName || "")
+    : (primaryGymName || membershipGymName || user?.primaryGym || "");
+  const hasActivePlan = Boolean(
+    membershipInfo &&
+      !membershipInfo.isExpired &&
+      (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
+  );
+  const includedVisits = hasActivePlan ? Math.max(0, membershipInfo?.mandatoryVisits ?? 0) : 0;
   const resolvedMonthlyPriceInr =
     (membershipInfo as any)?.priceINR ||
     (membershipInfo as any)?.planPriceINR ||

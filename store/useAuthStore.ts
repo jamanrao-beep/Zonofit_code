@@ -464,9 +464,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const { useUserStore } = require("./useUserStore");
       const { useCreditsStore } = require("./useCreditsStore");
       const gymLookup = FALLBACK_NETWORK_GYMS.find((g) => g.id === gymId);
-      const gymName = options?.gymName || useGuestStore.getState().selectedGymName || useUserStore.getState().primaryGymName || gymLookup?.name;
+      const gymName = options?.gymName || useUserStore.getState().primaryGymName || gymLookup?.name;
 
       const resolvedPlanType = (options?.planType || plan || "MONTHLY").toUpperCase();
+      const orderIsDay = resolvedPlanType === "DAY" || resolvedPlanType === "DAY_PASS";
+      const orderIsWeekly = resolvedPlanType === "WEEKLY" || resolvedPlanType === "WEEKLY_PASS";
       const order = await apiFetch("/api/membership/create-order", {
         method: "POST",
         token,
@@ -489,7 +491,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
       if (!order?.directAccepted) {
         await handlePaymentCheckout(order, {
-          description: `ZonoFit ${options?.planType === "DAY" ? "Day Pass" : options?.planType === "WEEKLY" ? "Weekly Pass" : "membership"} at ${order?.gymName || gymName || "your gym"}`,
+          description: `ZonoFit ${orderIsDay ? "Day Pass" : orderIsWeekly ? "Weekly Pass" : "membership"} at ${order?.gymName || gymName || "your gym"}`,
           token,
         });
 
