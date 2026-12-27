@@ -581,7 +581,8 @@ export default function OrderSummaryScreen() {
           </Pressable>
         </View>
 
-        {/* Breakdown Section: Mandatory Visits + Wallet Credits */}
+        {/* Breakdown Section: Mandatory Visits + Wallet Credits (only for Monthly / 3-Month / 6-Month) */}
+        {params.planType !== "DAY_PASS" && params.planType !== "WEEKLY_PASS" && (
         <View style={styles.breakdownSection}>
           <Text style={styles.sectionTitle}>How your membership breaks down</Text>
 
@@ -639,6 +640,7 @@ export default function OrderSummaryScreen() {
             </View>
           </View>
         </View>
+        )}
 
         <View style={styles.creatorCard}>
           <Text style={styles.sectionTitle}>Offer code</Text>
