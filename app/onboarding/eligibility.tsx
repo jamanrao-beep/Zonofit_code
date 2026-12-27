@@ -98,6 +98,9 @@ export default function EligibilityScreen() {
   const leaving = useRef(false);
 
   useFocusEffect(useCallback(() => {
+    leaving.current = false;
+    setDone(false);
+    setSheetOpen(false);
     if (!currentGymId) return;
     saveOnboardingDraft({
       step: "experience",
