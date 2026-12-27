@@ -695,10 +695,12 @@ export default function GymDetailScreen() {
           onSelectPlan={(plan) => {
             setShowPlansModal(false);
             ackPush(router, {
-              pathname: "/onboarding/order-summary",
+              pathname: "/onboarding/eligibility",
               params: {
                 gymId: live.id,
                 gymName: live.name,
+                city: live.city || params.city || "",
+                address: place || live.city || "",
                 price: String(typeof live.monthlyPrice === "number" && live.monthlyPrice > 0 ? live.monthlyPrice : 1500),
                 planType: plan.tier,
               },
