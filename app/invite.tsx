@@ -1,16 +1,16 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, Text, Pressable, ScrollView, Share, ActivityIndicator, Animated } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
+import { CREDIT_CASH_VALUE, CREDIT_FITNESS_VALUE } from "@/constants/credits";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
 import { apiFetch } from "@/lib/api";
 import { promptGuestAccount } from "@/lib/guestAccount";
 import { ackBack } from "@/lib/tapAck";
 
-const GOAL = 4;
 const INK = "#101c14";
 const MUTE = "#7a8a7f";
 const LINE = "#e3e9e4";
@@ -20,22 +20,13 @@ const TINT = "#eaf6ed";
 const BG = "#f6f8f5";
 const CARD = "#ffffff";
 
-const NUDGES = [
-  "Your first friend starts the streak",
-  "Streak started. 3 more to go",
-  "Halfway there. Don't stop now",
-  "One friend away from a free month",
-  "Unlocked. Your next month is free",
-];
-
 interface ReferralData {
   referralCode: string;
-  joined: number;
+  friendsJoined: number;
+  totalReferrals: number;
   creditsEarned: number;
-  toUnlock: number;
-  worthRupees: number;
-  monthReady: boolean;
-  nextCycleStarted: boolean;
+  earningsINR: number;
+  rewardAmount: number;
 }
 
 function formatInr(value: number): string {
@@ -47,44 +38,58 @@ function formatInr(value: number): string {
   return `${head},${tail}`;
 }
 
-function headline(joined: number, unlocked: boolean): { first: string; second: string } {
-  if (unlocked) return { first: "Your month", second: "is free." };
-  if (joined === 3) return { first: "So close.", second: "One more." };
-  return { first: "Train a month", second: "on us." };
+function headline(totalReferrals: number): { first: string; second: string } {
+  if (totalReferrals === 0) return { first: "Invite friends.", second: "Earn 5 credits each." };
+  return {
+    first: `${totalReferrals} ${totalReferrals === 1 ? "friend" : "friends"} referred.`,
+    second: "Keep it going.",
+  };
 }
 
-function ProgressRing({ filled }: { filled: number }) {
-  const size = 224;
-  const stroke = 10;
-  const radius = 96;
-  const dots = 26;
-  const gap = 16;
-  const nodes: React.ReactNode[] = [];
-
-  for (let segment = 0; segment < GOAL; segment += 1) {
-    const on = segment < filled;
-    const start = -90 + segment * 90 + gap / 2;
-    const sweep = 90 - gap;
-    for (let dot = 0; dot < dots; dot += 1) {
-      const angle = ((start + (dot / (dots - 1)) * sweep) * Math.PI) / 180;
-      nodes.push(
-        <View
-          key={`${segment}-${dot}`}
-          style={{
-            position: "absolute",
-            left: size / 2 + radius * Math.cos(angle) - stroke / 2,
-            top: size / 2 + radius * Math.sin(angle) - stroke / 2,
-            width: stroke,
-            height: stroke,
-            borderRadius: stroke / 2,
-            backgroundColor: on ? GREEN : LINE,
-          }}
-        />
-      );
-    }
-  }
-
-  return <View style={{ width: size, height: size }}>{nodes}</View>;
+function ReferralBadge({ count, rewardAmount }: { count: number; rewardAmount: number }) {
+  return (
+    <View
+      style={{
+        width: 212,
+        height: 212,
+        borderRadius: 106,
+        backgroundColor: CARD,
+        borderWidth: 10,
+        borderColor: count > 0 ? GREEN : TINT,
+        alignItems: "center",
+        justifyContent: "center",
+        shadowColor: "#101c14",
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.06,
+        shadowRadius: 18,
+        elevation: 3,
+      }}
+    >
+      <Text style={{ fontSize: 11, letterSpacing: 1.6, textTransform: "uppercase", color: MUTE, fontWeight: "700" }}>
+        Referrals
+      </Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{
+          fontSize: 62,
+          fontWeight: "800",
+          letterSpacing: -2,
+          lineHeight: 68,
+          color: INK,
+          marginVertical: 2,
+          paddingHorizontal: 18,
+        }}
+      >
+        {count}
+      </Text>
+      <View style={{ backgroundColor: TINT, borderRadius: 99, paddingVertical: 4, paddingHorizontal: 10, marginTop: 2 }}>
+        <Text style={{ fontSize: 10.5, letterSpacing: 0.8, textTransform: "uppercase", color: GREEN_DARK, fontWeight: "700" }}>
+          +{rewardAmount} credits / friend
+        </Text>
+      </View>
+    </View>
+  );
 }
 
 export default function InviteScreen() {
@@ -99,50 +104,67 @@ export default function InviteScreen() {
   const [termsOpen, setTermsOpen] = useState(false);
   const [info, setInfo] = useState<ReferralData>({
     referralCode: "",
-    joined: 0,
+    friendsJoined: 0,
+    totalReferrals: 0,
     creditsEarned: 0,
-    toUnlock: GOAL,
-    worthRupees: 0,
-    monthReady: false,
-    nextCycleStarted: false,
+    earningsINR: 0,
+    rewardAmount: 5,
   });
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ringScale = useRef(new Animated.Value(1)).current;
+  const badgeScale = useRef(new Animated.Value(1)).current;
   const painted = useRef(false);
 
-  useEffect(() => {
-    let alive = true;
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
 
-    async function load() {
-      if (!token) {
-        if (alive) setLoading(false);
-        return;
+      async function load() {
+        if (!token) {
+          if (alive) setLoading(false);
+          return;
+        }
+        try {
+          const data = await apiFetch("/api/users/referral", { token, silent: true });
+          if (!alive || !data?.referralCode) return;
+          const totalReferrals = Math.max(
+            0,
+            Math.round(Number(data.totalReferrals ?? data.joined) || 0)
+          );
+          const friendsJoined = Math.max(
+            totalReferrals,
+            Math.round(Number(data.friendsJoined) || 0)
+          );
+          const creditsEarned = Math.max(0, Math.round(Number(data.creditsEarned) || 0));
+          const earningsINR = Math.max(
+            0,
+            Math.round(
+              typeof data.earningsINR === "number"
+                ? data.earningsINR
+                : creditsEarned * CREDIT_FITNESS_VALUE
+            )
+          );
+          const rewardAmount = Math.max(1, Math.round(Number(data.rewardAmount) || 5));
+          setInfo({
+            referralCode: String(data.referralCode),
+            friendsJoined,
+            totalReferrals,
+            creditsEarned,
+            earningsINR,
+            rewardAmount,
+          });
+        } catch (err) {
+          console.log("[Referral] Could not load referral progress:", err);
+        } finally {
+          if (alive) setLoading(false);
+        }
       }
-      try {
-        const data = await apiFetch("/api/users/referral", { token, silent: true });
-        if (!alive || !data?.referralCode) return;
-        const joined = Math.max(0, Math.min(GOAL, Math.round(Number(data.joined) || 0)));
-        setInfo({
-          referralCode: String(data.referralCode),
-          joined,
-          creditsEarned: Math.max(0, Math.round(Number(data.creditsEarned) || 0)),
-          toUnlock: Math.max(0, Math.min(GOAL, Math.round(Number(data.toUnlock ?? GOAL - joined)))),
-          worthRupees: Math.max(0, Math.round(Number(data.worthRupees) || 0)),
-          monthReady: data.monthReady === true,
-          nextCycleStarted: data.nextCycleStarted === true,
-        });
-      } catch (err) {
-        console.log("[Referral] Could not load referral progress:", err);
-      } finally {
-        if (alive) setLoading(false);
-      }
-    }
 
-    load();
-    return () => {
-      alive = false;
-    };
-  }, [token]);
+      load();
+      return () => {
+        alive = false;
+      };
+    }, [token])
+  );
 
   useEffect(() => {
     if (loading) return;
@@ -150,9 +172,9 @@ export default function InviteScreen() {
       painted.current = true;
       return;
     }
-    ringScale.setValue(0.92);
-    Animated.spring(ringScale, { toValue: 1, friction: 6, tension: 120, useNativeDriver: true }).start();
-  }, [info.joined, loading, ringScale]);
+    badgeScale.setValue(0.92);
+    Animated.spring(badgeScale, { toValue: 1, friction: 6, tension: 120, useNativeDriver: true }).start();
+  }, [info.totalReferrals, loading, badgeScale]);
 
   useEffect(() => {
     return () => {
@@ -167,10 +189,8 @@ export default function InviteScreen() {
   };
 
   const needsAccount = !token || isGuest;
-  const unlocked = info.monthReady && info.joined >= GOAL;
-  const title = headline(info.joined, unlocked);
-  const nudge = NUDGES[unlocked ? GOAL : info.joined] ?? NUDGES[0];
-  const remainingLabel = unlocked ? "unlocked" : `${Math.max(0, GOAL - info.joined)} to go`;
+  const pendingFirstVisit = Math.max(0, info.friendsJoined - info.totalReferrals);
+  const title = headline(info.totalReferrals);
 
   const goBack = () => {
     ackBack(router, "/(tabs)/explore");
@@ -231,51 +251,28 @@ export default function InviteScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View className="items-center" style={{ marginTop: 18 }}>
-          <Animated.View style={{ width: 224, height: 224, transform: [{ scale: ringScale }] }}>
-            <ProgressRing filled={info.joined} />
-            <View
-              className="items-center justify-center"
-              style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0 }}
-            >
-              <Text style={{ fontSize: 11, letterSpacing: 1.6, textTransform: "uppercase", color: MUTE, fontWeight: "600" }}>
-                Friends in
-              </Text>
-              <Text style={{ fontSize: 56, fontWeight: "700", letterSpacing: -2, lineHeight: 60, color: INK, marginVertical: 4 }}>
-                {info.joined}
-                <Text style={{ color: MUTE, fontWeight: "400", fontSize: 28, letterSpacing: 0 }}>/{GOAL}</Text>
-              </Text>
-              <Text style={{ fontSize: 11, letterSpacing: 1.6, textTransform: "uppercase", color: MUTE, fontWeight: "600" }}>
-                {remainingLabel}
-              </Text>
-            </View>
+          <Animated.View style={{ transform: [{ scale: badgeScale }] }}>
+            <ReferralBadge count={info.totalReferrals} rewardAmount={info.rewardAmount} />
           </Animated.View>
 
-          <Text style={{ fontSize: 26, fontWeight: "700", letterSpacing: -0.7, lineHeight: 30, color: INK, textAlign: "center", marginTop: 26 }}>
+          <Text style={{ fontSize: 26, fontWeight: "700", letterSpacing: -0.7, lineHeight: 30, color: INK, textAlign: "center", marginTop: 24 }}>
             {title.first}
             {"\n"}
             {title.second}
           </Text>
-          <Text style={{ marginTop: 10, color: MUTE, fontSize: 15 }}>
-            {info.worthRupees > 0 ? (
-              <>
-                Worth <Text style={{ textDecorationLine: "line-through", opacity: 0.7 }}>₹{formatInr(info.worthRupees)}</Text>{" "}
-                <Text style={{ color: GREEN_DARK, fontWeight: "700" }}>Free</Text>
-              </>
-            ) : (
-              "A free month at your gym"
-            )}
+          <Text style={{ marginTop: 10, color: MUTE, fontSize: 14.5, textAlign: "center", lineHeight: 20 }}>
+            No limit on invites. Every friend who completes their first visit adds {info.rewardAmount} credits to your wallet.
           </Text>
-          <View style={{ marginTop: 18, backgroundColor: TINT, borderRadius: 99, paddingVertical: 7, paddingHorizontal: 14 }}>
-            <Text style={{ color: GREEN_DARK, fontWeight: "600", fontSize: 13 }}>{nudge}</Text>
-          </View>
-          {info.nextCycleStarted ? (
-            <Text style={{ marginTop: 10, color: GREEN_DARK, fontWeight: "600", fontSize: 13 }}>
-              A free month is already unlocked.
+          <View style={{ marginTop: 16, backgroundColor: TINT, borderRadius: 99, paddingVertical: 8, paddingHorizontal: 14 }}>
+            <Text style={{ color: GREEN_DARK, fontWeight: "700", fontSize: 13 }}>
+              {info.creditsEarned > 0
+                ? `${info.creditsEarned} credits earned · ₹${formatInr(info.earningsINR)} value`
+                : `Share your code to earn ${info.rewardAmount} credits per friend`}
             </Text>
-          ) : null}
+          </View>
         </View>
 
-        <View style={{ backgroundColor: CARD, borderWidth: 1, borderColor: LINE, borderRadius: 24, padding: 18, marginTop: 26 }}>
+        <View style={{ backgroundColor: CARD, borderWidth: 1, borderColor: LINE, borderRadius: 24, padding: 18, marginTop: 24 }}>
           <Text style={{ fontSize: 11, letterSpacing: 1.6, textTransform: "uppercase", color: MUTE, fontWeight: "600" }}>
             Your code
           </Text>
@@ -312,22 +309,50 @@ export default function InviteScreen() {
             <Text style={{ fontSize: 13, color: GREEN_DARK, fontWeight: "600", marginLeft: 12 }}>Copy</Text>
           </Pressable>
 
-          <View className="flex-row" style={{ marginTop: 14 }}>
+          <View className="flex-row" style={{ marginTop: 16 }}>
             {[
-              [loading ? "–" : String(info.joined), "Joined"],
+              [loading ? "–" : String(info.totalReferrals), "Completed"],
+              [loading ? "–" : String(info.friendsJoined), "Signed up"],
               [loading ? "–" : String(info.creditsEarned), "Credits"],
-              [loading ? "–" : String(info.toUnlock), "To unlock"],
             ].map(([value, label], index) => (
               <View
                 key={label}
                 className="flex-1 items-center"
                 style={index > 0 ? { borderLeftWidth: 1, borderLeftColor: LINE } : undefined}
               >
-                <Text style={{ fontSize: 20, fontWeight: "700", color: INK }}>{value}</Text>
-                <Text style={{ fontSize: 12, color: MUTE }}>{label}</Text>
+                <Text style={{ fontSize: 22, fontWeight: "800", color: INK }}>{value}</Text>
+                <Text style={{ fontSize: 12, color: MUTE, marginTop: 2 }}>{label}</Text>
               </View>
             ))}
           </View>
+
+          <View
+            style={{
+              marginTop: 16,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              borderRadius: 14,
+              backgroundColor: TINT,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Ionicons name="wallet-outline" size={18} color={GREEN_DARK} />
+              <Text style={{ fontSize: 13, fontWeight: "600", color: INK }}>Referral earnings</Text>
+            </View>
+            <Text style={{ fontSize: 15, fontWeight: "800", color: GREEN_DARK }}>
+              {loading ? "–" : `₹${formatInr(info.earningsINR)}`}
+            </Text>
+          </View>
+
+          {!loading && pendingFirstVisit > 0 ? (
+            <Text style={{ marginTop: 10, fontSize: 12.5, color: MUTE, textAlign: "center" }}>
+              {pendingFirstVisit} {pendingFirstVisit === 1 ? "friend has" : "friends have"} signed up and{" "}
+              {pendingFirstVisit === 1 ? "is" : "are"} waiting to complete their first visit.
+            </Text>
+          ) : null}
         </View>
 
         <View style={{ backgroundColor: CARD, borderWidth: 1, borderColor: LINE, borderRadius: 24, padding: 18, marginTop: 14 }}>
@@ -336,8 +361,8 @@ export default function InviteScreen() {
           </Text>
           {[
             "Share your code with a friend",
-            "They join and complete a first visit",
-            "4 friends in, your next month is free",
+            "They join and complete their first gym visit",
+            `You earn ${info.rewardAmount} credits every time — no limit`,
           ].map((step, index) => (
             <View
               key={step}
@@ -362,13 +387,13 @@ export default function InviteScreen() {
           {termsOpen ? (
             <View style={{ marginTop: 14 }}>
               <Text style={{ fontSize: 12.5, color: MUTE, marginBottom: 5 }}>
-                • A friend counts when their gym's monthly price is equal to or more than your primary gym's price.
+                • You earn {info.rewardAmount} credits once each referred friend completes their first verified gym visit.
               </Text>
               <Text style={{ fontSize: 12.5, color: MUTE, marginBottom: 5 }}>
-                • You earn 5 credits for each friend's first visit.
+                • There is no cap on how many friends you can refer.
               </Text>
               <Text style={{ fontSize: 12.5, color: MUTE }}>
-                • The free month is worth up to your primary gym's monthly price.
+                • 1 credit = ₹{CREDIT_FITNESS_VALUE} fitness value inside ZonoFit (₹{CREDIT_CASH_VALUE} if converted).
               </Text>
             </View>
           ) : (
@@ -404,7 +429,7 @@ export default function InviteScreen() {
         >
           <Text style={{ color: BG, fontWeight: "600", fontSize: 16, letterSpacing: 0.2 }}>
             {needsAccount ? "Create an account" : "Invite a friend  "}
-            {needsAccount ? null : <Text style={{ color: GREEN }}>get closer to free</Text>}
+            {needsAccount ? null : <Text style={{ color: GREEN }}>earn {info.rewardAmount} credits</Text>}
           </Text>
         </Pressable>
       </View>

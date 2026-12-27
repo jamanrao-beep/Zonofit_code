@@ -8,7 +8,7 @@ import { normalizePhone } from "../lib/phone";
 import { requireAuth } from "../middleware/auth";
 import { launchReferralClaim, launchReferralForUser, noteLaunchReferralUse, resolveReferral } from "../lib/launchReferral";
 import { generateUniqueReferralCode } from "../lib/referral";
-import { REFERRAL_GOAL, REFERRAL_VISIT_CREDITS, referralSnapshot } from "../lib/referralRewards";
+import { REFERRAL_VISIT_CREDITS, referralSnapshot } from "../lib/referralRewards";
 import { verifyOTP } from "../lib/otpStore";
 import {
     cycleMembershipAllocation,
@@ -256,11 +256,14 @@ router.get(
             referral: {
                 code: userReferralCode,
                 friendsJoined,
+                totalReferrals: referralProgress?.totalReferrals ?? 0,
                 joined: referralProgress?.joined ?? 0,
                 creditsEarned: referralProgress?.creditsEarned ?? 0,
-                toUnlock: referralProgress?.toUnlock ?? REFERRAL_GOAL,
+                earningsINR: referralProgress?.earningsINR ?? 0,
+                toUnlock: 0,
                 worthRupees: referralProgress?.worthRupees ?? 0,
-                monthReady: referralProgress?.monthReady ?? false,
+                monthReady: false,
+                freeMonthEnabled: false,
                 rewardAmount: REFERRAL_VISIT_CREDITS,
             },
         });
@@ -306,14 +309,17 @@ router.get(
             res.json({
                 referralCode,
                 friendsJoined,
+                totalReferrals: progress.totalReferrals,
                 joined: progress.joined,
                 creditsEarned: progress.creditsEarned,
-                toUnlock: progress.toUnlock,
+                earningsINR: progress.earningsINR,
+                toUnlock: 0,
                 worthRupees: progress.worthRupees,
-                monthReady: progress.monthReady,
-                nextCycleStarted: progress.nextCycleStarted,
+                monthReady: false,
+                nextCycleStarted: false,
+                freeMonthEnabled: false,
                 rewardAmount: REFERRAL_VISIT_CREDITS,
-                goal: REFERRAL_GOAL,
+                goal: null,
             });
         } catch (err: any) {
             console.error("Failed to fetch referral info:", err);

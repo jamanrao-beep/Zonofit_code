@@ -1,8 +1,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-test("a referred friend counts toward one free month", () => {
-  const { friendQualifies, waiverPaise, referralProgressView, REFERRAL_GOAL } = require("../dist/lib/referralRewards.js");
+test("referral progress tracks uncapped referrals and 5-credit earnings without free months", () => {
+  const {
+    friendQualifies,
+    waiverPaise,
+    referralProgressView,
+    REFERRAL_FREE_MONTH_ENABLED,
+    REFERRAL_VISIT_CREDITS,
+  } = require("../dist/lib/referralRewards.js");
+
+  assert.equal(REFERRAL_FREE_MONTH_ENABLED, false);
+  assert.equal(REFERRAL_VISIT_CREDITS, 5);
 
   assert.equal(friendQualifies(3000, 3000), true);
   assert.equal(friendQualifies(3001, 3000), true);
@@ -17,79 +26,40 @@ test("a referred friend counts toward one free month", () => {
   assert.equal(waiverPaise(1.5, 250000), 0);
 
   const empty = referralProgressView({
-    qualified: 0,
-    openMonths: 0,
-    redeemedMonths: 0,
+    totalReferrals: 0,
     creditsGranted: 0,
-    openWorthRupees: 0,
-    gymMonthlyRupees: 2500,
   });
+  assert.equal(empty.totalReferrals, 0);
   assert.equal(empty.joined, 0);
-  assert.equal(empty.toUnlock, 4);
-  assert.equal(empty.worthRupees, 2500);
+  assert.equal(empty.toUnlock, 0);
+  assert.equal(empty.creditsEarned, 0);
+  assert.equal(empty.earningsINR, 0);
   assert.equal(empty.monthReady, false);
+  assert.equal(empty.freeMonthEnabled, false);
 
-  const three = referralProgressView({
-    qualified: 3,
-    openMonths: 0,
-    redeemedMonths: 0,
-    creditsGranted: 20,
-    openWorthRupees: 0,
-    gymMonthlyRupees: 2500,
-  });
-  assert.equal(three.joined, 3);
-  assert.equal(three.toUnlock, 1);
-  assert.equal(three.creditsEarned, 20);
-
-  const unlocked = referralProgressView({
-    qualified: 4,
+  const seven = referralProgressView({
+    totalReferrals: 7,
     openMonths: 1,
     redeemedMonths: 0,
-    creditsGranted: 20,
+    creditsGranted: 35,
     openWorthRupees: 2500,
     gymMonthlyRupees: 3000,
   });
-  assert.equal(unlocked.joined, 4);
-  assert.equal(unlocked.toUnlock, 0);
-  assert.equal(unlocked.monthReady, true);
-  assert.equal(unlocked.nextCycleStarted, false);
-  assert.equal(unlocked.worthRupees, 2500);
+  assert.equal(seven.totalReferrals, 7);
+  assert.equal(seven.joined, 7);
+  assert.equal(seven.toUnlock, 0);
+  assert.equal(seven.creditsEarned, 35);
+  assert.equal(seven.earningsINR, 350);
+  assert.equal(seven.worthRupees, 350);
+  assert.equal(seven.monthReady, false);
+  assert.equal(seven.nextCycleStarted, false);
+  assert.equal(seven.freeMonthEnabled, false);
 
-  const next = referralProgressView({
-    qualified: 5,
-    openMonths: 1,
-    redeemedMonths: 0,
-    creditsGranted: 25,
-    openWorthRupees: 2500,
-    gymMonthlyRupees: 3000,
+  const fallbackQualified = referralProgressView({
+    qualified: 12,
+    creditsGranted: 60,
   });
-  assert.equal(next.joined, 1);
-  assert.equal(next.toUnlock, 3);
-  assert.equal(next.nextCycleStarted, true);
-  assert.equal(next.monthReady, true);
-
-  const used = referralProgressView({
-    qualified: 4,
-    openMonths: 0,
-    redeemedMonths: 1,
-    creditsGranted: 20,
-    openWorthRupees: 0,
-    gymMonthlyRupees: 2500,
-  });
-  assert.equal(used.joined, 0);
-  assert.equal(used.monthReady, false);
-  assert.equal(used.worthRupees, 2500);
-
-  const second = referralProgressView({
-    qualified: 8,
-    openMonths: 1,
-    redeemedMonths: 1,
-    creditsGranted: 45,
-    openWorthRupees: 1800,
-    gymMonthlyRupees: 2500,
-  });
-  assert.equal(second.joined, REFERRAL_GOAL);
-  assert.equal(second.monthReady, true);
-  assert.equal(second.worthRupees, 1800);
-  assert.equal(second.creditsEarned, 45);
+  assert.equal(fallbackQualified.totalReferrals, 12);
+  assert.equal(fallbackQualified.creditsEarned, 60);
+  assert.equal(fallbackQualified.earningsINR, 600);
 });

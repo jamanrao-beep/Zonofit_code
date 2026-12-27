@@ -854,7 +854,7 @@ export default function HomeScreen() {
             <View style={homeStyles.cardHeaderRow}>
               <View style={{ flex: 1, marginRight: 10 }}>
                 <Text style={homeStyles.refH3}>Refer &amp; Earn</Text>
-                <Text style={homeStyles.refSub}>Invite a friend, you both earn credits.</Text>
+                <Text style={homeStyles.refSub}>Earn 5 credits for every friend who completes a visit.</Text>
               </View>
               <Pressable
                 style={homeStyles.btn}

@@ -1,7 +1,9 @@
 import { Prisma } from "@prisma/client";
 type Db = Prisma.TransactionClient;
-/** Friends who have to count before one membership charge is waived. */
+/** Legacy goal kept for backwards compatibility; free-month rewards are paused. */
 export declare const REFERRAL_GOAL = 4;
+/** Free-month reward is paused: referrers earn 5 credits per completed friend with no cap. */
+export declare const REFERRAL_FREE_MONTH_ENABLED = false;
 /** Credits granted once, when a referred friend completes a first visit. */
 export declare const REFERRAL_VISIT_CREDITS = 5;
 export declare function friendQualifies(friendRupees: number, referrerRupees: number): boolean;
@@ -9,24 +11,27 @@ export declare function friendQualifies(friendRupees: number, referrerRupees: nu
 export declare function waiverPaise(worthRupees: number, pricePaise: number): number;
 export interface ReferralProgressView {
     joined: number;
+    totalReferrals: number;
     toUnlock: number;
     creditsEarned: number;
+    earningsINR: number;
     worthRupees: number;
     monthReady: boolean;
     nextCycleStarted: boolean;
+    freeMonthEnabled: boolean;
 }
 /**
- * Ring numbers for one cycle of 4.
- * Redeemed months stay consumed so the next four friends start a new ring.
- * An open month with nobody toward the next cycle shows 4, unlocked.
+ * Uncapped referral summary: tracks total completed referrals and total credits earned
+ * (5 credits per friend who completes a first visit). Free-month rewards are paused.
  */
 export declare function referralProgressView(input: {
-    qualified: number;
-    openMonths: number;
-    redeemedMonths: number;
+    totalReferrals?: number;
+    qualified?: number;
+    openMonths?: number;
+    redeemedMonths?: number;
     creditsGranted: number;
-    openWorthRupees: number;
-    gymMonthlyRupees: number;
+    openWorthRupees?: number;
+    gymMonthlyRupees?: number;
 }): ReferralProgressView;
 export interface ReferralSettleResult {
     referrerId: string;

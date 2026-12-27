@@ -243,11 +243,14 @@ router.get("/me", auth_1.requireAuth, async (req, res) => {
         referral: {
             code: userReferralCode,
             friendsJoined,
+            totalReferrals: referralProgress?.totalReferrals ?? 0,
             joined: referralProgress?.joined ?? 0,
             creditsEarned: referralProgress?.creditsEarned ?? 0,
-            toUnlock: referralProgress?.toUnlock ?? referralRewards_1.REFERRAL_GOAL,
+            earningsINR: referralProgress?.earningsINR ?? 0,
+            toUnlock: 0,
             worthRupees: referralProgress?.worthRupees ?? 0,
-            monthReady: referralProgress?.monthReady ?? false,
+            monthReady: false,
+            freeMonthEnabled: false,
             rewardAmount: referralRewards_1.REFERRAL_VISIT_CREDITS,
         },
     });
@@ -284,14 +287,17 @@ router.get("/referral", auth_1.requireAuth, async (req, res) => {
         res.json({
             referralCode,
             friendsJoined,
+            totalReferrals: progress.totalReferrals,
             joined: progress.joined,
             creditsEarned: progress.creditsEarned,
-            toUnlock: progress.toUnlock,
+            earningsINR: progress.earningsINR,
+            toUnlock: 0,
             worthRupees: progress.worthRupees,
-            monthReady: progress.monthReady,
-            nextCycleStarted: progress.nextCycleStarted,
+            monthReady: false,
+            nextCycleStarted: false,
+            freeMonthEnabled: false,
             rewardAmount: referralRewards_1.REFERRAL_VISIT_CREDITS,
-            goal: referralRewards_1.REFERRAL_GOAL,
+            goal: null,
         });
     }
     catch (err) {

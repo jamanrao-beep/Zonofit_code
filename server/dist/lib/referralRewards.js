@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.REFERRAL_VISIT_CREDITS = exports.REFERRAL_GOAL = void 0;
+exports.REFERRAL_VISIT_CREDITS = exports.REFERRAL_FREE_MONTH_ENABLED = exports.REFERRAL_GOAL = void 0;
 exports.friendQualifies = friendQualifies;
 exports.waiverPaise = waiverPaise;
 exports.referralProgressView = referralProgressView;
@@ -17,9 +17,12 @@ exports.redeemFreeMonth = redeemFreeMonth;
 exports.redeemOpenFreeMonth = redeemOpenFreeMonth;
 const crypto_1 = __importDefault(require("crypto"));
 const prisma_1 = __importDefault(require("./prisma"));
+const constants_1 = require("./constants");
 const notifications_1 = require("../services/notifications");
-/** Friends who have to count before one membership charge is waived. */
+/** Legacy goal kept for backwards compatibility; free-month rewards are paused. */
 exports.REFERRAL_GOAL = 4;
+/** Free-month reward is paused: referrers earn 5 credits per completed friend with no cap. */
+exports.REFERRAL_FREE_MONTH_ENABLED = false;
 /** Credits granted once, when a referred friend completes a first visit. */
 exports.REFERRAL_VISIT_CREDITS = 5;
 const REWARD_PREFIX = "Referral reward: ";
@@ -35,28 +38,46 @@ function waiverPaise(worthRupees, pricePaise) {
     return Math.min(pricePaise, worthRupees * 100);
 }
 /**
- * Ring numbers for one cycle of 4.
- * Redeemed months stay consumed so the next four friends start a new ring.
- * An open month with nobody toward the next cycle shows 4, unlocked.
+ * Uncapped referral summary: tracks total completed referrals and total credits earned
+ * (5 credits per friend who completes a first visit). Free-month rewards are paused.
  */
 function referralProgressView(input) {
-    const qualified = Math.max(0, Math.floor(input.qualified));
-    const openMonths = Math.max(0, Math.floor(input.openMonths));
-    const redeemedMonths = Math.max(0, Math.floor(input.redeemedMonths));
+    const totalReferrals = Math.max(0, Math.floor(input.totalReferrals ?? input.qualified ?? 0));
+    const creditsEarned = Math.max(0, Math.floor(input.creditsGranted));
+    const earningsINR = (0, constants_1.creditsToDisplayINR)(creditsEarned);
+    if (!exports.REFERRAL_FREE_MONTH_ENABLED) {
+        return {
+            joined: totalReferrals,
+            totalReferrals,
+            toUnlock: 0,
+            creditsEarned,
+            earningsINR,
+            worthRupees: earningsINR,
+            monthReady: false,
+            nextCycleStarted: false,
+            freeMonthEnabled: false,
+        };
+    }
+    const openMonths = Math.max(0, Math.floor(input.openMonths ?? 0));
+    const redeemedMonths = Math.max(0, Math.floor(input.redeemedMonths ?? 0));
+    const qualified = Math.max(0, Math.floor(input.qualified ?? totalReferrals));
     const consumed = (redeemedMonths + openMonths) * exports.REFERRAL_GOAL;
     const towardNext = Math.max(0, qualified - consumed);
     const joined = openMonths > 0 && towardNext === 0 ? exports.REFERRAL_GOAL : Math.min(exports.REFERRAL_GOAL, towardNext);
     const monthReady = openMonths > 0;
-    const worthRupees = monthReady && input.openWorthRupees > 0
-        ? Math.floor(input.openWorthRupees)
-        : Math.max(0, Math.floor(input.gymMonthlyRupees));
+    const worthRupees = monthReady && (input.openWorthRupees ?? 0) > 0
+        ? Math.floor(input.openWorthRupees ?? 0)
+        : Math.max(0, Math.floor(input.gymMonthlyRupees ?? 0));
     return {
         joined,
+        totalReferrals,
         toUnlock: Math.max(0, exports.REFERRAL_GOAL - joined),
-        creditsEarned: Math.max(0, Math.floor(input.creditsGranted)),
+        creditsEarned,
+        earningsINR,
         worthRupees,
         monthReady,
         nextCycleStarted: monthReady && joined < exports.REFERRAL_GOAL,
+        freeMonthEnabled: true,
     };
 }
 function asNumber(value) {
@@ -93,6 +114,8 @@ async function countFreeMonths(db, userId) {
 }
 /** Inserts one open month per newly completed set of 4. Worth is frozen here. */
 async function ensureFreeMonths(db, referrerId, worthRupees) {
+    if (!exports.REFERRAL_FREE_MONTH_ENABLED)
+        return { unlocked: false, worthRupees: 0 };
     if (!(await referralsEnabled(db)))
         return { unlocked: false, worthRupees: 0 };
     if (worthRupees <= 0)
@@ -235,10 +258,17 @@ async function backfillReferralProgress(db, referrerId) {
 }
 async function readProgress(db, userId) {
     const totals = await db.$queryRaw `
-    SELECT COALESCE(SUM(creditsGranted), 0) AS credits, COALESCE(SUM(qualified), 0) AS qualified
+    SELECT COUNT(*) AS completed, COALESCE(SUM(creditsGranted), 0) AS credits, COALESCE(SUM(qualified), 0) AS qualified
     FROM referral_progress
     WHERE referrerId = ${userId}
   `;
+    if (!exports.REFERRAL_FREE_MONTH_ENABLED) {
+        return referralProgressView({
+            totalReferrals: asNumber(totals[0]?.completed),
+            qualified: asNumber(totals[0]?.qualified),
+            creditsGranted: asNumber(totals[0]?.credits),
+        });
+    }
     const months = await db.$queryRaw `
     SELECT
       COALESCE(SUM(status = 'open'), 0) AS openMonths,
@@ -253,6 +283,7 @@ async function readProgress(db, userId) {
     LIMIT 1
   `;
     return referralProgressView({
+        totalReferrals: asNumber(totals[0]?.completed),
         qualified: asNumber(totals[0]?.qualified),
         creditsGranted: asNumber(totals[0]?.credits),
         openMonths: asNumber(months[0]?.openMonths),
@@ -264,15 +295,17 @@ async function readProgress(db, userId) {
 async function referralSnapshot(userId) {
     const notices = await prisma_1.default.$transaction(async (tx) => {
         const settled = await backfillReferralProgress(tx, userId);
-        const price = await gymMonthlyRupees(tx, userId);
-        const month = await ensureFreeMonths(tx, userId, price);
-        if (month.unlocked && !settled.some((row) => row.monthUnlocked)) {
-            settled.push({
-                referrerId: userId,
-                creditsGranted: 0,
-                monthUnlocked: true,
-                worthRupees: month.worthRupees,
-            });
+        if (exports.REFERRAL_FREE_MONTH_ENABLED) {
+            const price = await gymMonthlyRupees(tx, userId);
+            const month = await ensureFreeMonths(tx, userId, price);
+            if (month.unlocked && !settled.some((row) => row.monthUnlocked)) {
+                settled.push({
+                    referrerId: userId,
+                    creditsGranted: 0,
+                    monthUnlocked: true,
+                    worthRupees: month.worthRupees,
+                });
+            }
         }
         return settled;
     });
@@ -312,9 +345,9 @@ function notifyReferralReward(result) {
     if (!result)
         return;
     if (result.creditsGranted > 0) {
-        (0, notifications_1.sendPushNotification)(result.referrerId, "Referral Bonus", "You earned 5 credits. Your referred friend just completed their first workout.").catch(() => { });
+        (0, notifications_1.sendPushNotification)(result.referrerId, "Referral Bonus", `You earned ${result.creditsGranted} credits. Your referred friend just completed their first workout.`).catch(() => { });
     }
-    if (result.monthUnlocked) {
+    if (exports.REFERRAL_FREE_MONTH_ENABLED && result.monthUnlocked) {
         const worth = result.worthRupees > 0 ? `, up to ₹${result.worthRupees.toLocaleString("en-IN")}` : "";
         (0, notifications_1.sendPushNotification)(result.referrerId, "Free month unlocked", `Your next month is free${worth}.`).catch(() => { });
     }
@@ -339,11 +372,13 @@ async function noteReferralVisitUndone(db, friendId) {
         await db.$executeRaw `
       UPDATE referral_progress SET qualified = 0 WHERE friendId = ${friendId}
     `;
-        const keep = Math.floor((await countQualified(db, referrerId)) / exports.REFERRAL_GOAL);
-        await db.$executeRaw `
-      DELETE FROM referral_free_months
-      WHERE userId = ${referrerId} AND status = 'open' AND cycleNumber > ${keep}
-    `;
+        if (exports.REFERRAL_FREE_MONTH_ENABLED) {
+            const keep = Math.floor((await countQualified(db, referrerId)) / exports.REFERRAL_GOAL);
+            await db.$executeRaw `
+        DELETE FROM referral_free_months
+        WHERE userId = ${referrerId} AND status = 'open' AND cycleNumber > ${keep}
+      `;
+        }
     }
     catch {
         console.warn("[referral] undone visit was not updated");
@@ -362,6 +397,9 @@ async function peekOpenFreeMonth(db, userId) {
     return { id: row.id, worthRupees: asNumber(row.worthRupees) };
 }
 async function quotedFreeMonth(userId, pricePaise) {
+    if (!exports.REFERRAL_FREE_MONTH_ENABLED) {
+        return { freeMonthId: null, waiverPaise: 0, chargePaise: pricePaise };
+    }
     const open = await peekOpenFreeMonth(prisma_1.default, userId);
     if (!open)
         return { freeMonthId: null, waiverPaise: 0, chargePaise: pricePaise };
