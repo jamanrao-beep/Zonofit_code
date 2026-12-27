@@ -324,7 +324,7 @@ export default function OrderSummaryScreen() {
     loadOffer().catch(() => {});
     // The saved launch discount and free month should appear before a code is typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, currentGymId]);
+  }, [token, currentGymId, params.planType]);
 
   const applyOfferCode = () => {
     const typed = codeDraft.trim();
