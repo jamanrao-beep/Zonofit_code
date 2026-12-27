@@ -292,6 +292,7 @@ export default function OrderSummaryScreen() {
         token,
         body: JSON.stringify({
           primaryGymId: gymId,
+          ...(params.planType ? { planType: params.planType } : {}),
           ...(quotedGymName ? { gymName: quotedGymName } : {}),
           ...(creatorCode ? { creatorCode } : {}),
         }),
