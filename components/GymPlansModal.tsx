@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { computeDisplayPlans, type DisplayPlan } from "../lib/pricingEngine";
 
 interface GymPlansModalProps {
@@ -26,15 +27,19 @@ export function GymPlansModal({
   onClose,
   onSelectPlan,
 }: GymPlansModalProps) {
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<"trial" | "membership">("membership");
   const [pickedTier, setPickedTier] = useState<string | null>(null);
   const plans = useMemo(() => computeDisplayPlans(monthlyPrice), [monthlyPrice]);
   const visiblePlans = tab === "trial" ? plans.slice(0, 2) : plans.slice(2);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) + 18 }]}
+          onPress={(e) => e.stopPropagation()}
+        >
           <View style={styles.handle} />
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
@@ -139,9 +144,10 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 28,
-    maxHeight: "50%",
+    paddingTop: 12,
+    minHeight: "60%",
+    maxHeight: "65%",
+    width: "100%",
   },
   handle: {
     width: 40,
