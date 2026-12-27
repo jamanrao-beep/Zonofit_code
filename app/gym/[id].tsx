@@ -537,7 +537,6 @@ export default function GymDetailScreen() {
               Alert.alert("Gym unavailable", loaded ? "This gym could not be loaded." : "Gym details are still loading.");
               return;
             }
-            selectGym(live.id, live.name);
             setShowPlansModal(true);
           }}
         >
