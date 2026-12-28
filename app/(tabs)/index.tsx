@@ -190,6 +190,17 @@ export default function HomeScreen() {
           ? userPrimaryGymName
           : "No gym selected";
 
+  const isWeeklyPass = planTypeRaw === "WEEKLY" || planTypeRaw === "WEEKLY_PASS";
+  const bookingGymId = isTrialPass ? (membershipInfo?.primaryGymId || "") : (userPrimaryGymId || "");
+  const bookingGymName = isTrialPass
+    ? (membershipInfo?.gymName && membershipInfo.gymName !== "None"
+        ? membershipInfo.gymName
+        : `${isWeeklyPass ? "Weekly Pass" : "Day Pass"} Gym`)
+    : resolvedGymName;
+  const bookingGymAddress = isTrialPass
+    ? `${isWeeklyPass ? "Weekly Pass" : "Day Pass"} Gym`
+    : "Primary Gym (Home Base)";
+
   const cycleNum = hasActivePrimaryMembership
     ? (typeof membershipInfo?.cycleNumber === "number" ? membershipInfo.cycleNumber : 0)
     : 0;
@@ -297,12 +308,7 @@ export default function HomeScreen() {
       return;
     }
 
-    if (isTrialPass && membershipInfo?.primaryGymId) {
-      ackPush(router, `/gym/${membershipInfo.primaryGymId}`);
-      return;
-    }
-
-    if (!isOnboarded && !userPrimaryGymId) {
+    if (!isOnboarded && !bookingGymId) {
       openGymPick();
       return;
     }
@@ -330,15 +336,18 @@ export default function HomeScreen() {
       return;
     }
 
-    if (!userPrimaryGymId) {
-      if (!useAuthStore.getState().isOnboarded) {
+    if (!bookingGymId) {
+      if (!isTrialPass && !useAuthStore.getState().isOnboarded) {
         openGymPick();
         return;
       }
-      if (token) void useUserStore.getState().fetchProfile(token);
+      if (token) {
+        void useUserStore.getState().fetchProfile(token);
+        void useCreditsStore.getState().fetchWallet(token, { force: true });
+      }
       Alert.alert(
-        "Primary Gym Unavailable",
-        "We could not load your primary gym yet. Pull down to refresh your profile or explore partner gyms."
+        isTrialPass ? "Pass Gym Unavailable" : "Primary Gym Unavailable",
+        "We could not load your gym yet. Pull down to refresh your profile or explore partner gyms."
       );
       return;
     }
@@ -347,8 +356,8 @@ export default function HomeScreen() {
   };
 
   const handleConfirmPrimaryBooking = async (slotTime: string, dateIso?: string) => {
-    if (!userPrimaryGymId) {
-      Alert.alert("Booking Error", "Primary gym is not configured on your membership yet.");
+    if (!bookingGymId) {
+      Alert.alert("Booking Error", isTrialPass ? "Pass gym is not loaded yet." : "Primary gym is not configured on your membership yet.");
       return;
     }
     const isMandatory = visitsLeft > 0;
@@ -356,12 +365,12 @@ export default function HomeScreen() {
       ? primaryGymCreditCost
       : 8;
     const effectiveCost = isMandatory ? 0 : extraVisitCredits;
-    const gymId = userPrimaryGymId;
+    const gymId = bookingGymId;
     const dateToUse = dateIso || new Date().toISOString();
 
     const success = await useBookingStore.getState().bookVisit(
       gymId,
-      resolvedGymName,
+      bookingGymName,
       dateToUse,
       slotTime,
       effectiveCost
@@ -1025,9 +1034,9 @@ export default function HomeScreen() {
           onClose={() => setShowBookingModal(false)}
           onConfirm={handleConfirmPrimaryBooking}
           gym={{
-            id: userPrimaryGymId || "",
-            name: resolvedGymName,
-            address: "Primary Gym (Home Base)",
+            id: bookingGymId,
+            name: bookingGymName,
+            address: bookingGymAddress,
             cost: typeof primaryGymCreditCost === "number" && primaryGymCreditCost > 0 ? primaryGymCreditCost : 8,
           }}
           isPrimaryGym={true}
@@ -1039,8 +1048,8 @@ export default function HomeScreen() {
         {confirmedBookingData && (
           <BookingConfirmedModal
             visible={showConfirmedModal}
-            gymName={resolvedGymName}
-            gymAddress="Primary Gym (Home Base)"
+            gymName={bookingGymName}
+            gymAddress={bookingGymAddress}
             timeSlot={confirmedBookingData.timeSlot}
             dateStr={confirmedBookingData.dateIso}
             isMandatoryVisit={confirmedBookingData.isMandatoryVisit}
