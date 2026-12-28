@@ -194,9 +194,15 @@ export default function JourneyScreen() {
                 <Ionicons name="calendar-outline" size={16} color="#4C9A2A" />
               </View>
               <Text style={{ fontSize: 12, color: '#4B5563', flex: 1, lineHeight: 18 }}>
-                {visitsRemaining > 0 
-                  ? `${visitsRemaining} visits remaining to complete your ${monthName} commitment` 
-                  : `Monthly commitment completed! Great work on building your fitness habit.`}
+                {!hasActiveMembership
+                  ? "Activate a plan to start your monthly visit commitment."
+                  : isTrialPass
+                    ? visitsRemaining > 0
+                      ? `${visitsRemaining} pass visit${visitsRemaining === 1 ? "" : "s"} remaining. Choose a monthly plan anytime to start Month 1.`
+                      : "Pass visits used. Choose your next gym or start a monthly plan."
+                    : visitsRemaining > 0 
+                      ? `${visitsRemaining} visits remaining to complete your ${monthName} commitment` 
+                      : `Monthly commitment completed! Great work on building your fitness habit.`}
               </Text>
             </View>
           </View>

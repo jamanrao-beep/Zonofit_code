@@ -19,6 +19,7 @@ import { useCartStore } from "@/store/useCartStore";
 import { useCreditsStore } from "@/store/useCreditsStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
+import { isTrialPlanTier } from "@/lib/pricingEngine";
 import { useUserStore } from "@/store/useUserStore";
 import { promptGuestAccount } from "@/lib/guestAccount";
 import { CartIconButton, OrdersIconButton, ShopBackButton, WishIconButton } from "@/components/shop/Chrome";
@@ -45,9 +46,15 @@ export default function ShopHomeScreen() {
   const fetchWallet = useCreditsStore((state) => state.fetchWallet);
   const token = useAuthStore((state) => state.token);
   const user = useAuthStore((state) => state.user);
+  const primaryGymId = useUserStore((state) => state.primaryGymId);
   const primaryGymName = useUserStore((state) => state.primaryGymName);
   const primaryGymMonthlyPrice = useUserStore((state) => state.primaryGymMonthlyPrice);
   const membershipGymName = useCreditsStore((state) => state.membershipInfo?.gymName);
+  const isTrialMem = Boolean(
+    membershipInfo?.isTrialPass ||
+      (membershipInfo?.planType && isTrialPlanTier(membershipInfo.planType))
+  );
+  const canRepurchasePrimary = Boolean(!isTrialMem && (membershipInfo?.primaryGymId || primaryGymId));
   const selectedGymName = useGuestStore((state) => state.selectedGymName);
   const isGuest = useGuestStore((state) => state.isGuest);
   const endGuestSession = useGuestStore((state) => state.endGuestSession);
@@ -251,7 +258,7 @@ export default function ShopHomeScreen() {
                   return;
                 }
                 if (hasEnoughCredits) {
-                  ackPush(router, "/onboarding/order-summary?mode=repurchase");
+                  ackPush(router, (canRepurchasePrimary ? "/onboarding/order-summary?mode=repurchase" : "/partner-gyms") as any);
                 } else {
                   ackPush(router, "/(tabs)/credits");
                 }
@@ -274,7 +281,7 @@ export default function ShopHomeScreen() {
                   promptGuestAccount(router, endGuestSession, "Create an account to view plan details.");
                   return;
                 }
-                ackPush(router, "/onboarding/order-summary?mode=repurchase");
+                ackPush(router, (canRepurchasePrimary ? "/onboarding/order-summary?mode=repurchase" : "/partner-gyms") as any);
               }}
               style={{ marginTop: 14 }}
             >

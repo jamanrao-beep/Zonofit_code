@@ -224,6 +224,7 @@ export default function CreditsScreen() {
 
   const {
     membershipStatus,
+    primaryGymId: userPrimaryGymId,
     primaryGymName: userPrimaryGymName,
     visitsRemaining,
   } = useUserStore();
@@ -278,18 +279,32 @@ export default function CreditsScreen() {
       planTypeRaw === "DAY_PASS" ||
       planTypeRaw === "WEEKLY_PASS"
   );
+  const normalizedPlanTier =
+    planTypeRaw === "DAY" || planTypeRaw === "DAY_PASS"
+      ? "DAY"
+      : planTypeRaw === "WEEKLY" || planTypeRaw === "WEEKLY_PASS"
+        ? "WEEKLY"
+        : planTypeRaw === "THREE_MONTH" || planTypeRaw === "3_MONTH" || planTypeRaw === "3M"
+          ? "THREE_MONTH"
+          : planTypeRaw === "SIX_MONTH" || planTypeRaw === "6_MONTH" || planTypeRaw === "6M"
+            ? "SIX_MONTH"
+            : "MONTHLY";
   const totalDurationDays =
     membershipInfo?.validityDays && membershipInfo.validityDays > 0
       ? membershipInfo.validityDays
-      : planTypeRaw === "DAY"
+      : normalizedPlanTier === "DAY"
         ? 1
-        : planTypeRaw === "WEEKLY"
+        : normalizedPlanTier === "WEEKLY"
           ? 7
-          : planTypeRaw === "THREE_MONTH"
+          : normalizedPlanTier === "THREE_MONTH"
             ? 90
-            : planTypeRaw === "SIX_MONTH"
+            : normalizedPlanTier === "SIX_MONTH"
               ? 180
               : 30;
+  const openMembershipFlow = () => {
+    const canRepurchasePrimary = !isTrialPass && Boolean(membershipInfo?.primaryGymId || userPrimaryGymId);
+    ackPush(router, (canRepurchasePrimary ? "/onboarding/order-summary?mode=repurchase" : "/partner-gyms") as never);
+  };
 
   const displayCredits = credits;
   const easedCredits = useEase(displayCredits, 1100);
@@ -424,7 +439,7 @@ export default function CreditsScreen() {
         "Additional credits can only be purchased while your membership is active.",
         [
           { text: "Not now", style: "cancel" },
-          { text: "See plans", onPress: () => ackPush(router, "/onboarding/order-summary?mode=repurchase" as never) },
+          { text: "See plans", onPress: openMembershipFlow },
         ]
       );
       return;
@@ -591,7 +606,7 @@ export default function CreditsScreen() {
             <Pressable
               onPress={() => {
                 if (isMembershipActive) scrollToTopUp();
-                else ackPush(router, "/onboarding/order-summary?mode=repurchase");
+                else openMembershipFlow();
               }}
               style={styles.heroCta}
             >
@@ -616,7 +631,7 @@ export default function CreditsScreen() {
                   : "Renew now so your workouts continue without a break."}
               </Text>
               <Pressable
-                onPress={() => ackPush(router, "/onboarding/order-summary?mode=repurchase" as never)}
+                onPress={openMembershipFlow}
                 style={styles.alertBtn}
               >
                 <Text style={styles.alertBtnText}>{isExpired ? "Renew membership" : "Renew plan"}</Text>
@@ -627,7 +642,7 @@ export default function CreditsScreen() {
               <Text style={styles.joinTitle}>No active membership</Text>
               <Text style={styles.joinBody}>A membership unlocks your gym, visit cycle, and credit top-ups.</Text>
               <Pressable
-                onPress={() => ackPush(router, "/onboarding/order-summary?mode=repurchase" as never)}
+                onPress={openMembershipFlow}
                 style={styles.joinBtn}
               >
                 <Text style={styles.joinBtnText}>See membership</Text>
@@ -749,7 +764,7 @@ export default function CreditsScreen() {
                 />
               </View>
               <Pressable
-                onPress={() => ackPush(router, "/onboarding/order-summary?mode=repurchase" as never)}
+                onPress={openMembershipFlow}
                 style={styles.inrBtn}
               >
                 <Text style={styles.inrBtnText}>Use cash toward renewal</Text>

@@ -696,7 +696,9 @@ export default function HomeScreen() {
                     ? () => setShowReviewTimingSheet(true)
                     : (bookingStatus === "Booked" 
                         ? () => openScreen("pass", "/booking-pass") 
-                        : handleOpenPrimaryBooking)
+                        : isTrialPass && visitsLeft === 0
+                          ? openGymPick
+                          : handleOpenPrimaryBooking)
               }
             >
               {isGymPending ? (
@@ -716,9 +718,11 @@ export default function HomeScreen() {
                           : "Choose your primary gym")
                     : (bookingStatus === "Booked"
                         ? (opening === "pass" ? "Opening..." : "View Today's Pass")
-                        : isTrialPass
-                          ? `Book ${planTypeRaw === "WEEKLY" || planTypeRaw === "WEEKLY_PASS" ? "Weekly Pass" : "Day Pass"} Visit`
-                          : "Book Today's Visit")}
+                        : isTrialPass && visitsLeft === 0
+                          ? "Choose Next Plan"
+                          : isTrialPass
+                            ? `Book ${isWeeklyPass ? "Weekly Pass" : "Day Pass"} Visit`
+                            : "Book Today's Visit")}
                 </Text>
               )}
             </Pressable>

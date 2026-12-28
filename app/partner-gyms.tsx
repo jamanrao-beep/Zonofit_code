@@ -23,6 +23,7 @@ import { useGuestStore } from "@/store/useGuestStore";
 import { useUserStore } from "@/store/useUserStore";
 import { NetworkGym } from "@/constants/fallbackGyms";
 import { gymPhotoUrls, httpUrl, stringList } from "@/lib/gymPhotos";
+import { isTrialPlanTier } from "@/lib/pricingEngine";
 import BookingConfirmedModal from "@/components/BookingConfirmedModal";
 import BookingModal from "@/components/BookingModal";
 
@@ -212,6 +213,21 @@ export default function PartnerGymsScreen() {
 
 
 
+  const hasActiveMembership = Boolean(
+    membershipInfo &&
+      !membershipInfo.isExpired &&
+      (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
+  );
+  const isTrialMembership = Boolean(
+    membershipInfo?.isTrialPass ||
+      (membershipInfo?.planType && isTrialPlanTier(membershipInfo.planType))
+  );
+  const activeVisitGymId = hasActiveMembership
+    ? (membershipInfo?.primaryGymId || useUserStore.getState().primaryGymId || "")
+    : "";
+  const isMandatoryForGym = (gymId: string) =>
+    Boolean(hasActiveMembership && visitsRemaining > 0 && activeVisitGymId && activeVisitGymId === gymId);
+
   const handleOpenBooking = (gym: Gym) => {
     if (isGuest) {
       selectGym(gym.id, gym.name);
@@ -242,7 +258,7 @@ export default function PartnerGymsScreen() {
       return;
     }
 
-    const isMandatory = visitsRemaining > 0;
+    const isMandatory = isMandatoryForGym(gym.id);
 
     if (!isMandatory) {
       const isCashVenue = gym.type === 'turf' || gym.type === 'sports';
@@ -276,7 +292,7 @@ export default function PartnerGymsScreen() {
     const timeToUse = slotTime || "07:00 PM";
     const dateToUse = dateIso || new Date().toISOString();
     
-    const isMandatory = visitsRemaining > 0;
+    const isMandatory = isMandatoryForGym(selectedGym.id);
 
     try {
       const { bookVisit } = useBookingStore.getState();
@@ -308,7 +324,7 @@ export default function PartnerGymsScreen() {
         dateIso: dateToUse,
         isMandatoryVisit: Boolean(isMandatory),
         mandatoryVisitsLeft: remainingMandatoryAfter,
-        totalMandatoryVisits: membershipInfo?.mandatoryVisits || 10,
+        totalMandatoryVisits: membershipInfo?.mandatoryVisits ?? 0,
         creditsDeducted,
         remainingCredits: remainingCreditsAfter,
       });
@@ -334,7 +350,7 @@ export default function PartnerGymsScreen() {
   ) ? membershipInfo.gymName : (userPrimaryName || "");
 
   const primaryGym = useMemo(() => {
-    if (gyms.length === 0) return null;
+    if (gyms.length === 0 || isTrialMembership) return null;
     if (userPrimaryId) {
       const byId = gyms.find((g) => g.id === userPrimaryId);
       if (byId) return byId;
@@ -343,7 +359,7 @@ export default function PartnerGymsScreen() {
       return gyms.find((g) => g.name.toLowerCase() === primaryGymName.toLowerCase()) || null;
     }
     return null;
-  }, [gyms, userPrimaryId, primaryGymName]);
+  }, [gyms, isTrialMembership, userPrimaryId, primaryGymName]);
 
   // Filtered & Sorted Gyms
   const filteredGyms = useMemo(() => {
@@ -612,8 +628,8 @@ export default function PartnerGymsScreen() {
                   {isUdaipur ? selectedCity : `Visiting ${selectedCity}?`}
                 </Text>
                 <Text style={styles.travelBannerDesc}>
-                  {visitsRemaining > 0
-                    ? "Your plan visits book any gym here. Credits start after those visits are used."
+                  {hasActiveMembership && visitsRemaining > 0
+                    ? "Your plan visits apply at your primary/pass gym. Other partner centres use credits."
                     : `Book any verified partner centre in ${selectedCity} with your credits!`}
                 </Text>
               </View>
@@ -753,7 +769,7 @@ export default function PartnerGymsScreen() {
                           >
                             <Ionicons name="flash" size={11} color="#166534" />
                             <Text style={styles.bookPillText}>
-                              {visitsRemaining > 0
+                              {isMandatoryForGym(gym.id)
                                 ? "Plan visit"
                                 : gym.cost > 0
                                   ? `${gym.cost} Credits`
@@ -827,9 +843,9 @@ export default function PartnerGymsScreen() {
         onClose={() => setBookingModalVisible(false)}
         onConfirm={handleConfirmBooking}
         gym={selectedGym}
-        isPrimaryGym={Boolean(primaryGym && selectedGym?.id === primaryGym.id)}
-        visitsRemaining={visitsRemaining}
-        mandatoryVisitsTotal={membershipInfo?.mandatoryVisits || 10}
+        isPrimaryGym={Boolean(selectedGym && isMandatoryForGym(selectedGym.id))}
+        visitsRemaining={selectedGym && isMandatoryForGym(selectedGym.id) ? visitsRemaining : 0}
+        mandatoryVisitsTotal={selectedGym && isMandatoryForGym(selectedGym.id) ? (membershipInfo?.mandatoryVisits ?? 0) : 0}
         availableCredits={credits}
         cashBalance={cashBalance}
       />

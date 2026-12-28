@@ -4,6 +4,7 @@ import { View, Text, ScrollView, Pressable, Alert, ActivityIndicator, TextInput,
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { isTrialPlanTier } from "@/lib/pricingEngine";
 import { useCreditsStore } from "@/store/useCreditsStore";
 import { useUserStore } from "@/store/useUserStore";
 import { useAuthStore } from "@/store/useAuthStore";
@@ -27,9 +28,19 @@ export default function TopUpCreditsScreen() {
     }
   }, [token]);
 
-  const isMembershipActive = membershipInfo 
-    ? (!membershipInfo.isExpired && membershipInfo.status === "ACTIVE")
+  const isTrialPass = Boolean(
+    membershipInfo?.isTrialPass ||
+      (membershipInfo?.planType && isTrialPlanTier(membershipInfo.planType))
+  );
+  const isMembershipActive = membershipInfo
+    ? (!membershipInfo.isExpired && !isTrialPass && membershipInfo.status === "ACTIVE")
     : (membershipStatus?.toLowerCase().includes("active") && !membershipStatus?.toLowerCase().includes("no active"));
+  const canRepurchasePrimary = Boolean(
+    !isTrialPass && (membershipInfo?.primaryGymId || useUserStore.getState().primaryGymId)
+  );
+  const openPlansFlow = () => {
+    ackPush(router, (canRepurchasePrimary ? "/onboarding/order-summary?mode=repurchase" : "/partner-gyms") as any);
+  };
 
   const handleIncrement = () => {
     setQuantity((prev) => prev + 1);
@@ -282,7 +293,7 @@ export default function TopUpCreditsScreen() {
                 "Additional credits can only be purchased while your membership is active. Would you like to explore membership plans?",
                 [
                   { text: "Cancel", style: "cancel" },
-                  { text: "Explore Plans", onPress: () => ackPush(router, "/onboarding/order-summary?mode=repurchase" as any) },
+                  { text: "Explore Plans", onPress: openPlansFlow },
                 ]
               );
             } else {
@@ -325,7 +336,7 @@ export default function TopUpCreditsScreen() {
 
         {!isMembershipActive && (
           <Pressable
-            onPress={() => ackPush(router, "/onboarding/order-summary?mode=repurchase" as any)}
+            onPress={openPlansFlow}
             className="mt-3.5 items-center"
           >
             <Text className="text-xs font-bold text-[#1F7A3E]">

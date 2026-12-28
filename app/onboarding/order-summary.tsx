@@ -246,7 +246,10 @@ export default function OrderSummaryScreen() {
 
   // Determine if the user is purchasing for the first time or repurchasing a full membership.
   const enteredFromRepurchase = params.mode === "repurchase";
-  const existingIsTrial = Boolean(membershipInfo?.isTrialPass || membershipInfo?.planType === "DAY" || membershipInfo?.planType === "WEEKLY");
+  const existingIsTrial = Boolean(
+    membershipInfo?.isTrialPass ||
+      (membershipInfo?.planType && isTrialPlanTier(membershipInfo.planType))
+  );
   const isExplicitRepurchase = enteredFromRepurchase && !existingIsTrial;
   const isExplicitPurchase = params.mode === "purchase" || params.isFirstTime === "true";
   const isRepurchaseMode =

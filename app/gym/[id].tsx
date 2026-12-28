@@ -14,6 +14,7 @@ import { saveOnboardingDraft } from '@/lib/onboardingDraft';
 import { gymPhotoUrls, httpUrl, stringList } from '@/lib/gymPhotos';
 import BookingConfirmedModal from '@/components/BookingConfirmedModal';
 import BookingModal from '@/components/BookingModal';
+import { isTrialPlanTier, normalizePlanTier } from '@/lib/pricingEngine';
 import { GymPlansModal } from '@/components/GymPlansModal';
 
 const { width } = Dimensions.get('window');
@@ -177,7 +178,8 @@ export default function GymDetailScreen() {
       !membershipInfo.isExpired &&
       (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
   );
-  const isTrialPass = Boolean(membershipInfo?.isTrialPass || membershipInfo?.planType === "DAY" || membershipInfo?.planType === "WEEKLY");
+  const memPlanTier = membershipInfo?.planType ? normalizePlanTier(membershipInfo.planType) : null;
+  const isTrialPass = Boolean(membershipInfo?.isTrialPass || (memPlanTier && isTrialPlanTier(memPlanTier)));
   const isPrimaryGym = Boolean(hasActiveMembership && !isTrialPass && membershipInfo?.primaryGymId === id);
   const isPassGym = Boolean(hasActiveMembership && isTrialPass && membershipInfo?.primaryGymId === id);
   const isActiveGymAccess = isPrimaryGym || isPassGym;
@@ -378,7 +380,7 @@ export default function GymDetailScreen() {
               {!continueSetup && isPassGym && (
                 <View style={{ alignSelf: 'flex-start', backgroundColor: '#1F7A3E', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 6 }}>
                   <Text style={{ fontSize: 10, fontWeight: '800', color: '#FFF' }}>
-                    {membershipInfo?.planType === "WEEKLY" ? "WEEKLY PASS GYM" : "DAY PASS GYM"}
+                    {membershipInfo?.planType && (normalizePlanTier(membershipInfo.planType) === "WEEKLY") ? "WEEKLY PASS GYM" : "DAY PASS GYM"}
                   </Text>
                 </View>
               )}
@@ -587,7 +589,7 @@ export default function GymDetailScreen() {
             <View style={{ marginLeft: 12, flex: 1 }}>
               <Text style={{ color: 'white', fontSize: 13, fontWeight: '700' }}>
                 {isMandatoryVisit
-                  ? `${activeVisitsLeft} ${isPassGym ? (membershipInfo?.planType === "WEEKLY" ? "Weekly Pass" : "Day Pass") : "Mandatory"} Visit${activeVisitsLeft === 1 ? "" : "s"} Left`
+                  ? `${activeVisitsLeft} ${isPassGym ? (memPlanTier === "WEEKLY" ? "Weekly Pass" : "Day Pass") : "Mandatory"} Visit${activeVisitsLeft === 1 ? "" : "s"} Left`
                   : 'Credit Visit'}
               </Text>
               <Text style={{ color: 'white', fontSize: 12, opacity: 0.9 }}>
