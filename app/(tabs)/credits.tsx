@@ -258,12 +258,18 @@ export default function CreditsScreen() {
     };
   }, []);
 
+  const isMembershipDateExpired = Boolean(
+    membershipInfo?.endDate &&
+      !isNaN(new Date(membershipInfo.endDate).getTime()) &&
+      new Date(membershipInfo.endDate).getTime() < Date.now()
+  );
   const isExpired = membershipInfo
-    ? membershipInfo.isExpired || membershipInfo.status === "EXPIRED"
+    ? membershipInfo.isExpired || isMembershipDateExpired || membershipInfo.status === "EXPIRED"
     : false;
   const isMembershipActive = Boolean(
     membershipInfo &&
       !membershipInfo.isExpired &&
+      !isMembershipDateExpired &&
       (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
   );
   const hasMembership = Boolean(

@@ -213,9 +213,15 @@ export default function PartnerGymsScreen() {
 
 
 
+  const isMembershipDateExpired = Boolean(
+    membershipInfo?.endDate &&
+      !isNaN(new Date(membershipInfo.endDate).getTime()) &&
+      new Date(membershipInfo.endDate).getTime() < Date.now()
+  );
   const hasActiveMembership = Boolean(
     membershipInfo &&
       !membershipInfo.isExpired &&
+      !isMembershipDateExpired &&
       (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
   );
   const isTrialMembership = Boolean(
@@ -247,6 +253,11 @@ export default function PartnerGymsScreen() {
           }
         ]
       );
+      return;
+    }
+
+    if (!hasActiveMembership) {
+      openGym(gym);
       return;
     }
 
@@ -628,9 +639,11 @@ export default function PartnerGymsScreen() {
                   {isUdaipur ? selectedCity : `Visiting ${selectedCity}?`}
                 </Text>
                 <Text style={styles.travelBannerDesc}>
-                  {hasActiveMembership && visitsRemaining > 0
-                    ? "Your plan visits apply at your primary/pass gym. Other partner centres use credits."
-                    : `Book any verified partner centre in ${selectedCity} with your credits!`}
+                  {!hasActiveMembership
+                    ? `Choose a gym and view plans to start a membership in ${selectedCity}.`
+                    : visitsRemaining > 0
+                      ? "Your plan visits apply at your primary/pass gym. Other partner centres use credits."
+                      : `Book any verified partner centre in ${selectedCity} with your credits!`}
                 </Text>
               </View>
               <Pressable 
@@ -769,11 +782,13 @@ export default function PartnerGymsScreen() {
                           >
                             <Ionicons name="flash" size={11} color="#166534" />
                             <Text style={styles.bookPillText}>
-                              {isMandatoryForGym(gym.id)
-                                ? "Plan visit"
-                                : gym.cost > 0
-                                  ? `${gym.cost} Credits`
-                                  : "Book"}
+                              {!hasActiveMembership
+                                ? "View Plans"
+                                : isMandatoryForGym(gym.id)
+                                  ? "Plan visit"
+                                  : gym.cost > 0
+                                    ? `${gym.cost} Credits`
+                                    : "Book"}
                             </Text>
                           </Pressable>
                         )}

@@ -119,11 +119,17 @@ export default function HomeScreen() {
     remainingCredits: number;
   } | null>(null);
 
+  const isMembershipDateExpired = Boolean(
+    membershipInfo?.endDate &&
+      !isNaN(new Date(membershipInfo.endDate).getTime()) &&
+      new Date(membershipInfo.endDate).getTime() < Date.now()
+  );
   const hasActiveMem =
     !isGuest &&
     Boolean(
       membershipInfo &&
         !membershipInfo.isExpired &&
+        !isMembershipDateExpired &&
         (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
     );
   const planTypeRaw = String((membershipInfo as any)?.planType || "").toUpperCase();

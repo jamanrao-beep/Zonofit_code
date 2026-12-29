@@ -77,6 +77,7 @@ export default function GymDetailScreen() {
     city?: string;
   }>();
   const id = params.id;
+  const token = useAuthStore(state => state.token);
   const isFromOnboarding = useAuthStore(state => state.isViewingOnboardingGym);
   const isSignedIn = useAuthStore(state => state.isSignedIn);
   const isOnboarded = useAuthStore(state => state.isOnboarded);
@@ -109,6 +110,9 @@ export default function GymDetailScreen() {
     React.useCallback(() => {
       openingNextLock.current = false;
       setOpeningNext(false);
+      if (token && !isGuest) {
+        void useCreditsStore.getState().fetchWallet(token);
+      }
       if (!continueSetup || !id) return;
       useAuthStore.getState().setIsViewingOnboardingGym(true);
       saveOnboardingDraft({
@@ -119,7 +123,7 @@ export default function GymDetailScreen() {
         address: params.address,
         price: params.price,
       }).catch(() => {});
-    }, [continueSetup, id, params.name, params.city, params.address, params.price])
+    }, [token, isGuest, continueSetup, id, params.name, params.city, params.address, params.price])
   );
   const [confirmedBookingData, setConfirmedBookingData] = useState<{
     timeSlot: string;
@@ -173,11 +177,18 @@ export default function GymDetailScreen() {
     setAboutOpen(false);
   }, [live?.id]);
 
+  const isMembershipDateExpired = Boolean(
+    membershipInfo?.endDate &&
+      !isNaN(new Date(membershipInfo.endDate).getTime()) &&
+      new Date(membershipInfo.endDate).getTime() < Date.now()
+  );
   const hasActiveMembership = Boolean(
     membershipInfo &&
       !membershipInfo.isExpired &&
+      !isMembershipDateExpired &&
       (membershipInfo.status === "ACTIVE" || membershipInfo.status === "Active")
   );
+  const showPlansBar = !isGuest && !hasActiveMembership;
   const memPlanTier = membershipInfo?.planType ? normalizePlanTier(membershipInfo.planType) : null;
   const isTrialPass = Boolean(membershipInfo?.isTrialPass || (memPlanTier && isTrialPlanTier(memPlanTier)));
   const isPrimaryGym = Boolean(hasActiveMembership && !isTrialPass && membershipInfo?.primaryGymId === id);
@@ -215,6 +226,15 @@ export default function GymDetailScreen() {
           }
         ]
       );
+      return;
+    }
+
+    if (!hasActiveMembership) {
+      if (gymMonthlyPrice <= 0) {
+        Alert.alert("Price unavailable", "This gym has not configured a membership price yet.");
+        return;
+      }
+      setShowPlansModal(true);
       return;
     }
 
@@ -364,7 +384,7 @@ export default function GymDetailScreen() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8, gap: 8 }}>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 24, fontWeight: '800', color: '#111827', letterSpacing: -0.5 }}>{gymName}</Text>
-              {!continueSetup && isPrimaryGym && (
+              {!showPlansBar && isPrimaryGym && (
                 <View style={{ alignSelf: 'flex-start', backgroundColor: '#1F7A3E', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 6 }}>
                   <Text style={{ fontSize: 10, fontWeight: '800', color: '#FFF' }}>PRIMARY GYM</Text>
                 </View>
@@ -377,14 +397,14 @@ export default function GymDetailScreen() {
                   <Text style={{ fontSize: 11, fontWeight: '700', color: '#16A34A', marginLeft: 4 }}>Partner gym</Text>
                 </View>
               )}
-              {!continueSetup && isPassGym && (
+              {!showPlansBar && isPassGym && (
                 <View style={{ alignSelf: 'flex-start', backgroundColor: '#1F7A3E', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 6 }}>
                   <Text style={{ fontSize: 10, fontWeight: '800', color: '#FFF' }}>
                     {membershipInfo?.planType && (normalizePlanTier(membershipInfo.planType) === "WEEKLY") ? "WEEKLY PASS GYM" : "DAY PASS GYM"}
                   </Text>
                 </View>
               )}
-              {!continueSetup && live && !isPrimaryGym && (
+              {!showPlansBar && live && !isPrimaryGym && (
                 <Pressable
                   onPress={() => {
                     if (gymMonthlyPrice <= 0) {
@@ -556,7 +576,7 @@ export default function GymDetailScreen() {
           <Text style={styles.bottomLabel}>Activate Membership</Text>
           <Ionicons name="arrow-forward" size={18} color="white" />
         </Pressable>
-      ) : continueSetup ? (
+      ) : showPlansBar ? (
         <Pressable 
           style={[styles.bottomBar, { bottom: Math.max(insets.bottom, 16) }]}
           onPress={() => {
