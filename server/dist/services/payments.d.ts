@@ -23,6 +23,9 @@ export interface PaymentMeta {
     discountPaise?: number;
     redeemCredits?: number;
     creditDiscountPaise?: number;
+    eligibility?: string | null;
+    previousGym?: string | null;
+    previousPlatform?: string | null;
     discountPercent?: number;
     commissionPaise?: number;
     commissionPercent?: number;

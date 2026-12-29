@@ -172,9 +172,21 @@ export default function AdminUsersPage() {
     fetchUsers(currentPage, roleFilter, debouncedSearch, membershipFilter);
   }, [currentPage, roleFilter, debouncedSearch, membershipFilter]);
 
-  const approveGymMembership = async (membershipId: string, member: any) => {
+  const updateGymApproval = async (
+    membershipId: string,
+    member: any,
+    nextStatus: "APPROVED" | "PENDING"
+  ) => {
     const token = localStorage.getItem("zonofit_portal_token");
     if (!token || !membershipId) return;
+    if (
+      nextStatus === "PENDING" &&
+      !confirm(
+        `Remove gym approval for ${member?.name || "this member"}? They will need to re-confirm eligibility and wait for gym approval again.`
+      )
+    ) {
+      return;
+    }
     try {
       const res = await fetch(`/api/admin/memberships/${membershipId}/approval`, {
         method: "PUT",
@@ -182,27 +194,27 @@ export default function AdminUsersPage() {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ gymApprovalStatus: "APPROVED" }),
+        body: JSON.stringify({ gymApprovalStatus: nextStatus }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        alert(data.message || "Could not approve this member.");
+        alert(data.message || "Could not update gym approval.");
         return;
       }
       setUsers((prev) =>
         prev.map((row) =>
           row.id === member.id && row.membership
-            ? { ...row, membership: { ...row.membership, gymApprovalStatus: "APPROVED" } }
+            ? { ...row, membership: { ...row.membership, gymApprovalStatus: nextStatus } }
             : row
         )
       );
       setProfileModal((prev) =>
         prev.user?.id === member.id && prev.user.membership
-          ? { ...prev, user: { ...prev.user, membership: { ...prev.user.membership, gymApprovalStatus: "APPROVED" } } }
+          ? { ...prev, user: { ...prev.user, membership: { ...prev.user.membership, gymApprovalStatus: nextStatus } } }
           : prev
       );
     } catch {
-      alert("Could not approve this member.");
+      alert("Could not update gym approval.");
     }
   };
 
@@ -1089,14 +1101,24 @@ export default function AdminUsersPage() {
                               {profileModal.user.membership.gymApprovalStatus === "PENDING" ? "Pending" : "Approved"}
                             </span>
                           </div>
-                          {profileModal.user.membership.gymApprovalStatus === "PENDING" && profileModal.user.membership.id && (
-                            <button
-                              type="button"
-                              onClick={() => approveGymMembership(profileModal.user.membership.id, profileModal.user)}
-                              className="w-full rounded-xl bg-emerald-700 py-2 text-xs font-bold text-white"
-                            >
-                              Approve this member
-                            </button>
+                          {profileModal.user.membership.id && (
+                            profileModal.user.membership.gymApprovalStatus === "PENDING" ? (
+                              <button
+                                type="button"
+                                onClick={() => updateGymApproval(profileModal.user.membership.id, profileModal.user, "APPROVED")}
+                                className="w-full rounded-xl bg-emerald-700 py-2 text-xs font-bold text-white"
+                              >
+                                Approve this member
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => updateGymApproval(profileModal.user.membership.id, profileModal.user, "PENDING")}
+                                className="w-full rounded-xl border border-amber-300 bg-amber-50 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                              >
+                                Remove gym approval
+                              </button>
+                            )
                           )}
 
                           <div className="flex justify-between items-center">

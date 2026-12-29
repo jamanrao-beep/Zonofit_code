@@ -22,6 +22,7 @@ import bcrypt from "bcryptjs";
 import { cleanOwnerPassword, updateGymOwnerLogin } from "../lib/gymOwner";
 import { rateLimit } from "../lib/rateLimit";
 import { requireAuth, optionalAuth } from "../middleware/auth";
+import { markGymApproved } from "../lib/gymApprovals";
 import { sendPushNotification } from "../services/notifications";
 
 const router = Router();
@@ -1425,6 +1426,7 @@ router.post(
           gymApprovedAt: approvedAt,
         } as any,
       });
+      await markGymApproved(prisma, targetUserId, membership.primaryGymId, approvedAt).catch(() => {});
 
       const gymLabel = membership.primaryGym?.name || "Your gym";
       await sendPushNotification(

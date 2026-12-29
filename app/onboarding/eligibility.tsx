@@ -17,6 +17,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useAuthStore } from "@/store/useAuthStore";
 import { useGuestStore } from "@/store/useGuestStore";
 import { ackBack, ackPush } from "@/lib/tapAck";
 import { useUserStore } from "@/store/useUserStore";
@@ -213,6 +214,20 @@ export default function EligibilityScreen() {
     setDone(true);
     const city = liveCity || params.city || selectedAddress?.city || "";
     const price = livePrice || params.price || "";
+    const token = useAuthStore.getState().token;
+    if (token && !token.startsWith("mock_")) {
+      apiFetch("/api/membership/gym-eligibility", {
+        method: "POST",
+        token,
+        silent: true,
+        body: JSON.stringify({
+          gymId: currentGymId,
+          eligibility: selected.id,
+          previousGym: previousGymName.trim(),
+          previousPlatform: previousPlatformName.trim(),
+        }),
+      }).catch(() => {});
+    }
     const started = ackPush(router, {
       pathname: "/onboarding/order-summary",
       params: {

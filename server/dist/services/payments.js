@@ -93,6 +93,9 @@ async function fulfillPaymentOrder(input) {
                 paymentReferenceId: order.gatewayOrderId,
                 redeemCredits: meta.redeemCredits,
                 creditDiscountPaise: meta.creditDiscountPaise,
+                eligibility: meta.eligibility,
+                previousGym: meta.previousGym,
+                previousPlatform: meta.previousPlatform,
             });
             invoiceStartDate = activated.pendingRenewal
                 ? new Date(activated.pendingRenewal.startDate)

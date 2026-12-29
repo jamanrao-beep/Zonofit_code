@@ -15,6 +15,7 @@ const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const gymOwner_1 = require("../lib/gymOwner");
 const rateLimit_1 = require("../lib/rateLimit");
 const auth_1 = require("../middleware/auth");
+const gymApprovals_1 = require("../lib/gymApprovals");
 const notifications_1 = require("../services/notifications");
 const router = (0, express_1.Router)();
 // ─── GET /api/gyms ────────────────────────────────────────────────────────────
@@ -1252,6 +1253,7 @@ router.post("/members/:userId/approve", auth_1.requireAuth, async (req, res) => 
                 gymApprovedAt: approvedAt,
             },
         });
+        await (0, gymApprovals_1.markGymApproved)(prisma_1.default, targetUserId, membership.primaryGymId, approvedAt).catch(() => { });
         const gymLabel = membership.primaryGym?.name || "Your gym";
         await (0, notifications_1.sendPushNotification)(targetUserId, "You're approved! Let's train", `${gymLabel} confirmed your profile. Booking is open.`, { type: "GYM_APPROVED" }).catch(() => { });
         res.json({

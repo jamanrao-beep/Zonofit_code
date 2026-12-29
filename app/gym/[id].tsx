@@ -746,17 +746,43 @@ export default function GymDetailScreen() {
           onClose={() => setShowPlansModal(false)}
           onSelectPlan={(plan) => {
             setShowPlansModal(false);
-            ackPush(router, {
-              pathname: "/onboarding/eligibility",
-              params: {
-                gymId: live.id,
-                gymName: live.name,
-                city: live.city || params.city || "",
-                address: place || live.city || "",
-                price: String(gymMonthlyPrice),
-                planType: plan.tier,
-              },
-            } as any);
+            const sharedParams = {
+              gymId: live.id,
+              gymName: live.name,
+              city: live.city || params.city || "",
+              address: place || live.city || "",
+              price: String(gymMonthlyPrice),
+              planType: plan.tier,
+            };
+            void (async () => {
+              let skipEligibility = false;
+              if (token && !token.startsWith("mock_") && !isGuest) {
+                try {
+                  const res = await apiFetch(
+                    `/api/membership/gym-eligibility?gymId=${encodeURIComponent(live.id)}`,
+                    { token, silent: true }
+                  );
+                  skipEligibility = Boolean(res?.skipEligibility);
+                } catch {
+                  skipEligibility = false;
+                }
+              }
+              if (skipEligibility) {
+                ackPush(router, {
+                  pathname: "/onboarding/order-summary",
+                  params: {
+                    mode: "purchase",
+                    isFirstTime: "true",
+                    ...sharedParams,
+                  },
+                } as any);
+                return;
+              }
+              ackPush(router, {
+                pathname: "/onboarding/eligibility",
+                params: sharedParams,
+              } as any);
+            })();
           }}
         />
       )}

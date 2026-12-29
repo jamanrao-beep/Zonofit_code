@@ -193,6 +193,9 @@ export default function OrderSummaryScreen() {
     city?: string;
     address?: string;
     planType?: string;
+    eligibility?: string;
+    previousGym?: string;
+    previousPlatform?: string;
   }>();
 
   const { completeOnboarding, loading, token, user, isOnboarded } = useAuthStore();
@@ -531,6 +534,9 @@ export default function OrderSummaryScreen() {
           const paid = await completeOnboarding(city, targetGymId, activePlanType, {
             planType: activePlanType,
             useCredits: useCreditsOptIn,
+            ...(params.eligibility ? { eligibility: String(params.eligibility) } : {}),
+            ...(params.previousGym ? { previousGym: String(params.previousGym) } : {}),
+            ...(params.previousPlatform ? { previousPlatform: String(params.previousPlatform) } : {}),
             ...(quotedGymName ? { gymName: quotedGymName } : {}),
             address: selectedAddress ? `${selectedAddress.flatHouse}, ${selectedAddress.areaStreet}` : undefined,
             ...(selectedAddress?.city || city ? { city: selectedAddress?.city || city } : {}),

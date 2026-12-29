@@ -33,6 +33,9 @@ export interface PaymentMeta {
   discountPaise?: number;
   redeemCredits?: number;
   creditDiscountPaise?: number;
+  eligibility?: string | null;
+  previousGym?: string | null;
+  previousPlatform?: string | null;
   discountPercent?: number;
   commissionPaise?: number;
   commissionPercent?: number;
@@ -134,6 +137,9 @@ export async function fulfillPaymentOrder(input: {
         paymentReferenceId: order.gatewayOrderId,
         redeemCredits: meta.redeemCredits,
         creditDiscountPaise: meta.creditDiscountPaise,
+        eligibility: meta.eligibility,
+        previousGym: meta.previousGym,
+        previousPlatform: meta.previousPlatform,
       });
 
       invoiceStartDate = activated.pendingRenewal

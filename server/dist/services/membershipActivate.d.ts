@@ -10,6 +10,9 @@ export interface MembershipActivationInput {
     paymentReferenceId?: string | null;
     redeemCredits?: number;
     creditDiscountPaise?: number;
+    eligibility?: string | null;
+    previousGym?: string | null;
+    previousPlatform?: string | null;
 }
 export interface PendingRenewal {
     cycleNumber: number;

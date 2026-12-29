@@ -214,6 +214,20 @@ const STATEMENTS = [
     "ALTER TABLE `creator_codes` ADD COLUMN `expiresAt` DATETIME(3) NULL",
     "ALTER TABLE `memberships` ADD COLUMN `gymApprovalStatus` VARCHAR(16) NOT NULL DEFAULT 'APPROVED'",
     "ALTER TABLE `memberships` ADD COLUMN `gymApprovedAt` DATETIME(3) NULL",
+    `CREATE TABLE IF NOT EXISTS \`user_gym_approvals\` (
+    \`userId\` VARCHAR(191) NOT NULL,
+    \`gymId\` VARCHAR(191) NOT NULL,
+    \`eligibility\` VARCHAR(32) NULL,
+    \`previousGym\` VARCHAR(191) NULL,
+    \`previousPlatform\` VARCHAR(191) NULL,
+    \`approvalStatus\` VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    \`approvedAt\` DATETIME(3) NULL,
+    \`revokedAt\` DATETIME(3) NULL,
+    \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (\`userId\`, \`gymId\`),
+    KEY \`user_gym_approvals_gym_status\` (\`gymId\`, \`approvalStatus\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`creator_code_uses\` (
     \`id\` VARCHAR(191) NOT NULL,
     \`codeId\` VARCHAR(191) NOT NULL,

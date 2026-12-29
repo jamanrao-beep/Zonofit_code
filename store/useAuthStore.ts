@@ -59,6 +59,9 @@ interface AuthState {
       creatorCode?: string;
       planType?: string;
       useCredits?: boolean;
+      eligibility?: string;
+      previousGym?: string;
+      previousPlatform?: string;
     }
   ) => Promise<{
     orderId?: string;
@@ -477,6 +480,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           gymName,
           planType: resolvedPlanType,
           ...(typeof options?.useCredits === "boolean" ? { useCredits: options.useCredits } : {}),
+          ...(options?.eligibility ? { eligibility: options.eligibility } : {}),
+          ...(options?.previousGym ? { previousGym: options.previousGym } : {}),
+          ...(options?.previousPlatform ? { previousPlatform: options.previousPlatform } : {}),
           ...(plan && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(plan) ? { planId: plan } : {}),
           ...(options?.address ? { address: options.address } : {}),
           ...(options?.city ? { city: options.city } : {}),

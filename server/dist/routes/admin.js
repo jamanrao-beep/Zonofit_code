@@ -11,6 +11,7 @@ const earlyAccess_1 = require("../lib/earlyAccess");
 const gymCommercial_1 = require("../lib/gymCommercial");
 const gymOwner_1 = require("../lib/gymOwner");
 const marketplaceItem_1 = require("../lib/marketplaceItem");
+const gymApprovals_1 = require("../lib/gymApprovals");
 const prisma_1 = __importDefault(require("../lib/prisma"));
 const uploads_1 = require("../lib/uploads");
 const auth_1 = require("../middleware/auth");
@@ -1838,6 +1839,12 @@ router.put("/memberships/:id/approval", auth_1.requireAuth, requireAdmin, async 
                 primaryGym: { select: { id: true, name: true } },
             },
         });
+        if (nextStatus === "APPROVED") {
+            await (0, gymApprovals_1.markGymApproved)(prisma_1.default, membership.userId, membership.primaryGymId);
+        }
+        else {
+            await (0, gymApprovals_1.revokeGymApproval)(prisma_1.default, membership.userId, membership.primaryGymId);
+        }
         await prisma_1.default.adminAuditLog.create({
             data: {
                 adminId: req.dbUserId,
@@ -1847,6 +1854,37 @@ router.put("/memberships/:id/approval", auth_1.requireAuth, requireAdmin, async 
             },
         });
         res.json({ membership });
+    }
+    catch (err) {
+        res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
+// ─── GET /api/admin/gyms/:id/approvals ───────────────────────────────────────
+router.get("/gyms/:id/approvals", auth_1.requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const gymId = req.params.id;
+        const approvals = await (0, gymApprovals_1.listGymApprovalsForGym)(prisma_1.default, gymId);
+        res.json({ approvals });
+    }
+    catch (err) {
+        res.status(500).json({ error: "ServerError", message: err.message });
+    }
+});
+// ─── DELETE /api/admin/gyms/:id/approvals/:userId ────────────────────────────
+router.delete("/gyms/:id/approvals/:userId", auth_1.requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const gymId = req.params.id;
+        const userId = req.params.userId;
+        await (0, gymApprovals_1.revokeGymApproval)(prisma_1.default, userId, gymId);
+        await prisma_1.default.adminAuditLog.create({
+            data: {
+                adminId: req.dbUserId,
+                actionType: "REVOKE_GYM_APPROVAL",
+                targetId: `${userId}:${gymId}`,
+                details: `Removed saved gym approval for user ${userId} at gym ${gymId}`,
+            },
+        });
+        res.json({ revoked: true });
     }
     catch (err) {
         res.status(500).json({ error: "ServerError", message: err.message });

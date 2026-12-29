@@ -13,6 +13,7 @@ import {
   updateGymOwnerLogin,
 } from "../lib/gymOwner";
 import { presentMarketplaceItem, readMarketplaceWrite } from "../lib/marketplaceItem";
+import { listGymApprovalsForGym, markGymApproved, revokeGymApproval } from "../lib/gymApprovals";
 import prisma from "../lib/prisma";
 import { getUploadsDir, normalizeMediaList, normalizeMediaUrl, publicUploadUrl } from "../lib/uploads";
 import { requireAuth } from "../middleware/auth";
@@ -2061,6 +2062,12 @@ router.put("/memberships/:id/approval", requireAuth, requireAdmin, async (req: R
       },
     });
 
+    if (nextStatus === "APPROVED") {
+      await markGymApproved(prisma, membership.userId, membership.primaryGymId);
+    } else {
+      await revokeGymApproval(prisma, membership.userId, membership.primaryGymId);
+    }
+
     await prisma.adminAuditLog.create({
       data: {
         adminId: req.dbUserId!,
@@ -2071,6 +2078,37 @@ router.put("/memberships/:id/approval", requireAuth, requireAdmin, async (req: R
     });
 
     res.json({ membership });
+  } catch (err: any) {
+    res.status(500).json({ error: "ServerError", message: err.message });
+  }
+});
+
+// ─── GET /api/admin/gyms/:id/approvals ───────────────────────────────────────
+router.get("/gyms/:id/approvals", requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const gymId = req.params.id as string;
+    const approvals = await listGymApprovalsForGym(prisma, gymId);
+    res.json({ approvals });
+  } catch (err: any) {
+    res.status(500).json({ error: "ServerError", message: err.message });
+  }
+});
+
+// ─── DELETE /api/admin/gyms/:id/approvals/:userId ────────────────────────────
+router.delete("/gyms/:id/approvals/:userId", requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  try {
+    const gymId = req.params.id as string;
+    const userId = req.params.userId as string;
+    await revokeGymApproval(prisma, userId, gymId);
+    await prisma.adminAuditLog.create({
+      data: {
+        adminId: req.dbUserId!,
+        actionType: "REVOKE_GYM_APPROVAL",
+        targetId: `${userId}:${gymId}`,
+        details: `Removed saved gym approval for user ${userId} at gym ${gymId}`,
+      },
+    });
+    res.json({ revoked: true });
   } catch (err: any) {
     res.status(500).json({ error: "ServerError", message: err.message });
   }

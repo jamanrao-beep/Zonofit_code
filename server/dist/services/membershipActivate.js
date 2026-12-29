@@ -14,6 +14,7 @@ const taxDocuments_1 = require("../lib/taxDocuments");
 const errorHandler_1 = require("../middleware/errorHandler");
 const gymCommercial_1 = require("../lib/gymCommercial");
 const constants_1 = require("../lib/constants");
+const gymApprovals_1 = require("../lib/gymApprovals");
 const pricingEngine_1 = require("../lib/pricingEngine");
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function parsePendingRenewal(raw) {
@@ -368,19 +369,28 @@ async function activatePaidMembership(tx, userId, input) {
         };
     }
     // Client rule: Day Pass & Weekly Pass skip gym verification and open booking immediately.
-    // Monthly, 3-Month, and 6-Month require gym approval when new or switching primary gym.
-    const needsGymApproval = !breakdown.isTrialPass &&
-        (!existing || isExistingTrial || nextCycleNumber <= breakdown.durationMonths || existing.primaryGymId !== gym.id);
-    const nextGymApprovalStatus = needsGymApproval
-        ? "PENDING"
-        : breakdown.isTrialPass
-            ? "APPROVED"
-            : (existing?.gymApprovalStatus || "APPROVED");
+    // Monthly, 3-Month, and 6-Month ask eligibility and require gym approval ONLY ONCE per (user, gym)
+    // unless an admin explicitly revokes that approval from Gyms & Approvals.
+    if (input.eligibility) {
+        await (0, gymApprovals_1.recordGymEligibility)(tx, {
+            userId,
+            gymId: gym.id,
+            eligibility: input.eligibility,
+            previousGym: input.previousGym,
+            previousPlatform: input.previousPlatform,
+        });
+    }
+    const priorApproval = !breakdown.isTrialPass
+        ? await (0, gymApprovals_1.getUserGymApproval)(tx, userId, gym.id)
+        : null;
+    const alreadyApprovedAtGym = priorApproval?.approvalStatus === "APPROVED";
+    const needsGymApproval = !breakdown.isTrialPass && !alreadyApprovedAtGym;
+    const nextGymApprovalStatus = needsGymApproval ? "PENDING" : "APPROVED";
     const nextGymApprovedAt = needsGymApproval
         ? null
         : breakdown.isTrialPass
             ? now
-            : (existing?.gymApprovedAt ?? now);
+            : (priorApproval?.approvedAt ?? now);
     const membership = await tx.membership.upsert({
         where: { userId },
         create: {

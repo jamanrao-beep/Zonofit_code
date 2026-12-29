@@ -14,6 +14,7 @@ import {
   rolloverPendingRenewalIfDue,
   type MembershipActivationInput,
 } from "../services/membershipActivate";
+import { getUserGymApproval, recordGymEligibility, sanitizeEligibility } from "../lib/gymApprovals";
 import { inferPlanTierFromMembership, isTrialPlanTier, normalizePlanTier, PLAN_SPEC } from "../lib/pricingEngine";
 import { mandatoryVisitTotal } from "../lib/visitMath";
 import { CREDIT_CONSTANTS, calculateRepurchaseCreditDiscountPaise } from "../lib/constants";
@@ -152,6 +153,77 @@ function checkoutPayload(checkout: Awaited<ReturnType<typeof quoteMembershipChec
     netPayablePaise: creditDiscount.netPayablePaise,
   };
 }
+
+// ─── GET /api/membership/gym-eligibility ─────────────────────────────────────
+/** Returns whether this user already submitted eligibility or is approved at a specific gym. */
+router.get("/gym-eligibility", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  const gymId = typeof req.query.gymId === "string" ? req.query.gymId.trim() : "";
+  if (!gymId) {
+    res.status(400).json({ error: "GymRequired", message: "gymId is required." });
+    return;
+  }
+  try {
+    const record = await getUserGymApproval(prisma, req.dbUserId!, gymId);
+    const isRevoked = record?.approvalStatus === "REVOKED";
+    const isApproved = record?.approvalStatus === "APPROVED";
+    const hasEligibility = Boolean(record?.eligibility) && !isRevoked;
+    res.json({
+      gymId,
+      hasEligibility,
+      eligibility: isRevoked ? null : (record?.eligibility ?? null),
+      approvalStatus: record?.approvalStatus ?? null,
+      isApproved,
+      skipEligibility: !isRevoked && (hasEligibility || isApproved),
+    });
+  } catch (err: any) {
+    console.warn("[gym-eligibility] read failed:", err?.message || err);
+    res.json({
+      gymId,
+      hasEligibility: false,
+      eligibility: null,
+      approvalStatus: null,
+      isApproved: false,
+      skipEligibility: false,
+    });
+  }
+});
+
+// ─── POST /api/membership/gym-eligibility ────────────────────────────────────
+/** Persists the user's one-time eligibility declaration for a specific gym. */
+router.post(
+  "/gym-eligibility",
+  requireAuth,
+  [
+    body("gymId").isString().notEmpty().withMessage("A gym is required."),
+    body("eligibility").isString().notEmpty().withMessage("Select an eligibility option."),
+    body("previousGym").optional({ values: "falsy" }).isString().isLength({ max: 160 }),
+    body("previousPlatform").optional({ values: "falsy" }).isString().isLength({ max: 160 }),
+  ],
+  async (req: Request, res: Response): Promise<void> => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      res.status(400).json({ error: "ValidationError", details: errors.array() });
+      return;
+    }
+    const clean = sanitizeEligibility(req.body.eligibility);
+    if (!clean) {
+      res.status(400).json({ error: "InvalidEligibility", message: "Select a valid eligibility option." });
+      return;
+    }
+    try {
+      await recordGymEligibility(prisma, {
+        userId: req.dbUserId!,
+        gymId: String(req.body.gymId).trim(),
+        eligibility: clean,
+        previousGym: req.body.previousGym,
+        previousPlatform: req.body.previousPlatform,
+      });
+      res.json({ saved: true, eligibility: clean });
+    } catch (err: any) {
+      res.status(500).json({ error: "SaveFailed", message: err?.message || "Could not save eligibility." });
+    }
+  }
+);
 
 // ─── GET /api/membership/plans ────────────────────────────────────────────────
 /**
@@ -375,6 +447,9 @@ router.post(
     body("gymPlanId").optional().isString(),
     body("planType").optional({ values: "falsy" }).isString().isLength({ max: 24 }),
     body("useCredits").optional().isBoolean(),
+    body("eligibility").optional({ values: "falsy" }).isString().isLength({ max: 32 }),
+    body("previousGym").optional({ values: "falsy" }).isString().isLength({ max: 160 }),
+    body("previousPlatform").optional({ values: "falsy" }).isString().isLength({ max: 160 }),
     body("address").optional().isString(),
     body("city").optional().isString(),
     body("state").optional().isString(),
@@ -388,13 +463,31 @@ router.post(
       return;
     }
 
-    const { primaryGymId, gymName, planId, gymPlanId, planType, useCredits, address, city, state, pincode, creatorCode } = req.body as {
+    const {
+      primaryGymId,
+      gymName,
+      planId,
+      gymPlanId,
+      planType,
+      useCredits,
+      eligibility,
+      previousGym,
+      previousPlatform,
+      address,
+      city,
+      state,
+      pincode,
+      creatorCode,
+    } = req.body as {
       primaryGymId: string;
       gymName?: string;
       planId?: string;
       gymPlanId?: string;
       planType?: string;
       useCredits?: boolean;
+      eligibility?: string;
+      previousGym?: string;
+      previousPlatform?: string;
       address?: string;
       city?: string;
       state?: string;
@@ -446,6 +539,9 @@ router.post(
         planType: quote.breakdown.tier,
         redeemCredits: creditDiscount.redeemCredits,
         creditDiscountPaise: creditDiscount.creditDiscountPaise,
+        eligibility: sanitizeEligibility(eligibility),
+        previousGym: previousGym || null,
+        previousPlatform: previousPlatform || null,
       };
 
       if (chargePaise === 0) {
@@ -577,6 +673,13 @@ router.post(
             creditsToGrant: quote.breakdown.creditsToGrant,
             redeemCredits: creditDiscount.redeemCredits,
             creditDiscountPaise: creditDiscount.creditDiscountPaise,
+            ...(sanitizeEligibility(eligibility)
+              ? {
+                  eligibility: sanitizeEligibility(eligibility),
+                  previousGym: previousGym || null,
+                  previousPlatform: previousPlatform || null,
+                }
+              : {}),
             leftoverAtExpiryPaise,
             expiryDeductionPaise,
             tax,

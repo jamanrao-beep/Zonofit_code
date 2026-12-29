@@ -58,6 +58,43 @@ export default function AdminGymDetailPage() {
   });
   const [savingPlan, setSavingPlan] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [approvals, setApprovals] = useState<any[]>([]);
+  const [revokingUserId, setRevokingUserId] = useState<string | null>(null);
+
+  const fetchApprovals = async () => {
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch(`/api/admin/gyms/${gymId}/approvals`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setApprovals(Array.isArray(data.approvals) ? data.approvals : []);
+    } catch {
+      // Keep UI usable if endpoint isn't live yet.
+    }
+  };
+
+  const handleRevokeApproval = async (userId: string, name: string) => {
+    if (!confirm(`Remove saved approval for ${name}? They will need to re-confirm eligibility and wait for gym approval next time.`)) {
+      return;
+    }
+    setRevokingUserId(userId);
+    try {
+      const token = localStorage.getItem("zonofit_portal_token");
+      const res = await fetch(`/api/admin/gyms/${gymId}/approvals/${userId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        alert("Could not remove approval.");
+        return;
+      }
+      await fetchApprovals();
+    } finally {
+      setRevokingUserId(null);
+    }
+  };
 
   const fetchGym = async () => {
     try {
@@ -84,6 +121,7 @@ export default function AdminGymDetailPage() {
 
   useEffect(() => {
     fetchGym();
+    fetchApprovals();
   }, [gymId]);
 
   const handleEconomyChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -381,6 +419,51 @@ export default function AdminGymDetailPage() {
                 </div>
               )) : (
                 <p className="text-sm text-gray-500">No custom plans configured for this gym.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white p-8 rounded-3xl border border-gray-100 shadow-sm">
+            <h2 className="text-xl font-bold text-black mb-2">Member Eligibility &amp; Approvals</h2>
+            <p className="text-xs text-gray-500 mb-6">
+              Members only answer eligibility and wait for approval once per gym. Remove approval here if they need to be re-verified.
+            </p>
+            <div className="space-y-3">
+              {approvals.length > 0 ? approvals.map((row: any) => (
+                <div key={row.userId} className="p-4 border border-gray-100 bg-gray-50 rounded-2xl flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="font-bold text-black text-sm truncate">
+                      {row.userName || "Member"}
+                      {row.userPhone ? <span className="text-gray-500 font-normal ml-2">{row.userPhone}</span> : null}
+                    </div>
+                    <div className="text-xs text-gray-600 mt-1 flex flex-wrap gap-2 items-center">
+                      <span className={`px-2 py-0.5 rounded-md font-bold ${
+                        row.approvalStatus === "APPROVED"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : row.approvalStatus === "REVOKED"
+                            ? "bg-red-100 text-red-700"
+                            : "bg-amber-100 text-amber-800"
+                      }`}>
+                        {row.approvalStatus}
+                      </span>
+                      {row.eligibility ? <span>Choice: {row.eligibility}</span> : null}
+                    </div>
+                  </div>
+                  {row.approvalStatus !== "REVOKED" ? (
+                    <button
+                      type="button"
+                      disabled={revokingUserId === row.userId}
+                      onClick={() => handleRevokeApproval(row.userId, row.userName || "this member")}
+                      className="shrink-0 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-60"
+                    >
+                      {revokingUserId === row.userId ? "Removing..." : "Remove Approval"}
+                    </button>
+                  ) : (
+                    <span className="shrink-0 text-xs font-semibold text-gray-400">Will re-verify</span>
+                  )}
+                </div>
+              )) : (
+                <p className="text-sm text-gray-500">No saved member approvals at this gym yet.</p>
               )}
             </div>
           </div>
