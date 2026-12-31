@@ -862,63 +862,71 @@ export default function OrderSummaryScreen() {
         ) : null}
 
         <View style={styles.creatorCard}>
-          <Text style={styles.sectionTitle}>Offer code</Text>
-          <Text style={styles.creatorHint}>
-            Use a creator code, a Lucky Challenge code, or a launch code. A friend's invite is saved for them and does not cut this bill.
-          </Text>
-          <View style={styles.creatorRow}>
-            <TextInput
-              value={codeDraft}
-              onChangeText={(value) => {
-                setCodeDraft(value.toUpperCase());
-                setCodeError(null);
-                if (offer?.code) {
-                  setRepricing(true);
-                  void loadOffer().catch(() => {});
-                }
-              }}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              placeholder="Enter creator or offer code"
-              placeholderTextColor="#9CA3AF"
-              style={{
-                flex: 1,
-                height: 48,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: "#E5E7EB",
-                backgroundColor: "#F9FAFB",
-                paddingHorizontal: 14,
-                fontSize: 15,
-                fontWeight: "700",
-                color: "#111827",
-                letterSpacing: 0.4,
-              }}
-            />
-            <Pressable
-              onPress={applyOfferCode}
-              disabled={applyingCode || !codeDraft.trim()}
-              style={[styles.applyButton, (applyingCode || !codeDraft.trim()) && styles.applyButtonDisabled]}
-            >
-              {applyingCode ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text style={styles.applyButtonText}>Apply</Text>
-              )}
-            </Pressable>
-          </View>
-          {offer?.code && !repricing ? (
-            <Text style={styles.creatorApplied}>
-              {offer.creatorName ? `${offer.creatorName} · ` : ""}{offer.code} · {offer.discountPercent}% off
+          <Text style={styles.sectionTitle}>Offer &amp; referral code</Text>
+          {activePlanType === "MONTHLY" ? (
+            <>
+              <Text style={styles.creatorHint}>
+                Monthly memberships only. Use a creator code, launch code, or friend&apos;s referral code (friend invite rewards them after your first visit).
+              </Text>
+              <View style={styles.creatorRow}>
+                <TextInput
+                  value={codeDraft}
+                  onChangeText={(value) => {
+                    setCodeDraft(value.toUpperCase());
+                    setCodeError(null);
+                    if (offer?.code) {
+                      setRepricing(true);
+                      void loadOffer().catch(() => {});
+                    }
+                  }}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  placeholder="Enter creator or offer code"
+                  placeholderTextColor="#9CA3AF"
+                  style={{
+                    flex: 1,
+                    height: 48,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: "#E5E7EB",
+                    backgroundColor: "#F9FAFB",
+                    paddingHorizontal: 14,
+                    fontSize: 15,
+                    fontWeight: "700",
+                    color: "#111827",
+                    letterSpacing: 0.4,
+                  }}
+                />
+                <Pressable
+                  onPress={applyOfferCode}
+                  disabled={applyingCode || !codeDraft.trim()}
+                  style={[styles.applyButton, (applyingCode || !codeDraft.trim()) && styles.applyButtonDisabled]}
+                >
+                  {applyingCode ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.applyButtonText}>Apply</Text>
+                  )}
+                </Pressable>
+              </View>
+              {offer?.code && !repricing ? (
+                <Text style={styles.creatorApplied}>
+                  {offer.creatorName ? `${offer.creatorName} · ` : ""}{offer.code} · {offer.discountPercent}% off
+                </Text>
+              ) : null}
+              {offer?.launchCode && offer.launchDiscountPaise > 0 ? (
+                <Text style={styles.creatorApplied}>
+                  {offer.launchCode} · {offer.launchPercent}% off your membership
+                </Text>
+              ) : null}
+              {offer?.friendNote ? <Text style={styles.creatorApplied}>{offer.friendNote}</Text> : null}
+              {codeError ? <Text style={styles.creatorError}>{codeError}</Text> : null}
+            </>
+          ) : (
+            <Text style={styles.creatorHint}>
+              Referral and creator codes apply to Monthly memberships only.
             </Text>
-          ) : null}
-          {offer?.launchCode && offer.launchDiscountPaise > 0 ? (
-            <Text style={styles.creatorApplied}>
-              {offer.launchCode} · {offer.launchPercent}% off your membership
-            </Text>
-          ) : null}
-          {offer?.friendNote ? <Text style={styles.creatorApplied}>{offer.friendNote}</Text> : null}
-          {codeError ? <Text style={styles.creatorError}>{codeError}</Text> : null}
+          )}
         </View>
 
         {/* Pricing Summary Calculation */}
@@ -1093,6 +1101,7 @@ export default function OrderSummaryScreen() {
         onSelectPlan={(plan) => {
           setShowPlansModal(false);
           setCodeError(null);
+          if (plan.tier !== "MONTHLY") setCodeDraft("");
           setQuoteError(null);
           setRepricing(true);
           setActivePlanType(plan.tier);

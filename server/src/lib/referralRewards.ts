@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "./prisma";
 import { creditsToDisplayINR } from "./constants";
+import { inferPlanTierFromMembership } from "./pricingEngine";
 import { sendPushNotification } from "../services/notifications";
 
 type Db = Prisma.TransactionClient;
@@ -175,6 +176,19 @@ export async function settleFirstReferralVisit(
   friend: { id: string; name: string | null; referredByUserId: string | null },
 ): Promise<ReferralSettleResult | null> {
   if (!friend.referredByUserId) return null;
+  // Client policy: referral rewards apply only on Monthly memberships.
+  const friendMembership = await db.membership.findUnique({
+    where: { userId: friend.id },
+    select: {
+      mandatoryVisits: true,
+      startDate: true,
+      endDate: true,
+      cycleNumber: true,
+    },
+  });
+  if (!friendMembership || inferPlanTierFromMembership(friendMembership) !== "MONTHLY") {
+    return null;
+  }
   const referrerId = friend.referredByUserId;
   const enabled = await referralsEnabled(db);
   const referrerPrice = await gymMonthlyRupees(db, referrerId);

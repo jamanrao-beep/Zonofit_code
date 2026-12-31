@@ -166,6 +166,7 @@ export default function AdminCreatorsPage() {
           city: form.city || "Udaipur",
           discountPercent: discountNum,
           commissionPercent: commissionNum,
+          allowedPlanTypes: "MONTHLY",
           ...(form.validDays.trim() !== "" ? { validDays: Number(form.validDays) } : {}),
         }),
       });
@@ -421,6 +422,9 @@ export default function AdminCreatorsPage() {
                     {creator.code}
                   </button>
                   <span className="text-sm text-gray-500">{creator.city}</span>
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200">
+                    Monthly only
+                  </span>
                   <span className={`text-sm font-bold ${creator.isExpired ? "text-red-600" : creator.isActive ? "text-green-700" : "text-gray-400"}`}>
                     {creator.isExpired ? "Expired" : creator.isActive ? "Active" : "Paused"}
                   </span>

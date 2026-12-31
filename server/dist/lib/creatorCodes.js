@@ -32,7 +32,7 @@ const MIN_CHARGE_PAISE = 100;
 const VALID_PLAN_TYPES = new Set(["DAY", "WEEKLY", "MONTHLY", "THREE_MONTH", "SIX_MONTH"]);
 function normalizeAllowedPlanTypes(value) {
     if (typeof value !== "string" || !value.trim())
-        return "ALL";
+        return "MONTHLY";
     const upper = value.trim().toUpperCase();
     if (upper === "ALL")
         return "ALL";
@@ -40,7 +40,7 @@ function normalizeAllowedPlanTypes(value) {
         .split(",")
         .map((t) => t.trim())
         .filter((t) => VALID_PLAN_TYPES.has(t));
-    return tokens.length > 0 ? Array.from(new Set(tokens)).join(",") : "ALL";
+    return tokens.length > 0 ? Array.from(new Set(tokens)).join(",") : "MONTHLY";
 }
 function isCreatorCodeAllowedForPlan(allowedPlanTypes, planType) {
     const normalized = normalizeAllowedPlanTypes(allowedPlanTypes);
@@ -238,10 +238,15 @@ async function priceMembershipWithCreator(input) {
     if (!Number.isInteger(input.billPaise) || input.billPaise <= 0) {
         throw (0, errorHandler_1.createError)("This membership has no bill to discount.", 400, "CreatorCodeInvalid");
     }
+    const normalizedPlan = (input.planType || "MONTHLY").trim().toUpperCase();
+    const isMonthlyPlan = normalizedPlan === "MONTHLY";
     const typed = (input.creatorCode ?? "").trim();
     let creator = null;
     let friendNote = null;
     if (typed) {
+        if (!isMonthlyPlan) {
+            throw (0, errorHandler_1.createError)("Referral and offer codes apply to Monthly memberships only.", 400, "CreatorCodePlanMismatch");
+        }
         const row = await findCreatorRow(typed);
         if (row) {
             if (!isActiveFlag(row.isActive)) {
@@ -295,17 +300,14 @@ async function priceMembershipWithCreator(input) {
                         data: { referredByUserId: resolved.userId },
                     });
                 }
-                friendNote = "That invite code is saved. It does not cut this bill. Your friend gets the reward after your first visit.";
+                friendNote = "That invite code is saved. It does not cut this bill. Your friend gets the reward after your first Monthly visit.";
             }
             else {
                 throw (0, errorHandler_1.createError)("Check the code and try again.", 400, "CreatorCodeInvalid");
             }
         }
     }
-    const normalizedPlan = (input.planType || "MONTHLY").trim().toUpperCase();
-    const isMonthlyPlan = normalizedPlan === "MONTHLY";
-    const isMultiMonth = normalizedPlan === "THREE_MONTH" || normalizedPlan === "SIX_MONTH";
-    const savedLaunch = isMultiMonth ? null : await (0, launchReferral_1.launchReferralForUser)(input.userId);
+    const savedLaunch = isMonthlyPlan ? await (0, launchReferral_1.launchReferralForUser)(input.userId) : null;
     const launchDiscountPaise = (0, launchReferral_1.launchDiscountForUse)(savedLaunch, input.billPaise);
     const launch = savedLaunch && launchDiscountPaise > 0
         ? { code: savedLaunch.code, percent: savedLaunch.percent, discountPaise: launchDiscountPaise }

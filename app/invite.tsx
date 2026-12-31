@@ -387,7 +387,7 @@ export default function InviteScreen() {
           {termsOpen ? (
             <View style={{ marginTop: 14 }}>
               <Text style={{ fontSize: 12.5, color: MUTE, marginBottom: 5 }}>
-                • You earn {info.rewardAmount} credits once each referred friend completes their first verified gym visit.
+                • You earn {info.rewardAmount} credits once each referred friend joins a Monthly membership and completes their first verified gym visit.
               </Text>
               <Text style={{ fontSize: 12.5, color: MUTE, marginBottom: 5 }}>
                 • There is no cap on how many friends you can refer.

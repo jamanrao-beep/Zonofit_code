@@ -39,14 +39,14 @@ type CreatorRow = {
 const VALID_PLAN_TYPES = new Set(["DAY", "WEEKLY", "MONTHLY", "THREE_MONTH", "SIX_MONTH"]);
 
 export function normalizeAllowedPlanTypes(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) return "ALL";
+  if (typeof value !== "string" || !value.trim()) return "MONTHLY";
   const upper = value.trim().toUpperCase();
   if (upper === "ALL") return "ALL";
   const tokens = upper
     .split(",")
     .map((t) => t.trim())
     .filter((t) => VALID_PLAN_TYPES.has(t));
-  return tokens.length > 0 ? Array.from(new Set(tokens)).join(",") : "ALL";
+  return tokens.length > 0 ? Array.from(new Set(tokens)).join(",") : "MONTHLY";
 }
 
 export function isCreatorCodeAllowedForPlan(
@@ -277,10 +277,19 @@ export async function priceMembershipWithCreator(input: {
     throw createError("This membership has no bill to discount.", 400, "CreatorCodeInvalid");
   }
 
+  const normalizedPlan = (input.planType || "MONTHLY").trim().toUpperCase();
+  const isMonthlyPlan = normalizedPlan === "MONTHLY";
   const typed = (input.creatorCode ?? "").trim();
   let creator: CreatorSnapshot | null = null;
   let friendNote: string | null = null;
   if (typed) {
+    if (!isMonthlyPlan) {
+      throw createError(
+        "Referral and offer codes apply to Monthly memberships only.",
+        400,
+        "CreatorCodePlanMismatch"
+      );
+    }
     const row = await findCreatorRow(typed);
     if (row) {
       if (!isActiveFlag(row.isActive)) {
@@ -332,18 +341,14 @@ export async function priceMembershipWithCreator(input: {
             data: { referredByUserId: resolved.userId },
           });
         }
-        friendNote = "That invite code is saved. It does not cut this bill. Your friend gets the reward after your first visit.";
+        friendNote = "That invite code is saved. It does not cut this bill. Your friend gets the reward after your first Monthly visit.";
       } else {
         throw createError("Check the code and try again.", 400, "CreatorCodeInvalid");
       }
     }
   }
 
-  const normalizedPlan = (input.planType || "MONTHLY").trim().toUpperCase();
-  const isMonthlyPlan = normalizedPlan === "MONTHLY";
-  const isMultiMonth =
-    normalizedPlan === "THREE_MONTH" || normalizedPlan === "SIX_MONTH";
-  const savedLaunch = isMultiMonth ? null : await launchReferralForUser(input.userId);
+  const savedLaunch = isMonthlyPlan ? await launchReferralForUser(input.userId) : null;
   const launchDiscountPaise = launchDiscountForUse(savedLaunch, input.billPaise);
   const launch: LaunchBillDiscount | null = savedLaunch && launchDiscountPaise > 0
     ? { code: savedLaunch.code, percent: savedLaunch.percent, discountPaise: launchDiscountPaise }

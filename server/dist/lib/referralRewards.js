@@ -18,6 +18,7 @@ exports.redeemOpenFreeMonth = redeemOpenFreeMonth;
 const crypto_1 = __importDefault(require("crypto"));
 const prisma_1 = __importDefault(require("./prisma"));
 const constants_1 = require("./constants");
+const pricingEngine_1 = require("./pricingEngine");
 const notifications_1 = require("../services/notifications");
 /** Legacy goal kept for backwards compatibility; free-month rewards are paused. */
 exports.REFERRAL_GOAL = 4;
@@ -149,6 +150,19 @@ async function bonusAlreadyPaid(db, referrerId, friendName) {
 async function settleFirstReferralVisit(db, friend) {
     if (!friend.referredByUserId)
         return null;
+    // Client policy: referral rewards apply only on Monthly memberships.
+    const friendMembership = await db.membership.findUnique({
+        where: { userId: friend.id },
+        select: {
+            mandatoryVisits: true,
+            startDate: true,
+            endDate: true,
+            cycleNumber: true,
+        },
+    });
+    if (!friendMembership || (0, pricingEngine_1.inferPlanTierFromMembership)(friendMembership) !== "MONTHLY") {
+        return null;
+    }
     const referrerId = friend.referredByUserId;
     const enabled = await referralsEnabled(db);
     const referrerPrice = await gymMonthlyRupees(db, referrerId);
